@@ -96,7 +96,14 @@ module.exports = {
   },
   dmg: {
     artifactName: 'Just-Click-mac-${arch}.${ext}',
-    contents: [{ x: 130, y: 220 }, { x: 410, y: 220, type: 'link', path: '/Applications' }],
+    title: 'Just Click',
+    // The installer window: where to drag, and the Open Anyway steps, on screen at the moment they are
+    // needed. Made from build/dmg/background.html; background@2x.png beside it is the Retina copy.
+    background: 'build/dmg/background.png',
+    window: { width: 660, height: 460 },
+    iconSize: 104,
+    iconTextSize: 13,
+    contents: [{ x: 160, y: 168 }, { x: 500, y: 168, type: 'link', path: '/Applications' }],
   },
   win: {
     target: base.win.target, icon: 'build/icon.ico', artifactName: 'Just-Click-Setup.${ext}',

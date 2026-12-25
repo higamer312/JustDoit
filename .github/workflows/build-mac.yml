@@ -9,13 +9,19 @@ name: build-mac
 
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Which of GitHub's Apple Silicon Macs to use (try another when none is free)
+        type: choice
+        default: macos-15
+        options: [macos-15, macos-14, macos-26]
 
 permissions:
   contents: read
 
 jobs:
   mac:
-    runs-on: macos-15
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 45
     env:
       # No Developer ID: electron-builder must not look for one; afterPack ad-hoc signs.
@@ -157,11 +163,38 @@ jobs:
           echo "### Speech engine heard: $HEARD" >> "$GITHUB_STEP_SUMMARY"
           echo "$HEARD" | grep -qi "settings"
 
-      # The built app starts the way a double-click starts it. NUS_HELLO=0 skips
+      # What a person does with the download: open it, copy the app out, and start that copy. The seal
+      # must still hold after the copy, or macOS calls the app damaged and offers no Open Anyway.
+      - name: Install from the dmg
+        run: |
+          DMG="$(ls dist-companion/*.dmg)"
+          hdiutil verify "$DMG"
+          hdiutil attach -nobrowse -noautoopen -mountpoint "$RUNNER_TEMP/jc-dmg" "$DMG"
+          ls -la "$RUNNER_TEMP/jc-dmg"
+          [ "$(readlink "$RUNNER_TEMP/jc-dmg/Applications")" = /Applications ]
+          ditto "$RUNNER_TEMP/jc-dmg/Just Click.app" "$RUNNER_TEMP/installed/Just Click.app"
+          hdiutil detach "$RUNNER_TEMP/jc-dmg"
+          codesign --verify --deep --strict --verbose=2 "$RUNNER_TEMP/installed/Just Click.app"
+
+      - name: Picture of the installer window
+        continue-on-error: true
+        run: |
+          open dist-companion/*.dmg
+          sleep 8
+          screencapture -x installer-window.png
+
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: installer-window
+          path: installer-window.png
+          retention-days: 7
+
+      # The installed copy starts the way a double-click starts it. NUS_HELLO=0 skips
       # the first-run hello, which types into a document.
       - name: The built app starts
         run: |
-          APP="$PWD/dist-companion/mac-arm64/Just Click.app"
+          APP="$RUNNER_TEMP/installed/Just Click.app"
           LOG="$RUNNER_TEMP/open-check.log"; : > "$LOG"
           open -n -a "$APP" --stdout "$LOG" --stderr "$LOG" --env NUS_HELLO=0 --args --remote-debugging-port=9555 "--data-dir=$RUNNER_TEMP/open-check-profile"
           up=0
