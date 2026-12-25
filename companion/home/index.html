@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="mynus.css" />
   <link rel="stylesheet" href="settings.css" />
   <link rel="stylesheet" href="schoolwork.css" />
+  <link rel="stylesheet" href="notes-list.css" />
 </head>
 <body>
   <aside class="rail">
@@ -174,8 +175,8 @@
         <section class="set" id="memory-card" aria-labelledby="memory-card-title">
           <h3 class="set-title" id="memory-card-title">What Just Click knows about you</h3>
           <p class="muted">Facts Pip uses to answer like someone who knows you: your name, school, courses, how you like to be helped. Kept on this device. Say "remember ..." to add one, "forget ..." to drop one. Card and identity numbers are kept private and never put in a prompt.</p>
-          <div id="memory-list"></div>
-          <form id="memory-add" class="memory-form"><select id="memory-key" aria-label="Kind"><option value="note">Note</option><option value="name.full">Name</option><option value="school">School</option><option value="major">Major</option><option value="year">Year</option><option value="email">Email</option></select><input id="memory-value" placeholder="I take CS 2110 with Professor Lee" aria-label="Fact" maxlength="500"><button type="submit">Add</button></form>
+          <div id="memory-list" class="notes"></div>
+          <form id="memory-add" class="memory-form"><select id="memory-key" aria-label="Kind"><option value="note">Note</option><option value="course">Class</option><option value="study preference">How I study</option><option value="communication preference">How to talk to me</option><option value="person">Person</option><option value="project">Project</option><option value="name.full">Name</option><option value="school">School</option><option value="major">Major</option><option value="year">Year</option><option value="email">Email</option></select><input id="memory-value" placeholder="I take CS 2110 with Professor Lee" aria-label="Fact" maxlength="500"><button type="submit">Add</button></form>
           <details><summary>Bring what ChatGPT or Claude already knows</summary><p class="muted">Copy the prompt, paste it into your assistant, then paste its answer here.</p><div class="memory-import"><button type="button" id="memory-prompt" class="quiet">Copy the prompt</button><select id="memory-source" aria-label="Source"><option value="chatgpt">ChatGPT</option><option value="claude">Claude</option><option value="gemini">Gemini</option></select></div><textarea id="memory-paste" rows="4" placeholder="name: ...&#10;school: ...&#10;one fact per line"></textarea><div class="memory-import"><button type="button" id="memory-import">Import</button><button type="button" id="memory-forget-source" class="quiet">Remove imported</button></div></details>
           <p id="memory-note" class="muted" role="status"></p>
           <section class="recall" aria-labelledby="recall-title"><h4 id="recall-title">Your notes and AI chats</h4><p class="muted">Searched on this computer when you ask: "what's in my vault about pricing", "what did I ask Claude about eigenvalues", "what's my brief". Only the few passages an ask needs go to your AI with it. Nothing here is added to the facts above.</p>
@@ -206,6 +207,6 @@
   </main>
   <script src="../renderer/knot-spec.js"></script><script src="../renderer/knot-engine.js"></script>
   <script src="../renderer/mac-words.js"></script><script src="../renderer/talk-key.js"></script><script src="../renderer/task-panel.js"></script><script src="../renderer/quick-options.js"></script><script src="../renderer/mic-devices.js"></script><script src="now.js"></script>
-  <script src="share.js"></script><script src="map.js"></script><script src="plans.js"></script><script src="schoolwork.js"></script><script src="home.js"></script>
+  <script src="share.js"></script><script src="map.js"></script><script src="plans.js"></script><script src="schoolwork.js"></script><script src="notes-list.js"></script><script src="home.js"></script>
 </body>
 </html>
