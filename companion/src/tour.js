@@ -27,15 +27,15 @@ const STEP = { hello: 0, mic: 1, key: 2, questions: 3, home: 4, sharing: 5, ai: 
   stop: 11 };
 const OF = 10;
 // The Mac's way through the cards, after the hello and the permissions: the plan first, because
-// asking needs one; then the keys, a first question, and how to stop him. Where Pip sits and screen
-// sharing are in Settings, and the three questions are left out, so the intro stays short.
-const MAC_ORDER = [STEP.ai, STEP.key, STEP.guide, STEP.stop, STEP.dashboard, STEP.done];
+// asking needs one; then the keys, a first question, how to stop him, and where he sits (Aarish,
+// 2026-12-25). Screen sharing is in Settings, and the three questions are left out, so it stays short.
+const MAC_ORDER = [STEP.ai, STEP.key, STEP.guide, STEP.stop, STEP.home, STEP.dashboard, STEP.done];
 const FULL_ORDER = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 function order(caps) { return caps && caps.mac ? MAC_ORDER : FULL_ORDER; }
 function firstStep(caps) { return order(caps)[0]; }
 // The card after this one. From the hello (0), or a card not on this computer's way, the first.
 function nextStep(step, caps) { const o = order(caps); return o[Math.min(o.indexOf(step) + 1, o.length - 1)]; }
-// "Step 2 of 6": where a card is on this computer's way, not its own number. null: not counted.
+// "Step 2 of 7": where a card is on this computer's way, not its own number. null: not counted.
 function place(step, caps) { const o = order(caps), i = o.indexOf(step); return i < 0 ? null : { n: i + 1, of: o.length }; }
 const QUESTIONS = [
   { q: 'What are you working on these days?', ack: 'Got it.', note: 'working on' },
@@ -100,6 +100,9 @@ const DASHBOARD_STOPS = [
   { view: 'settings', line: 'Settings: the off switch, your plan, my voice, and where I live.' },
 ];
 const DASHBOARD_DONE_LINE = 'That is the dashboard. My icon in the menu bar opens it any time.';
+// With the voice off, a line stays up long enough to read. The cap is for a line whose end never comes.
+function readMs(text) { return Math.max(1500, 900 + String(text || '').length * 55); }
+function lineCapMs(text) { return 8000 + String(text || '').length * 110; }
 const DASHBOARD_TUCK = 'This is the dashboard.';
 const DASHBOARD_FAILED_LINE = 'I could not open the dashboard here. The tray icon opens it any time.';
 // Card 7. It also says, in plain words, what leaves the computer on an ask.
@@ -183,9 +186,9 @@ function typedName(text) {
   return words.map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
 }
 function qaRows(qa, current) { return (qa || []).map((row, i) => ({ q: row.q, a: row.a || '', current: i === current })); }
-// The two homes on card 5, the one in use marked.
+// The two homes, side by side, the one in use marked. "Floating", never "Free", which is the free AI plan.
 function homeChoices(island) {
-  return [{ id: 'tour-home-free', label: 'Floating', pic: 'free', on: !island }, { id: 'tour-home-island', label: 'Island bar', pic: 'island', on: !!island }];
+  return [{ id: 'tour-home-free', label: 'Floating', text: 'I sit where you put me. Drag me anywhere.', pic: 'free', on: !island }, { id: 'tour-home-island', label: 'Island', text: 'I stay in a small bar at the top, and my words show there.', pic: 'island', on: !!island }];
 }
 // The switch on card 6.
 function sharingToggle(caps) { return { id: 'tour-sharing', label: 'Hide me from screen sharing', on: !!caps.hideFromCapture, disabled: !!caps.captureForcedOff }; }
@@ -231,7 +234,7 @@ function card(step, info = {}) {
       input: { action: 'tour-answer', placeholder: typed ? 'Your answer' : 'Or type your answer', label: 'Send' },
       actions: [{ id: 'tour-skip-questions', label: 'Skip these' }].concat(continueActions(true)) });
   }
-  if (step === STEP.home) return Object.assign(base, { kind: 'home', title: 'Where should I live?', body: 'Free, I sit where you put me and you can drag me anywhere. In the island bar I dock at the top of the screen and my words run along it. Tap one and watch.', spoken: 'Where should I live? Tap one and watch me move.', choices: homeChoices(caps.island), status: '', actions: continueActions(false) });
+  if (step === STEP.home) return Object.assign(base, { kind: 'home', title: 'Where should I live?', body: 'Tap one and watch me move.', spoken: 'Where should I live? Tap one and watch me move.', choices: homeChoices(caps.island), status: '', actions: continueActions(false) });
   if (step === STEP.sharing) return Object.assign(base, { kind: 'sharing', title: 'On a call or a recording', body: 'Off, people on your call see me too. On, I am invisible in screen shares and recordings, so only you see me.', spoken: 'On a call, I can stay out of the picture. Your choice.', toggle: sharingToggle(caps), note: caps.captureForcedOff ? 'Turned off for this session by its settings.' : '', status: '', actions: continueActions(false) });
   if (step === STEP.ai) {
     if (caps.cli) return Object.assign(base, { kind: 'ai', title: 'Your own plan answers', body: aiFoundBody(caps.plan), spoken: 'I answer with your own AI plan.', status: '', actions: [{ id: 'tour-test-ai', label: 'Test it' }, { id: 'tour-pick-plan', label: 'Other plans' }].concat(continueActions(false)) });
@@ -363,6 +366,6 @@ function cachedLines(mac = process.platform === 'darwin') {
   return [...lines].filter(Boolean);
 }
 
-module.exports = { aiFirst, HELLO_LINE, HELLO_UNTYPED_LINE, HELLO_ACTIONS, STEP, OF, QUESTIONS, HANDS_LINES, TRY_CHIPS, FIRST_WINS, firstWins, GUIDE_DEMO_LINE, guideChip, HANDS_CARD, HANDS_DONE_LINE, HANDS_UNSURE_LINE, NOT_ENGLISH_LINE, VOICE_MB, VOICE_LANDED_LINE, VOICE_FAILED_LINE, DASHBOARD_STOPS, DASHBOARD_DONE_LINE, DASHBOARD_TUCK, DASHBOARD_FAILED_LINE, HOME_CHANGED_LINE, AI_OK_LINE,
+module.exports = { aiFirst, HELLO_LINE, HELLO_UNTYPED_LINE, HELLO_ACTIONS, STEP, OF, QUESTIONS, HANDS_LINES, TRY_CHIPS, FIRST_WINS, firstWins, GUIDE_DEMO_LINE, guideChip, HANDS_CARD, HANDS_DONE_LINE, HANDS_UNSURE_LINE, NOT_ENGLISH_LINE, VOICE_MB, VOICE_LANDED_LINE, VOICE_FAILED_LINE, DASHBOARD_STOPS, DASHBOARD_DONE_LINE, DASHBOARD_TUCK, DASHBOARD_FAILED_LINE, HOME_CHANGED_LINE, AI_OK_LINE, readMs, lineCapMs,
   shouldShow, onFirstWindow, englishLocale, nameFrom, typedName, hearFor, UNSTICK_MS, stuck, unstuck, keycaps, skipStep, order, firstStep, nextStep, place, stepWords, keyActions, keyRecordCard, STOP_SPOKEN, STOP_DONE_LINE, STOP_WAYS, continueActions, qaRows, homeChoices, sharingToggle, progressOf, card, tuckLine, spokenLines, cachedLines,
   DICTATE_PRACTICE, DICTATE_DONE_LINE, DICTATE_MISSED_LINE, dictateCard, PERMS, PERMS_SPOKEN, PERMS_SCREEN_AGAIN, permsCard };

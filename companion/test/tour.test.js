@@ -74,7 +74,7 @@ test('no voice card: the voice is not a step, and no card shows a download line'
 
 test('the settings cards: where Pip lives, screen sharing, your own plan', () => {
   const home = T.card(T.STEP.home, { caps: full });
-  assert.deepEqual(home.choices, [{ id: 'tour-home-free', label: 'Floating', pic: 'free', on: true }, { id: 'tour-home-island', label: 'Island bar', pic: 'island', on: false }]);
+  assert.deepEqual(home.choices.map(({ id, label, pic, on }) => ({ id, label, pic, on })), [{ id: 'tour-home-free', label: 'Floating', pic: 'free', on: true }, { id: 'tour-home-island', label: 'Island', pic: 'island', on: false }]);
   assert.equal(T.card(T.STEP.home, { caps: Object.assign({}, full, { island: true }) }).choices[1].on, true);
   assert.match(home.body, /Tap one and watch/);
   const share = T.card(T.STEP.sharing, { caps: full });

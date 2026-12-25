@@ -2715,6 +2715,8 @@ function registerIpc() {
     if (p && p.action === 'knot-word') { noteKnotWord(p); return; }
     // Something is running that Stop would end, or no longer: Esc is Pip's only for that long.
     if (p && p.action === 'stoppable') { setEscBusy(p.on === true); return; }
+    // A tour line ended: heard to its end, cut, or never said (the voice is off).
+    if (p && p.action === 'line-over') { tourLineOver(p.line, p.how); return; }
     // Island in the notch (Mac): the panel a hover opens asks for the person's list.
     if (p && p.action === 'notch-list' && IS_MAC) { send('notch:list', notchListPayload()); return; }
     // The options menu's two rows that are not settings.
@@ -5558,7 +5560,29 @@ function tourPublicState() {
   return { show: Tour.shouldShow(p), done: p.tour_done === true, running: real, step: real ? tour.step : 0, of: Tour.OF };
 }
 function tourNotifyHome() { if (typeof hooks.onTourState === 'function') { try { hooks.onTourState(tourPublicState()); } catch (_) { /* the dashboard may be closed */ } } }
-function tourSay(text) { if (text) send('guide:say', { text, first: true, sessionId: null, cached: Boolean(getLines().get(text)) }); }
+// Says one line. The promise is true once it was heard to its end and a breath has passed (or, with
+// the voice off, once there was time to read it), and false when it was cut: Stop, the talk key, or a
+// newer line. Whatever follows a line waits for this and never for a fixed time, which cut the longer
+// ones short (first run on a Mac, 2026-12-25). The overlay says how each line ended (tourLineOver).
+let tourLine = null, tourLineSeq = 0;
+function tourLineOver(id, how) {
+  const L = tourLine;
+  if (!L || (id != null && L.id !== id)) return;
+  tourLine = null;
+  clearTimeout(L.timer);
+  if (how === 'cut') { L.done(false); return; }
+  if (how === 'silent') setTimeout(() => L.done(true), Tour.readMs(L.text)); else L.done(true);
+}
+function tourSay(text) {
+  if (!text) return Promise.resolve(true);
+  tourLineOver(null, 'cut');
+  const id = ++tourLineSeq;
+  return new Promise((done) => {
+    // No word back from the overlay never holds the tour.
+    tourLine = { id, text, done, timer: setTimeout(() => { routeLog('tour: no end heard for "' + text.slice(0, 40) + '"'); tourLineOver(id, 'late'); }, Tour.lineCapMs(text)) };
+    send('guide:say', { text, first: true, sessionId: null, cached: Boolean(getLines().get(text)), line: id });
+  });
+}
 // The fixed lines, made ahead in the Knot's own voice so each card's line
 // starts as the card does (companion/src/voice/lines.js keeps them as files).
 function tourWarmLines(why) {
@@ -5578,7 +5602,7 @@ function tourCardOut(extra) {
   tour.caps.voice = tourVoiceInfo();
   const card = Object.assign(Tour.card(tour.step, { name: tour.name, caps: tour.caps, qa: tour.qa }), extra || {}, process.env.NUS_TOUR_TRACE === '1' ? { trace: true } : {});
   send('tour:card', card);
-  tourSay(card.spoken);
+  tour.said = tourSay(card.spoken);
   if (hooks.tourPrefs) hooks.tourPrefs.set('tour_step', tour.step);
   // Which card a new install reached (contract amendment 2026-11-06 e), once each.
   const stepName = Object.keys(Tour.STEP).find((k) => Tour.STEP[k] === tour.step);
@@ -5898,20 +5922,20 @@ function tourHeard(text, source) {
     try { getMemory().add('name.full', name, 'tour'); getMemory().save(); } catch (e) { routeLog('tour: name not kept: ' + e.message); }
     const line = (again ? 'Got it, ' : 'Hi, ') + name + '. That key works anywhere.';
     send('tour:update', { status: line + (typed ? '' : ' Not quite? Say it again, or type it below.'), actions: Tour.keyActions(tour.caps, false) });
-    tourSay(line); restoreKnotState();
+    const said = tourSay(line); restoreKnotState();
     // Typed, with its own Continue pressed: the tour moves on by itself after the line.
-    if (typed) { const T = tour, step = T.step; setTimeout(() => { if (tour === T && T.step === step) tourNext(); }, 1500); }
+    if (typed) { const T = tour, step = T.step; said.then((whole) => { if (whole && tour === T && T.step === step) tourNext(); }); }
     return;
   }
   if (/^q[123]$/.test(String(tour.hear))) {
     const i = Number(tour.hear[1]) - 1, q = Tour.QUESTIONS[i];
     tour.qa[i].a = t.slice(0, 160);
     try { getMemory().add('note', q.note + ': ' + t.slice(0, 160), 'tour'); getMemory().save(); } catch (e) { routeLog('tour: answer not kept: ' + e.message); }
-    tourSay(q.ack);
+    const T = tour, said = tourSay(q.ack);
     if (i < 2) {
       tour.hear = 'q' + (i + 2);
       send('tour:update', { qa: Tour.qaRows(tour.qa, i + 1) });
-      setTimeout(() => { if (tour && tour.hear === 'q' + (i + 2)) tourSay(Tour.QUESTIONS[i + 1].q); }, 1000);
+      said.then((whole) => { if (whole && tour === T && tour.hear === 'q' + (i + 2)) tourSay(Tour.QUESTIONS[i + 1].q); });
     } else {
       tour.hear = null;
       send('tour:update', { qa: Tour.qaRows(tour.qa, -1), status: 'Thank you.', actions: [{ id: 'tour-skip-questions', label: 'Skip these', disabled: true }].concat(Tour.continueActions(false)) });
@@ -6073,8 +6097,10 @@ function tourNext() {
   tour.hear = Tour.hearFor(tour.step);
   tour.shown = false;
   tourCardOut();
-  if (tour.step === Tour.STEP.questions) setTimeout(() => { if (tour && tour.step === Tour.STEP.questions && tour.hear === 'q1') tourSay(Tour.QUESTIONS[0].q); }, 1800);
-  if (tour.step === Tour.STEP.hands && tour.caps.hands) setTimeout(tourHandsCard, 2800);
+  const T = tour;
+  if (tour.step === Tour.STEP.questions) T.said.then((whole) => { if (whole && tour === T && tour.step === Tour.STEP.questions && tour.hear === 'q1') tourSay(Tour.QUESTIONS[0].q); });
+  // Its Yes is the only way on, so the card comes even when the line was cut.
+  if (tour.step === Tour.STEP.hands && tour.caps.hands) T.said.then(() => { if (tour === T) tourHandsCard(); });
   // The dashboard comes up by itself, a beat after the card's line starts.
   if (tour.step === Tour.STEP.dashboard) setTimeout(() => { if (tour && tour.step === Tour.STEP.dashboard) tourDashboardDemo().catch((e) => { routeLog('tour dashboard: ' + e.message); send('tour:update', { status: Tour.DASHBOARD_FAILED_LINE, actions: Tour.continueActions(false) }); }); }, 1400);
 }
@@ -6160,17 +6186,19 @@ async function tourDashboardDemo() {
   const ob = win.getBounds();
   const rel = (r) => ({ x: r.x - ob.x, y: r.y - ob.y, w: r.w, h: r.h });
   T.shown = true;
+  // Stop ends the walk as well as the line: it goes quiet and Continue lights.
+  let talking = await T.said;
   for (const stop of Tour.DASHBOARD_STOPS) {
     if (tour !== T || T.step !== Tour.STEP.dashboard) return;
+    if (!talking) break;
     const r = t.targets[stop.view];
     if (r) send('guide:target', { bbox: rel(r), window: undefined, task: 'guide', quiet: true, step: 1, kicker: 'the dashboard', instruction: '', hint: '', actions: [], sessionId: null, seq: Date.now() });
     send('tour:update', { status: stop.line });
-    tourSay(stop.line);
-    await sleep(2600);
+    talking = await tourSay(stop.line);
   }
   if (tour !== T || T.step !== Tour.STEP.dashboard) return;
   send('tour:update', { status: Tour.DASHBOARD_DONE_LINE, actions: Tour.continueActions(false) });
-  tourSay(Tour.DASHBOARD_DONE_LINE);
+  if (talking) tourSay(Tour.DASHBOARD_DONE_LINE);
 }
 function tourEnd(reason) {
   if (!tour) return;
