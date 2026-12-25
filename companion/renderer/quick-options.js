@@ -9,7 +9,7 @@
   'use strict';
 
   // Where the Knot lives: the first control in both places, one tap each way.
-  const HOME = { id: 'home', key: 'knotIsland', choices: [{ label: 'Free', value: false }, { label: 'Island', value: true }] };
+  const HOME = { id: 'home', key: 'knotIsland', choices: [{ label: 'Floating', value: false }, { label: 'Island', value: true }] };
 
   const SWITCHES = [
     { id: 'hands', key: 'hands', label: 'Hands', on: (s) => s.hands === true },

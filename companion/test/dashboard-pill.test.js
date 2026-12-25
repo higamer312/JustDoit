@@ -56,7 +56,7 @@ test('the menu and the dashboard offer one list; the voice is the dashboard\'s a
   const menu = Q.switchesFor('menu').map((o) => o.id), dash = Q.switchesFor('dashboard').map((o) => o.id);
   assert.deepEqual(menu, ['hands', 'tasks', 'hide', 'sounds', 'openMic']);
   assert.deepEqual(dash, [...menu, 'voice']);
-  assert.deepEqual(Q.HOME.choices.map((c) => c.label), ['Free', 'Island']);
+  assert.deepEqual(Q.HOME.choices.map((c) => c.label), ['Floating', 'Island']);
   assert.deepEqual(Q.homePatch(true), { knotIsland: true });
   assert.deepEqual(Q.homePatch(false), { knotIsland: false });
   const opt = (id) => Q.SWITCHES.find((o) => o.id === id);
@@ -119,12 +119,12 @@ test('the menu has home first, the switches, the dashboard and quit; home is one
   m.show('knot');
   await new Promise((r) => setImmediate(r));
   const buttons = m.el.all().filter((n) => n.tag === 'button').map((b) => b.textContent);
-  assert.deepEqual(buttons, ['Free', 'Island', 'Hands', 'Task list', 'Hide from sharing', 'Sound cues', 'Open mic', 'Open the dashboard', 'Quit Just Click']);
+  assert.deepEqual(buttons, ['Floating', 'Island', 'Hands', 'Task list', 'Hide from sharing', 'Sound cues', 'Open mic', 'Open the dashboard', 'Quit Just Click']);
   const seg = m.el.children[0];
   seg.children.find((b) => b.textContent === 'Island').click();
   assert.deepEqual(writes, [{ knotIsland: true }], 'one tap');
   assert.equal(m.open, true, 'it stays, so going back is one more tap');
-  m.el.children[0].children.find((b) => b.textContent === 'Free').click();
+  m.el.children[0].children.find((b) => b.textContent === 'Floating').click();
   assert.deepEqual(writes[1], { knotIsland: false });
   m.el.children.find((c) => c.dataset.action === 'menu-dashboard').click();
   assert.deepEqual(acts, ['menu-dashboard']);
@@ -414,7 +414,7 @@ test('the quick row flips through the door, follows the mirror, and the voice ne
   await r.h.refresh();
   const quick = r.$('#d-quick');
   const tog = (id) => quick.children.find((c) => c.dataset.option === id);
-  assert.deepEqual(quick.children.map((c) => c.textContent), ['FreeIsland', 'Hands', 'Task list', 'Hide from sharing', 'Sound cues', 'Open mic', 'Pip\'s voice', 'Settings']);
+  assert.deepEqual(quick.children.map((c) => c.textContent), ['FloatingIsland', 'Hands', 'Task list', 'Hide from sharing', 'Sound cues', 'Open mic', 'Pip\'s voice', 'Settings']);
   tog('hands').click();
   assert.deepEqual(r.calls[0], ['set', { hands: false }]);
   quick.children[0].children[1].click();

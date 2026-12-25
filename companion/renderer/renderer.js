@@ -449,7 +449,26 @@
   });
   nus.on('guide:marks:clear', () => clearMarks(false));
 
+  // Main waits for a tour line to end before the next (companion/index.js tourSay), so it is told how
+  // the line it sent ended: 'said' to its end, 'cut', or 'silent' when it was never spoken.
+  let tourLineId = null;
+  function tourLineOver(how) { if (tourLineId == null) return; const line = tourLineId; tourLineId = null; if (nus.guideAsk) nus.guideAsk({ action: 'line-over', line, how }); }
+  // The recordings end right on the last word, so a breath follows each tour line before it counts as
+  // said. He is still speaking through it, so Stop and Esc work between two lines too.
+  const TOUR_BREATH_MS = 650;
+  function tourBreath(gen) {
+    if (tourLineId == null || gen !== voiceGen || sayQueue.length) return false;
+    clearTimeout(speakWatch); speakWatch = null;
+    setTimeout(() => {
+      if (gen !== voiceGen) return;
+      tourLineOver('said'); sayBusy = false; sayNext();
+      // The next line, if there is one, takes over before this.
+      setTimeout(() => { if (gen === voiceGen && !sayBusy) setSpeaking(false); }, 250);
+    }, TOUR_BREATH_MS);
+    return true;
+  }
   function stopSpeaking() {
+    tourLineOver('cut');
     releaseMarks();
     sayQueue.length = 0; sayBusy = false; voiceGen++;
     try { speechSynthesis.cancel(); } catch (_) {}
@@ -482,10 +501,10 @@
     const u = trackSpeech(new SpeechSynthesisUtterance(line), line.length);
     if (voice) u.voice = voice;
     u.rate = 1.05;
-    const onEnd = u.onend, onError = u.onerror;
+    const onEnd = u.onend, onError = u.onerror, gen = voiceGen;
     const done = () => { sayBusy = false; sayNext(); };
-    u.onend = () => { if (onEnd) onEnd(); done(); };
-    u.onerror = () => { if (onError) onError(); done(); };
+    u.onend = () => { if (tourBreath(gen)) return; if (onEnd) onEnd(); done(); };
+    u.onerror = () => { if (tourBreath(gen)) return; if (onError) onError(); done(); };
     sayBusy = true;
     speechSynthesis.speak(u);
   }
@@ -505,7 +524,7 @@
     voiceSource = src;
     setSpeaking(true);
     speakWatch = setTimeout(() => setSpeaking(false), buf.duration * 1000 + 400);
-    src.onended = () => { if (voiceSource === src) voiceSource = null; setSpeaking(false); sayBusy = false; sayNext(); };
+    src.onended = () => { if (voiceSource === src) voiceSource = null; if (tourBreath(gen)) return; setSpeaking(false); sayBusy = false; sayNext(); };
     if (voiceCtx.state === 'suspended') voiceCtx.resume().catch(() => {});
     src.start();
   }
@@ -532,7 +551,8 @@
   // A log line about speech never stops the speech.
   function vlog(m) { try { if (nus.log) nus.log(m); } catch (_) { /* never in the way */ } }
   function say(text, opts) {
-    const first = !!(opts && opts.restart);
+    const first = !!(opts && opts.restart), tourId = opts && opts.line != null ? opts.line : null;
+    if (tourId != null) { tourLineOver('cut'); tourLineId = tourId; if (!companionVoiceEnabled || pttHeld) tourLineOver(pttHeld ? 'cut' : 'silent'); }
     if (!companionVoiceEnabled || pttHeld) { if (first && text) vlog('voice: not said (' + (pttHeld ? 'the talk key was held' : 'speech is off') + '): "' + String(text).slice(0, 40) + '"'); return; }
     if (!text) return;
     let restart = !opts || opts.restart !== false;
@@ -541,7 +561,7 @@
     if (opts && opts.ack) ackHoldUntil = Date.now() + ACK_HOLD_MS;
     else if (restart && Date.now() < ackHoldUntil) { restart = false; ackHoldUntil = 0; }
     // A new step's first line: marks still waiting on the old lines belong to nothing now.
-    if (restart) { sayWaiting.clear(); marksWaiting.clear(); sayQueue.length = 0; sayBusy = false; voiceGen++; try { speechSynthesis.cancel(); } catch (_) {} if (voiceSource) { try { voiceSource.stop(); } catch (_) {} voiceSource = null; } if (nus.voiceStop) nus.voiceStop(); }
+    if (restart) { if (tourId == null) tourLineOver('cut'); sayWaiting.clear(); marksWaiting.clear(); sayQueue.length = 0; sayBusy = false; voiceGen++; try { speechSynthesis.cancel(); } catch (_) {} if (voiceSource) { try { voiceSource.stop(); } catch (_) {} voiceSource = null; } if (nus.voiceStop) nus.voiceStop(); }
     // A ready-made line plays in the Knot's voice even while the model is
     // still loading: it is a file, not a synthesis.
     const own = Boolean(nus.voiceSay && ownVoice && (ownVoice.ready || (opts && opts.cached && ownVoice.installed)));
@@ -1415,6 +1435,7 @@
         const b = document.createElement('button'); b.type = 'button'; b.className = 'tr-choice' + (c.on ? ' on' : ''); b.dataset.pic = c.pic || '';
         const pic = document.createElement('span'); pic.className = 'tr-pic'; pic.innerHTML = '<i></i>'; b.appendChild(pic);
         const lab = document.createElement('span'); lab.className = 'tr-choice-label'; lab.textContent = c.label; b.appendChild(lab);
+        if (c.text) { const text = document.createElement('span'); text.className = 'tr-choice-text'; text.textContent = c.text; b.appendChild(text); }
         b.addEventListener('click', (e) => { e.stopPropagation(); trMark('click'); tourSend(c.id); });
         row.appendChild(b);
       }
@@ -2854,7 +2875,7 @@
   nus.on('guide:hint', showHint);
   // A sentence of the current step, spoken as soon as the model wrote it;
   // the first one of a step clears whatever the last step was still saying.
-  nus.on('guide:say', (p) => { if (p && p.text) say(p.text, { restart: !!p.first, ack: !!p.ack, cached: !!p.cached, sid: p.sid != null ? String(p.sessionId || '') + ':' + p.sid : null }); });
+  nus.on('guide:say', (p) => { if (p && p.text) say(p.text, { restart: !!p.first, ack: !!p.ack, cached: !!p.cached, sid: p.sid != null ? String(p.sessionId || '') + ':' + p.sid : null, line: p.line }); });
   nus.on('assignment:voice', p => {
     companionVoiceEnabled = !!(p && p.enabled);
     if (!companionVoiceEnabled) stopSpeaking();

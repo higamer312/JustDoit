@@ -71,7 +71,7 @@ function joinRig() {
   const a = main.indexOf('const MID_PHRASE_MS = 1500;'), b = main.indexOf('function flash(text, ms)');
   assert.ok(a > 0 && b > a);
   const routed = [];
-  const ctx = { ptt: { held: true, finals: 0 }, routed, setTimeout, clearTimeout, heardSegment() {}, handsOn: () => false, handsFollowUp: () => false, carriesText: () => false,
+  const ctx = { ptt: { held: true, finals: 0 }, routed, setTimeout, clearTimeout, stopCheck: () => () => false, heardSegment() {}, handsOn: () => false, handsFollowUp: () => false, carriesText: () => false,
     endsMidPhrase: require('../src/reflex/rules').endsMidPhrase, trimCutOff: require('../src/reflex/rules').trimCutOff, routeUtterance: (t, s, at) => routed.push([t, at]) };
   vm.runInNewContext(main.slice(a, b).replace('MID_PHRASE_MS = 1500', 'MID_PHRASE_MS = 40'), ctx);
   return ctx;

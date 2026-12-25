@@ -176,7 +176,7 @@ test('Off, Pause and Quit end the helper, Stop ends the watching, and nothing st
   assert.match(INDEX, /function stopProbe\(\) \{ if \(eyes\) eyes\.stop\(\);/);
   const off = INDEX.slice(INDEX.indexOf('function disableCompanion()'), INDEX.indexOf('function enableCompanion()'));
   assert.match(off, /stopEverything\('off'\)/); assert.match(off, /stopProbe\(\);/);
-  assert.match(INDEX, /function assignmentOff\(\) \{[\s\S]{0,700}if \(eyes\) eyes\.unwatch\(\);/);
+  assert.match(INDEX, /function assignmentOff\(quiet\) \{[\s\S]{0,700}if \(eyes\) eyes\.unwatch\(\);/);
   assert.match(INDEX, /function eyesReady\(\) \{ return Boolean\(eyes && eyes\.available && isOn\(\)\); \}/);
   const find = INDEX.slice(INDEX.indexOf('async function findOnScreen('), INDEX.indexOf('function drawFakeBrain('));
   assert.match(find, /if \(seq !== stopSeq \|\| !isOn\(\)\) return true;/);

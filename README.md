@@ -6,7 +6,8 @@ and ask about what you see: Pip answers, points at the right place, or walks you
 Just Click runs on **your own AI plan**: Claude through Claude Code, or ChatGPT through Codex. With neither, it can
 use free models through OpenCode. There is no Just Click account to make, no API key to paste, and no usage tracking.
 
-> Early build. The Mac app has not been released yet.
+> **Early test version.** There is no ready-made download yet, and some parts are still being fixed. If you are
+> comfortable in Terminal, you can [build it from source](#build-from-source).
 
 ## What you need
 
@@ -16,8 +17,8 @@ use free models through OpenCode. There is no Just Click account to make, no API
   - [ChatGPT Codex](https://learn.chatgpt.com/docs/cli), with a ChatGPT plan
   - [OpenCode](https://opencode.ai/docs), free. Its free models change and have limits
 
-Installing, the three Mac permissions, and what to do when something is stuck:
-[the setup guide](setup/macos.md).
+The three Mac permissions, picking your AI, and what to do when something is stuck:
+[the setup guide](setup/macos.md). Its download step starts to work once there is a first release.
 
 ## You are in charge of it
 
@@ -52,7 +53,7 @@ npm start
 ## Credit and licence
 
 Just Click is a fork of [Nūs Companion](https://github.com/potlakai/nus-companion) by Pranav Desu, used under
-the Apache License 2.0, and most of the code here is theirs. This version is changed: a new name and character,
+the Apache License 2.0. This version is changed: a new name and character,
 only your own plan for answers, no accounts or statistics, and an off switch. "Nūs" and the Knot are trademarks
 of Pranav Desu; Just Click is not made or endorsed by them.
 

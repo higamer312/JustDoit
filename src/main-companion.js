@@ -96,7 +96,7 @@ function openHome() {
 }
 function publicSettings() {
   const s = store.getSettings();
-  let dictation = { on: false, why: '', keys: 'Ctrl + Win' };
+  let dictation = { on: false, why: '', keys: '', available: false };
   try { if (companion && companion.dictation) dictation = companion.dictation(); } catch (_) { /* the switch shows off */ }
   return { ...s, openMic: s.openMic ?? (process.env.NUS_REFLEX_OPENMIC === '1'), _dictation: dictation,
     tutor: school.normalize(s.tutor), _school: { levels: school.LEVELS, rules: school.RULES, maxClasses: school.MAX_CLASSES } };
@@ -117,7 +117,7 @@ function settingsPatch(patch) {
   for (const key of ['morningGreeting', 'greetingSpoken']) if (typeof patch[key] === 'boolean') clean[key] = patch[key];
   if ([0, 120, 180].includes(patch.greetingDelay)) clean.greetingDelay = patch.greetingDelay;
   if (typeof patch.startWithWindows === 'boolean') clean.startWithWindows = patch.startWithWindows;
-  // Dictation (Ctrl + Win): set here, it wins over the install's half of the 0.1.37 test.
+  // Dictation (Ctrl + Win, or Option+Shift+D on a Mac): set here, it wins over the install's half of the 0.1.37 test.
   if (typeof patch.dictation === 'boolean') clean.dictation = patch.dictation;
   // Schoolwork: level, rules, text size. Only what rules.js knows is ever kept.
   if (patch.tutor && typeof patch.tutor === 'object') clean.tutor = school.normalize({ ...store.getSettings().tutor, ...patch.tutor });
@@ -127,7 +127,7 @@ function settingsPatch(patch) {
   if (patch.voice === 'system' || patch.voice === '' || VOICES[patch.voice]) clean.voice = patch.voice;
   // The microphone (Settings, Voice): a device id and its name, '' for the Windows default.
   for (const key of ['micDeviceId', 'micDeviceLabel']) if (typeof patch[key] === 'string' && patch[key].length <= 512) clean[key] = patch[key];
-  // What writes down a finished sentence: unset or parakeet means Parakeet once installed, whisper keeps Whisper (companion/src/voice/parakeet.js).
+  // What writes down a finished sentence: unset or whisper means the built-in Whisper, parakeet means Parakeet once installed (companion/src/voice/parakeet.js).
   if (patch.speechModel === 'whisper' || patch.speechModel === 'parakeet') clean.speechModel = patch.speechModel;
   if (Number.isFinite(patch.audioRetentionDays)) clean.audioRetentionDays = Math.max(1, Math.min(365, Math.round(patch.audioRetentionDays)));
   if (['tl','tr','bl','br'].includes(patch.knotCorner)) clean.knotCorner = patch.knotCorner;

@@ -195,6 +195,14 @@ function createReminders({ file, now = () => Date.now(), setTimer = setTimeout, 
     changed();
     return item;
   }
+  // One that came due and could not be shown yet: kept, and due again at the next start.
+  function hold(item) {
+    if (!item || items.some((r) => r.id === item.id)) return;
+    const { late, ...kept } = item;
+    items.push(kept);
+    save();
+    try { onChange(list()); } catch (_) { /* host gone */ }
+  }
   function remove(id) {
     const before = items.length;
     items = items.filter((r) => r.id !== String(id));
@@ -250,7 +258,7 @@ function createReminders({ file, now = () => Date.now(), setTimer = setTimeout, 
   }
   function stop() { if (timer) { clearTimer(timer); timer = null; } }
 
-  return { add, remove, cancel, list, start, stop, tick, file };
+  return { add, hold, remove, cancel, list, start, stop, tick, file };
 }
 
 // The words for "what are my reminders".
