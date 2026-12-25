@@ -117,3 +117,58 @@ footer { font-size: .9rem; text-align: center; }
   .row, footer { padding: 36px 0; }
   kbd { padding-inline: 8px; }
 }
+
+nav { flex-wrap: wrap; justify-content: center; }
+.guide { overflow-wrap: anywhere; }
+.intro, .guide section {
+  display: grid;
+  grid-template-columns: 34% 1fr;
+  gap: 6%;
+  align-items: start;
+  padding: 48px 0;
+}
+.intro { grid-template-columns: 2fr 1fr; align-items: center; }
+.intro h1 { font-size: clamp(3rem, 6vw, 5rem); }
+.intro p { margin-top: 18px; font-size: 1.2rem; }
+.intro .hello { padding: 0; }
+.intro img { width: min(100%, 240px); }
+.guide section { border-top: 1px solid var(--line); }
+.guide h2 { position: sticky; top: 32px; text-wrap: balance; }
+.guide h3 { margin-top: 32px; }
+.guide p + p { margin-top: 12px; }
+.steps { padding-left: 4rem; margin: 0; }
+.steps li { padding: 0 0 24px 12px; font-size: 1.2rem; }
+.steps li::marker { color: var(--accent); font-size: 1.9rem; font-weight: 650; }
+.steps li:last-child { padding-bottom: 0; }
+.steps p { font-size: 1.05rem; margin-top: 6px; }
+.guide :is(.steps, .reference, aside) + * { margin-top: 26px; }
+.guide p + .reference { margin-top: 20px; }
+.reference, aside, details {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 22px 26px;
+}
+aside { border-left: 3px solid var(--accent); }
+.reference dd + dt { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 16px; }
+details { padding: 0 20px; }
+details + details { margin-top: 12px; }
+summary { cursor: pointer; font-weight: 600; padding: 18px 0; }
+summary::marker, details a { color: var(--accent); }
+summary:focus-visible { outline: 2px solid var(--accent); }
+details ol { padding-left: 24px; margin-top: 8px; color: var(--muted); }
+details a { text-decoration: underline; }
+details p:last-child { padding-bottom: 18px; }
+
+@media (max-width: 760px) {
+  .intro, .guide section { grid-template-columns: 1fr; gap: 22px; padding: 32px 0; }
+  .intro { text-align: center; gap: 4px; padding-top: 8px; }
+  .intro img { width: 140px; }
+  .intro h1 { font-size: clamp(2.2rem, 9vw, 3rem); }
+  .intro p, .steps li { font-size: 1.06rem; }
+  .guide h2 { position: static; }
+  .steps { padding-left: 2.8rem; }
+  .steps li { padding-left: 4px; }
+  .steps li::marker { font-size: 1.45rem; }
+  .reference, aside { padding: 16px; }
+}
