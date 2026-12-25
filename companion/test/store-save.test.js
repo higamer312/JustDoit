@@ -29,7 +29,8 @@ function rig({ encrypt, decrypt, available = true, dir = fs.mkdtempSync(path.joi
   store.setStandalone(true);
   const log = console.log;
   const quiet = (fn) => { console.log = (...a) => logs.push(a.join(' ')); try { return fn(); } finally { console.log = log; } };
-  return { store, dir, logs, quiet, file: path.join(dir, 'companion-settings.json'), safeStorage };
+  const file = path.join(dir, 'companion-settings.json');
+  return { store, dir, logs, quiet, file, backup: file + '.bak', safeStorage };
 }
 const sealed = (o) => JSON.stringify({ encrypted: true, payload: Buffer.from(JSON.stringify(o)).toString('base64') });
 const onDisk = (file) => JSON.parse(Buffer.from(JSON.parse(fs.readFileSync(file, 'utf8')).payload, 'base64').toString());
@@ -158,6 +159,126 @@ test('unlocked between a read and a save: the save keeps the old settings too', 
   fs.writeFileSync(r.file, sealed({ plan: 'claude' }));
   r.quiet(() => { r.store.getSettings(); locked = false; r.store.setSettings({ tasks: true }); });
   assert.deepEqual([onDisk(r.file).plan, onDisk(r.file).tasks], ['claude', true]);
+});
+
+test('a file read as encrypted is never replaced with plain text if encryption becomes unavailable later', () => {
+  const r = rig();
+  const before = sealed({ hands: true, plan: 'codex', apiKeys: { anthropic: 'sk-secret' } });
+  fs.writeFileSync(r.file, before);
+  r.quiet(() => {
+    assert.equal(r.store.getSettings().hands, true);
+    r.safeStorage.isEncryptionAvailable = () => false;
+    r.store.setSettings({ tasks: true });
+  });
+  assert.equal(fs.readFileSync(r.file, 'utf8'), before, 'the encrypted file is untouched');
+  assert.match(r.store.saveError(), /locked/);
+  assert.ok(!r.logs.some((l) => /saving as plain text/.test(l)));
+  assert.equal(r.store.getSettings().tasks, true, 'the change holds for this run');
+  assert.deepEqual(fs.readdirSync(r.dir).filter((f) => /\.(tmp|bak)$|unreadable/.test(f)), []);
+  r.quiet(() => { r.safeStorage.isEncryptionAvailable = () => true; r.store.setSettings({ sounds: false }); });
+  assert.equal(r.store.saveError(), '');
+  assert.equal(JSON.parse(fs.readFileSync(r.file, 'utf8')).encrypted, true);
+  assert.deepEqual([onDisk(r.file).plan, onDisk(r.file).tasks, onDisk(r.file).sounds, onDisk(r.file).apiKeys.anthropic], ['codex', true, false, 'sk-secret']);
+});
+
+test('once a file was read as encrypted, plain text is refused even if the file is gone', () => {
+  const r = rig();
+  fs.writeFileSync(r.file, sealed({ plan: 'claude' }));
+  r.quiet(() => {
+    r.store.getSettings();
+    fs.unlinkSync(r.file);
+    r.safeStorage.isEncryptionAvailable = () => false;
+    r.store.setSettings({ tasks: true });
+  });
+  assert.equal(fs.existsSync(r.file), false, 'no plain-text file is created');
+  assert.match(r.store.saveError(), /locked/);
+});
+
+test('a save goes through a temp file and keeps the good file it replaces as the backup', () => {
+  const r = rig();
+  r.quiet(() => { r.store.setSettings({ plan: 'claude', hands: true }); });
+  assert.equal(fs.existsSync(r.backup), false, 'nothing to back up on the first save');
+  r.quiet(() => { r.store.setSettings({ tasks: true }); });
+  assert.deepEqual([onDisk(r.file).plan, onDisk(r.file).tasks], ['claude', true]);
+  assert.deepEqual([onDisk(r.backup).plan, onDisk(r.backup).hands, onDisk(r.backup).tasks], ['claude', true, false], 'the file that was replaced');
+  assert.deepEqual(fs.readdirSync(r.dir).sort(), ['companion-settings.json', 'companion-settings.json.bak']);
+});
+
+test('a save that fails at the rename leaves the old file and says so; the next save works', () => {
+  const r = rig();
+  r.quiet(() => { r.store.setSettings({ plan: 'claude' }); });
+  const before = fs.readFileSync(r.file, 'utf8');
+  const rename = fs.renameSync;
+  fs.renameSync = (from, to) => {
+    if (to === r.file) throw new Error('power cut');
+    return rename(from, to);
+  };
+  try { r.quiet(() => { r.store.setSettings({ tasks: true }); }); } finally { fs.renameSync = rename; }
+  assert.equal(fs.readFileSync(r.file, 'utf8'), before, 'the old file is untouched');
+  assert.equal(r.store.saveError(), 'power cut');
+  assert.equal(r.store.getSettings().tasks, true, 'it holds for this run');
+  assert.deepEqual(fs.readdirSync(r.dir).filter((f) => /\.tmp$/.test(f)), [], 'no temp file is left');
+  r.quiet(() => { r.store.setSettings({ sounds: false }); });
+  assert.equal(r.store.saveError(), '');
+  assert.deepEqual([onDisk(r.file).plan, onDisk(r.file).tasks, onDisk(r.file).sounds], ['claude', true, false]);
+});
+
+test('a torn file falls back to the backup before the defaults, and is kept aside on the next save', () => {
+  const r = rig();
+  r.quiet(() => { r.store.setSettings({ plan: 'claude', hands: true }); r.store.setSettings({ tasks: true }); });
+  fs.writeFileSync(r.file, '{"apiKeys":{"anthropic":"sk-secret"');
+  const r2 = rig({ dir: r.dir });
+  r2.quiet(() => {
+    const s = r2.store.getSettings();
+    assert.deepEqual([s.plan, s.hands, s.tasks], ['claude', true, false], 'the backup, not the defaults');
+    assert.match(r2.store.statusLine(), /read failed \(not valid JSON\)/);
+    assert.ok(r2.logs.some((l) => l.includes('Using the backup')));
+    assert.ok(!r2.logs.join(' ').includes('sk-secret'), 'no secret in the log');
+    r2.store.setSettings({ plan: 'codex' });
+  });
+  assert.equal(r2.store.saveError(), '');
+  assert.equal(onDisk(r2.file).plan, 'codex');
+  const copies = fs.readdirSync(r.dir).filter((f) => /\.unreadable-\d+$/.test(f));
+  assert.equal(copies.length, 1, 'the torn file is kept aside');
+  assert.match(fs.readFileSync(path.join(r.dir, copies[0]), 'utf8'), /sk-secret/);
+  assert.equal(onDisk(r2.backup).plan, 'claude', 'the good backup is not replaced by the torn file');
+});
+
+test('a damaged encrypted file falls back to the backup when encryption is available, but a locked Keychain still waits', () => {
+  const r = rig();
+  r.quiet(() => { r.store.setSettings({ plan: 'claude', hands: true }); r.store.setSettings({ tasks: true }); });
+  const damaged = JSON.stringify({ encrypted: true, payload: Buffer.from('not json at all').toString('base64') });
+  fs.writeFileSync(r.file, damaged);
+  const r2 = rig({ dir: r.dir });
+  r2.quiet(() => {
+    const s = r2.store.getSettings();
+    assert.deepEqual([s.plan, s.hands, s.tasks], ['claude', true, false], 'the backup, not the defaults');
+    assert.match(r2.store.statusLine(), /read failed \(not valid JSON\)/);
+    assert.ok(r2.logs.some((l) => l.includes('Using the backup')));
+  });
+  const r3 = rig({ dir: r.dir, decrypt: (b) => { throw new Error('Keychain is locked'); } });
+  r3.safeStorage.isEncryptionAvailable = () => false;
+  r3.quiet(() => {
+    assert.equal(r3.store.getSettings().plan, '', 'the defaults while locked');
+    r3.store.setSettings({ sounds: false });
+  });
+  assert.equal(fs.readFileSync(r.file, 'utf8'), damaged, 'nothing is written over the locked file');
+  assert.match(r3.store.saveError(), /locked/);
+  assert.deepEqual([onDisk(r3.backup).plan, onDisk(r3.backup).tasks], ['claude', false], 'the backup is untouched');
+});
+
+test('a temp file left by a crash is ignored on the next start and replaced by the next save', () => {
+  const r = rig();
+  r.quiet(() => { r.store.setSettings({ plan: 'claude' }); });
+  fs.writeFileSync(r.file + '.tmp', '{"plan":"cod');
+  const r2 = rig({ dir: r.dir });
+  r2.quiet(() => {
+    assert.equal(r2.store.getSettings().plan, 'claude');
+    r2.store.setSettings({ tasks: true });
+  });
+  assert.equal(r2.store.saveError(), '');
+  assert.deepEqual([onDisk(r2.file).plan, onDisk(r2.file).tasks], ['claude', true]);
+  assert.equal(fs.existsSync(r2.file + '.tmp'), false);
 });
 
 test('the person hears about a switch that did not save, and every run logs the state', () => {

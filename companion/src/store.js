@@ -11,6 +11,8 @@ const { app, safeStorage } = require('electron');
 // migrates that file here (decrypt + re-encrypt is transparent because DPAPI
 // keys are per-user, not per-app). The old file is left in place untouched.
 const FILE = path.join(app.getPath('userData'), 'companion-settings.json');
+// The last good file, kept before each save so a torn or empty file can fall back to it.
+const BACKUP = FILE + '.bak';
 const LEGACY_FILE = path.join(app.getPath('appData'), 'jarvis-copilot', 'jarvis-copilot-data.json');
 
 const DEFAULTS = {
@@ -159,6 +161,12 @@ let sealed = false;
 let pending = {};
 let lastTry = 0;
 const RETRY_MS = 5000;
+// True once an encrypted file was read or written in this run: plain text is never
+// written over it, even if the file is removed or the Keychain locks again.
+let encryptedAtRest = false;
+// True while the main file on disk is known to read back. The backup is made only
+// from a good file, so a torn file never replaces the last good backup.
+let mainKnownGood = false;
 // A parse error quotes the text it choked on, and this file holds API keys.
 function reason(e) { return e instanceof SyntaxError ? 'not valid JSON' : String((e && e.message) || e); }
 
@@ -227,24 +235,35 @@ function load() {
     if (fs.existsSync(LEGACY_FILE)) migrationNote = 'Re-enter your API key: settings could not be carried over from the standalone Companion.';
   }
   if (!migrated) try {
-    const raw = JSON.parse(fs.readFileSync(FILE, 'utf8'));
-    if (raw && raw.encrypted && typeof raw.payload === 'string') {
-      const plain = safeStorage.decryptString(Buffer.from(raw.payload, 'base64'));
-      data = deepMerge(DEFAULTS, JSON.parse(plain));
-    } else {
-      data = deepMerge(DEFAULTS, raw); // legacy plaintext file
-      legacyPlaintext = true;
-    }
+    const found = readSettingsFile(FILE);
+    data = deepMerge(DEFAULTS, found.parsed);
+    if (found.plaintext) legacyPlaintext = true; // legacy plaintext file
+    else encryptedAtRest = true;
+    mainKnownGood = true;
     readState = 'ok';
   }
   catch (e) {
     data = deepMerge(DEFAULTS, {});
-    sealed = isSealed();
     lastTry = Date.now();
     if (!e || e.code !== 'ENOENT') {
+      sealed = isSealed();
       readState = 'failed';
       readError = reason(e);
-      console.log('[settings] could not read ' + FILE + ': ' + readError + '. This run uses the defaults.');
+      // A torn or empty file falls back to the last good file, the backup made before
+      // the save that replaced it, before starting on the defaults. An encrypted file
+      // that would not open waits for a retry, unless encryption is available now and
+      // the file itself is damaged: the backup is then the way back in.
+      let backup = null;
+      if (!sealed || safeStorage.isEncryptionAvailable()) {
+        try { backup = readSettingsFile(BACKUP); } catch (_) { backup = null; }
+      }
+      if (backup) {
+        sealed = false;
+        data = deepMerge(DEFAULTS, backup.parsed);
+        if (backup.plaintext) legacyPlaintext = true;
+        else encryptedAtRest = true;
+      }
+      console.log('[settings] could not read ' + FILE + ': ' + readError + (backup ? '. Using the backup ' + BACKUP + '.' : '. This run uses the defaults.'));
     }
   }
 
@@ -272,6 +291,8 @@ function reopen() {
   if (found.plaintext) return false;
   data = deepMerge(deepMerge(DEFAULTS, found.parsed), pending);
   sealed = false;
+  encryptedAtRest = true;
+  mainKnownGood = true;
   readState = 'ok';
   readError = '';
   console.log('[settings] the saved settings can be read again');
@@ -289,22 +310,52 @@ function keepUnreadable() {
   }
   unreadableKept = true;
 }
+// A save replaces the file in one step: write a temp file in the same folder, flush it
+// to disk, then rename it over the file. A crash, a kill or a power loss leaves the old
+// file or the new one, never a torn file. The good file being replaced becomes the backup.
+function writeAtomic(text) {
+  const tmp = FILE + '.tmp';
+  const bakTmp = BACKUP + '.tmp';
+  let fd = null;
+  try {
+    fd = fs.openSync(tmp, 'w', 0o600);
+    fs.writeFileSync(fd, text);
+    fs.fsyncSync(fd);
+    fs.closeSync(fd);
+    fd = null;
+    if (mainKnownGood && fs.existsSync(FILE)) {
+      fs.copyFileSync(FILE, bakTmp);
+      fs.renameSync(bakTmp, BACKUP);
+    }
+    fs.renameSync(tmp, FILE);
+  } catch (e) {
+    if (fd !== null) try { fs.closeSync(fd); } catch (_) {}
+    try { fs.unlinkSync(tmp); } catch (_) {}
+    try { fs.unlinkSync(bakTmp); } catch (_) {}
+    throw e;
+  }
+}
 function save() {
   try {
     reopen();
-    // Never plain defaults over encrypted settings: they are still good, only locked.
-    if (sealed && !safeStorage.isEncryptionAvailable()) throw new Error('the saved settings are locked, so nothing was written over them');
+    const available = safeStorage.isEncryptionAvailable();
+    // Never plain text over encrypted settings: the file was encrypted when it was read,
+    // or it still is on disk (encryption can go away after a good read), or it is only
+    // locked for now. An encrypted file stays encrypted or the save is refused.
+    if (!available && (sealed || encryptedAtRest || isSealed())) throw new Error('the saved settings are locked, so nothing was written over them');
     keepUnreadable();
     const json = JSON.stringify(data, null, 2);
-    if (safeStorage.isEncryptionAvailable()) {
+    if (available) {
       const payload = safeStorage.encryptString(json).toString('base64');
-      fs.writeFileSync(FILE, JSON.stringify({ encrypted: true, payload }), { mode: 0o600 });
+      writeAtomic(JSON.stringify({ encrypted: true, payload }));
+      encryptedAtRest = true;
     } else {
       if (!plainNoted) { plainNoted = true; console.log('[settings] encryption is not available: saving as plain text'); }
-      fs.writeFileSync(FILE, json, { mode: 0o600 });
+      writeAtomic(json);
     }
     saveError = '';
     sealed = false;
+    mainKnownGood = true;
     if (!savedOnce) { savedOnce = true; console.log('[settings] saved ' + FILE); }
   } catch (e) {
     saveError = reason(e);
