@@ -6,6 +6,11 @@
 }
 
 :root { color-scheme: dark; }
+#pip { scroll-margin-top: 32px; }
+@media (prefers-reduced-motion: no-preference) {
+  :root { scroll-behavior: smooth; }
+  nav a { transition: color 140ms ease-out; }
+}
 * { box-sizing: border-box; }
 body {
   --panel: #292929;

@@ -1,7 +1,7 @@
 AGENT: Codex
-TASK: Publish Just Click on GitHub Pages
+TASK: Smooth header navigation
 STATUS: Done
-BRANCH AND LAST COMMIT: codex/download-page — Record verified GitHub Pages launch
-FILES ADDED: None. Updated website/index.html, setup.html, style.css and STATUS.md.
-WHAT I CHECKED: Tested navigation at four widths. Verified the live pages and assets against local files and confirmed the GitHub About link and description.
-PROBLEMS OR QUESTIONS: Pages serves the public branch root. The site is at https://higamer312.github.io/JustDoit/website/. Both pages announce the upcoming macOS download. No DMG is published.
+BRANCH AND LAST COMMIT: codex/download-page — Smoothly scroll to header targets and respect reduced motion
+FILES ADDED: None. Updated website/style.css and website/STATUS.md.
+WHAT I CHECKED: Chrome at 390 and 1280 px. All four section links reached the correct position and URL with smooth scrolling and with reduced motion.
+PROBLEMS OR QUESTIONS: Browsers control scroll speed. Longer jumps take slightly longer.
