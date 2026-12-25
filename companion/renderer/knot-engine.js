@@ -60,6 +60,33 @@
     for (let i = 0; i <= n; i++) out[i] = cubic(a, c1, c2, b, i / n);
     return out;
   }
+  // The way Pip's arrow goes: one round sweep. It bulges up over a target level with the wing, and
+  // out to the wing's side over one above or below, so it never looks like a straight stick.
+  // -> the control point of a quadratic from a to b.
+  function sweepControl(a, b, right, view) {
+    const A = CH.arrow, d = sub(b, a), l = length(d) || 1, n = vec(-d.y / l, d.x / l), mid = lerp(a, b, .5);
+    const level = Math.abs(d.y) < l * A.level, want = level ? vec(0, -1) : vec(right ? 1 : -1, 0);
+    const side = n.x * want.x + n.y * want.y >= 0 ? 1 : -1, lift = 2 * clamp(l * A.bow, A.bowMin, A.bowMax);
+    const at = (s) => add(mid, mul(n, s * lift)), inside = (p) => p.x > 0 && p.y > 0 && p.x < view.w && p.y < view.h;
+    const c = at(side);
+    return view && view.w && !inside(c) && inside(at(-side)) ? at(-side) : c;
+  }
+  function sweepPath(a, c, b, n) {
+    const out = new Array(n + 1);
+    for (let i = 0; i <= n; i++) out[i] = lerp(lerp(a, c, i / n), lerp(c, b, i / n), i / n);
+    return out;
+  }
+  // A line's points -> where its shaft stops and the filled head after it. The head points the way
+  // the line is going over its own length, so it sits true on a curve.
+  function arrowHead(points) {
+    const A = CH.arrow, table = pathTable(points), tip = points[points.length - 1];
+    const size = Math.min(A.head, table.total * A.headShare);
+    if (size < 2) return { shaft: points, head: null };
+    const u = unit(sub(tip, pathAt(table, table.total - size)), vec(1, 0)), n = vec(-u.y, u.x), back = sub(tip, mul(u, size));
+    const shaft = prefix(table, (table.total - size * A.notch) / table.total);
+    shaft.push(sub(tip, mul(u, size * A.notch)));
+    return { shaft, head: [tip, add(back, mul(n, size * A.half)), sub(tip, mul(u, size * A.notch)), sub(back, mul(n, size * A.half))] };
+  }
   function pathTable(points) {
     let total = 0; const lengths = [0];
     for (let i = 1; i < points.length; i++) { total += length(sub(points[i], points[i - 1])); lengths.push(total); }
@@ -128,16 +155,21 @@
         img.src = opts.pip + name + '.png';
       }
     }
-    function poseName() {
+    // The pose under a pointing wing: what Pip would wear with nothing to point at.
+    function restPose() {
       if (moment && nowMs() >= moment.until) moment = null;
       if (moment) return moment.name;
-      if (asking) return CH.pip.asking;
-      return pointingAt() ? CH.pip.pointing : CH.pip.states[state] || 'idle';
+      return asking ? CH.pip.asking : CH.pip.states[state] || 'idle';
     }
-    // The spot the line is out to, or null: on its way back, out to a card of Pip's own, or while
-    // the person is talking or being answered.
+    function poseName() {
+      const rest = restPose();
+      return !moment && !asking && pointingAt() ? CH.pip.pointing : rest;
+    }
+    // The spot the line is out to, or null: once it is nearly back, out to a card of Pip's own, or
+    // while the person is talking or being answered.
     function pointingAt() {
-      if (!thread || thread.kind === 'surface' || thread.phase === 'rewind' || thread.phase === 'uncurl') return null;
+      if (!thread || thread.kind === 'surface') return null;
+      if ((thread.phase === 'rewind' || thread.phase === 'uncurl') && !(arrowOut() && thread.u > CH.arrow.fold)) return null;
       if (CH.pip.overPointing.includes(state)) return null;
       return thread.lasso ? thread.lasso.centre : thread.destination;
     }
@@ -148,6 +180,43 @@
       const dx = to.x - position().x;
       if (Math.abs(dx) > CH.pip.turn) faceRight = dx > 0;
       return faceRight;
+    }
+    // Going into the pointing pose and out of it is a move, never a cut: Pip turns to face the
+    // target while the wing unfolds from the body, a little past its length and back. The arrow
+    // starts at the wing's tip all the way through.
+    const wing = { from: 0, to: 0, start: -1e6 }, turn = { from: 0, to: 0, start: -1e6 };
+    const tweenAt = (w, t, time, ease) => (reduced ? w.to : mix(w.from, w.to, ease(clamp((t - w.start) / time))));
+    const springOut = (u) => { const b = CH.arrow.over, v = u - 1; return 1 + (b + 1) * v * v * v + b * v * v; };
+    const wingOut = (t) => tweenAt(wing, t, wing.to ? CH.arrow.unfoldTime : CH.arrow.foldTime, wing.to ? springOut : smooth);
+    const turned = (t) => tweenAt(turn, t, CH.arrow.turnTime, smooth);
+    const segueMoving = (t) => usePip && !reduced && (t - wing.start < CH.arrow.unfoldTime || t - turn.start < CH.arrow.turnTime);
+    function syncSegue(t) {
+      const name = poseName(), out = name === CH.pip.pointing ? 1 : 0, right = facing(name) ? 1 : 0;
+      if (out !== wing.to) { wing.from = wingOut(t); wing.to = out; wing.start = t; }
+      if (right !== turn.to) { turn.from = turned(t); turn.to = right; turn.start = t; }
+    }
+    // Is the line out one of Pip's arrows (not a card's line, not curled on a window's corner)?
+    function arrowOut() { return usePip && !!thread && thread.kind === 'guide' && !thread.curl; }
+    // How the picture is laid in the canvas: feet, lean, and size each way (across is under 0 facing right).
+    function spriteFrame(p, t) {
+      const Sp = CH.pip, across = 1 - 2 * turned(t), least = CH.arrow.thinnest;
+      return {
+        x: C + shape.lagX.x * .3, y: C + shape.lagY.x * .3 + p.leanY * Sp.leanY + Sp.size * Sp.feet,
+        angle: p.leanX * Sp.leanX + (reduced ? 0 : Math.sin(spin * Sp.nodRate) * Sp.nod),
+        across: (Math.abs(across) < least ? (across < 0 ? -least : least) : across) * p.scale * (1 + p.squash), up: p.scale * (1 - p.squash),
+      };
+    }
+    // The wing's tip on screen: where an arrow starts.
+    function wingTip(p, t) {
+      const Sp = CH.pip, W = Sp.wing, f = spriteFrame(p, t), pos = shownPosition();
+      const x = (mix(W.root, W.tip[0], wingOut(t)) - .5) * Sp.size * f.across, y = (W.tip[1] - .5 - Sp.feet) * Sp.size * f.up, c = Math.cos(f.angle), s = Math.sin(f.angle);
+      return vec(pos.x + (f.x + x * c - y * s - C) * posScale, pos.y + (f.y + x * s + y * c - C) * posScale);
+    }
+    // The same once Pip has turned and the wing is all the way out.
+    function wingTipFor(destination) {
+      const Sp = CH.pip, W = Sp.wing, pos = shownPosition(), dx = destination.x - pos.x, right = Math.abs(dx) > Sp.turn ? dx > 0 : faceRight;
+      const k = Sp.size * CH.states[state].pose.scale * posScale;
+      return { at: vec(pos.x + (W.tip[0] - .5) * k * (right ? -1 : 1), pos.y + Sp.feet * Sp.size * posScale + (W.tip[1] - .5 - Sp.feet) * k), right };
     }
     function showPose(name, seconds) {
       if (!usePip || !CH.pip.moments.includes(name)) return;
@@ -549,8 +618,21 @@
     function layPath(destination) {
       return pathTable(bowedPath(predictedAnchor(destination), destination, centre()));
     }
+    // Lays the line of the thread that is out. An arrow leaves the wing and comes in square on the
+    // middle of what it points at, so its tip is wherever that sweep meets the target's edge.
+    function layThread(th) {
+      if (!arrowOut()) { th.path = layPath(th.destination); return; }
+      const w = wingTipFor(th.destination), view = viewport();
+      if (th.target) {
+        const mid = vec(th.target.x + th.target.w / 2, th.target.y + th.target.h / 2);
+        th.destination = targetAnchor(th.target, sweepControl(w.at, targetAnchor(th.target, w.at), w.right, view));
+        // Too close for a sweep in from there: straight across.
+        if (length(sub(th.destination, w.at)) < CH.arrow.head || length(sub(mid, w.at)) < length(sub(mid, th.destination))) th.destination = targetAnchor(th.target, w.at);
+      }
+      th.path = pathTable(sweepPath(w.at, sweepControl(w.at, th.destination, w.right, view), th.destination, IN.thread.samples));
+    }
     function basePoints(th) {
-      const points = prefix(th.path, th.u), anchor = tailAnchor(effectivePose(nowMs() / 1000));
+      const now = nowMs() / 1000, points = prefix(th.path, th.u), anchor = arrowOut() ? wingTip(freezePose || effectivePose(now), now) : tailAnchor(effectivePose(now));
       // Blend the first samples to the live seam; the target end stays fixed.
       const offset = sub(anchor, points[0]), n = IN.thread.seamBlend;
       for (let i = 0; i < points.length; i++) points[i] = add(points[i], mul(offset, 1 - smooth(i / n)));
@@ -566,8 +648,9 @@
         if (k >= 1) thread.old = null; else points = blendPoints(thread.old, points, k);
       }
       if (thread.phase === 'tap') {
-        const u = clamp((t - thread.phaseStart) / SPEC.moves.tap), last = points[points.length - 1];
-        points[points.length - 1] = vec(last.x, last.y + Math.sin(u * Math.PI) * SPEC.moves.tapPixels);
+        const u = clamp((t - thread.phaseStart) / SPEC.moves.tap), last = points[points.length - 1], tap = Math.sin(u * Math.PI) * SPEC.moves.tapPixels;
+        // An arrow draws back along itself and pokes; a plain line dips at its end.
+        if (arrowOut()) { const path = pathTable(points); if (path.total > tap) points = prefix(path, 1 - tap / path.total); } else points[points.length - 1] = vec(last.x, last.y + tap);
       }
       if (thread.curl && (thread.curlU || 0) > 0) { const curl = prefix(thread.curlTable, thread.curlU); for (let i = 1; i < curl.length; i++) points.push(curl[i]); }
       if (trace && trace.phase === 'draw') { const tr = prefix(trace.path, trace.u); for (let i = 1; i < tr.length; i++) points.push(tr[i]); }
@@ -609,7 +692,7 @@
       const dest = vec(destination.x, destination.y);
       if (reduced) {
         thread = { kind, destination: dest, path: null, u: 1, phase: 'hold', phaseStart: t, holdStart: t, target: o.target || null, onArrive: null, onDone: o.onDone || null, curl: o.curl || null, curlTable: o.curl ? pathTable(o.curl) : null, curlU: o.curl ? 1 : 0, corner: o.corner || null };
-        thread.path = layPath(dest);
+        layThread(thread);
         bounds = null; growBounds(thread.path.points.concat(o.curl || []), targetExtent(thread.target));
         requestDraw();
         if (kind === 'surface') { if (o.onArrive) o.onArrive(); } else hooks.onArrive();
@@ -625,7 +708,7 @@
         bounds = null;
         thread = { kind, destination: dest, path: null, u: 0, reachFrom: 0, phase: 'reach', phaseStart: t, holdStart: t, target: o.target || null, onArrive: o.onArrive || null, onDone: o.onDone || null, curl: o.curl || null, curlTable: o.curl ? pathTable(o.curl) : null, curlU: 0, corner: o.corner || null, old: null, blendStart: t };
       }
-      thread.path = layPath(dest);
+      layThread(thread);
       growBounds(thread.path.points.concat(thread.old || [], o.curl || []), targetExtent(thread.target));
       requestDraw();
       return true;
@@ -876,7 +959,7 @@
       else requestDraw();
     }
     function lassoPoints(th, t) {
-      const lz = th.lasso, L = CH.lasso, anchor = tailAnchor(effectivePose(t)), pos = shownPosition(), age = t - th.lassoStart;
+      const lz = th.lasso, L = CH.lasso, arrow = arrowOut(), anchor = arrow ? wingTip(effectivePose(t), t) : tailAnchor(effectivePose(t)), pos = shownPosition(), age = t - th.lassoStart;
       // Thrown wide, pulled snug, a last small ripple through the line. Then still.
       const close = L.draw, wide = L.thrown * (1 - smooth((age - close * .7) / L.cinch));
       const ripple = age > close ? L.ripple * Math.exp(-(age - close) * 5) : 0;
@@ -886,6 +969,14 @@
           const off = sub(q, lz.centre), dir = unit(off, vec(1, 0));
           return add(q, mul(dir, wide + ripple * Math.sin(i / L.points * TAU * L.rippleWaves * L.sweep + age * 7)));
         });
+      }
+      if (arrow) {
+        // Pip's arrow comes up to the ring and stops short of it; the ring then goes round by itself.
+        const off = add(ring[0], mul(unit(sub(anchor, ring[0]), vec(1, 0)), CH.arrow.gap));
+        const lead = sweepPath(anchor, sweepControl(anchor, off, !!turn.to, viewport()), off, L.leadPoints * 2), a = pathTable(lead), b = pathTable(ring);
+        const gone = th.u * (a.total + b.total), out = prefix(a, gone / (a.total || 1));
+        if (gone > a.total) { const round = prefix(b, (gone - a.total) / b.total); round.unshift(...out); round.arrowEnd = out.length; return round; }
+        return out;
       }
       const start = ring[0], gap = length(sub(start, anchor));
       const c1 = add(anchor, mul(unit(sub(anchor, pos), TOWARD), gap * .4)), c2 = sub(start, mul(unit(sub(ring[1], start), TOWARD), gap * .4));
@@ -997,28 +1088,35 @@
     function spanForward(pts, i, dist) { const n = pts.length - 1; let d = 0, j = i; while (d < dist && j - i < n) { const a = pts[j % n], b = pts[(j + 1) % n]; d += Math.hypot(b.x - a.x, b.y - a.y); j++; } return j; }
     // Pip leans, breathes and squashes with the pose, and nods a little where the strand would
     // have spun. The state's colour is a soft edge round the picture.
-    function drawSprite(ctx, p, pts, shown) {
-      const Sp = CH.pip, name = poseName(), sprite = poses[name] || poses.idle, side = Sp.size;
+    function drawSprite(ctx, p, pts, shown, t) {
+      const Sp = CH.pip, sprite = poses[restPose()] || poses.idle, side = Sp.size;
       if (!sprite) return;
-      if (thread || travel) {
+      const pointing = poses[CH.pip.pointing], out = pointing ? wingOut(t) : 0, f = spriteFrame(p, t);
+      if ((thread || travel) && !arrowOut()) {
         // The line comes out from behind Pip, out to where the drawn thread takes over.
         const tip = pts[Math.round(tailIndex()) % (pts.length - 1)], line = [vec(C, C), vec(tip.x, tip.y)];
         strokePath(ctx, line, 0, 0, CH.look.thread + CH.look.outline * 2, INK); strokePath(ctx, line, 0, 0, CH.look.thread, LINE);
       }
       ctx.save();
       // Every pose stands on the same line, so the pivot is Pip's feet.
-      ctx.translate(C + shape.lagX.x * .3, C + shape.lagY.x * .3 + p.leanY * Sp.leanY + side * Sp.feet);
-      ctx.rotate(p.leanX * Sp.leanX + (reduced ? 0 : Math.sin(spin * Sp.nodRate) * Sp.nod));
-      const s = p.scale;
-      ctx.scale(s * (1 + p.squash), s * (1 - p.squash));
+      ctx.translate(f.x, f.y); ctx.rotate(f.angle);
       if (shown.glow > .002 && shown.glowRgb) {
         const c = shown.glowRgb.map(Math.round);
         ctx.shadowColor = 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + Math.min(1, shown.glow * (Sp.edge + AC.mic.glow * micShown)).toFixed(3) + ')';
         ctx.shadowBlur = Sp.edgeBlur * bodyDPR;
       }
       ctx.imageSmoothingQuality = 'high';
-      if (facing(name)) ctx.scale(-1, 1);
-      ctx.drawImage(sprite, -side / 2, -side * (.5 + Sp.feet), side, side);
+      ctx.scale(f.across, f.up);
+      const x = -side / 2, y = -side * (.5 + Sp.feet), swap = clamp(out / CH.arrow.swapBy);
+      if (swap < 1) ctx.drawImage(sprite, x, y, side, side);
+      if (swap > 0) {
+        // The two pictures share one body. The pointing one comes in over the other, and its wing,
+        // cut at the root, is drawn out to its length.
+        const w = pointing.naturalWidth, h = pointing.naturalHeight, root = Sp.wing.root, cut = Math.round(w * root);
+        ctx.globalAlpha = swap;
+        ctx.drawImage(pointing, 0, 0, cut, h, x + side * root * (1 - out), y, side * root * out, side);
+        ctx.drawImage(pointing, cut, 0, w - cut, h, x + side * cut / w, y, side * (1 - cut / w), side);
+      }
       ctx.restore();
     }
     function drawBody(t) {
@@ -1031,7 +1129,7 @@
       ctx.lineJoin = 'round'; ctx.lineCap = 'butt';
       syncTint(t);
       const shown = tintShown(t), coloured = shown.core > .002 && !!shown.rgb;
-      if (usePip) { drawSprite(ctx, p, pts, shown); counters.body++; return; }
+      if (usePip) { syncSegue(t); drawSprite(ctx, p, pts, shown, t); counters.body++; return; }
       if (shown.glow > .002 && shown.glowRgb) drawGlow(ctx, pts, shown, t);
       const lift = tint.name === 'listening' ? AC.mic.floor + (1 - AC.mic.floor) * (reduced ? .5 : micShown) : 1;
       const coreCss = coloured ? rgbOf(mixRgb(CH.look.white, shown.rgb, shown.core * lift).map(Math.round)) : null;
@@ -1064,6 +1162,20 @@
       const end = points[points.length - 1]; ctx.lineTo(end.x + ox, end.y + oy);
       ctx.lineWidth = width; ctx.strokeStyle = color; ctx.stroke(); counters.calls++;
     }
+    // Pip's arrow: a round line and a solid point, one ink edge round both. With a ring after it
+    // (points.arrowEnd) the point sits where the arrow stops, and the ring is a plain line.
+    function drawArrow(ctx, points) {
+      const A = CH.arrow, end = points.arrowEnd || points.length, ring = points.slice(end), { shaft, head } = arrowHead(points.slice(0, end));
+      for (const [grow, color] of [[A.edge * 2, INK], [0, LINE]]) {
+        if (ring.length >= 2) strokePath(ctx, ring, 0, 0, A.line + grow, color);
+        if (shaft.length >= 2) strokePath(ctx, shaft, 0, 0, A.line + grow, color);
+        if (!head) continue;
+        ctx.beginPath(); ctx.moveTo(head[0].x, head[0].y);
+        for (let i = 1; i < head.length; i++) ctx.lineTo(head[i].x, head[i].y);
+        // Its corners are rounded by a stroke of its own colour.
+        ctx.closePath(); ctx.fillStyle = ctx.strokeStyle = color; ctx.lineWidth = A.round + grow; ctx.fill(); ctx.stroke(); counters.calls++;
+      }
+    }
     function hideThread() {
       if (!strand) return;
       if (threadShown) { sctx.setTransform(1, 0, 0, 1, 0, 0); sctx.clearRect(0, 0, strand.width, strand.height); counters.calls++; }
@@ -1079,7 +1191,8 @@
       ctx.setTransform(strandDPR, 0, 0, strandDPR, 0, 0); ctx.clearRect(0, 0, bounds.w, bounds.h); counters.calls++;
       ctx.translate(-bounds.x, -bounds.y); ctx.lineJoin = ctx.lineCap = 'round';
       if (mp && mp.length >= 2) { strokePath(ctx, mp, 0, 0, K.thread + K.outline * 2, INK); strokePath(ctx, mp, 0, 0, K.thread, LINE); }
-      if (points.length >= 2) { strokePath(ctx, points, 0, 0, K.thread + K.outline * 2, INK); strokePath(ctx, points, 0, 0, K.thread, LINE); }
+      if (points.length >= 2 && arrowOut()) drawArrow(ctx, points);
+      else if (points.length >= 2) { strokePath(ctx, points, 0, 0, K.thread + K.outline * 2, INK); strokePath(ctx, points, 0, 0, K.thread, LINE); }
       if (trace && trace.phase === 'fade') {
         // The drawn outline hands over to the real bubble frame instead of vanishing.
         const k = clamp((t - trace.start) / SPEC.surfaces.open);
@@ -1173,7 +1286,7 @@
       if (reduced || paused) return;
       const ms = nowMs();
       if (typeof document !== 'undefined' && document.hidden && opts.pauseWhenHidden) { lastTick = ms; return; }
-      const active = gesture || residual || travel || drag || fileHover || burst || trace || (thread && thread.phase !== 'hold') || (mark && mark.phase !== 'hold') || shapeMoving() || tintMoving(ms / 1000);
+      const active = gesture || residual || travel || drag || fileHover || burst || trace || (thread && thread.phase !== 'hold') || (mark && mark.phase !== 'hold') || segueMoving(ms / 1000) || shapeMoving() || tintMoving(ms / 1000);
       const rest = state === 'idle' || state === 'ready' || state === 'sleeping';
       // Settled at rest the shape is finished: one last paint, then only the hover runs.
       const settled = !active && state === 'idle' && !tint.name && !frozen && !thread && !mark && !poseMoving();
@@ -1261,7 +1374,7 @@
       if (dest && thread.kind === 'surface' && Number.isFinite(dest.x) && Number.isFinite(dest.y)) thread.destination = vec(dest.x, dest.y);
       // The Knot moved: the tip keeps its place, the path is laid again from the new seam.
       if (thread.target && !thread.curl) thread.destination = targetAnchor(thread.target, position());
-      thread.path = layPath(thread.destination);
+      layThread(thread);
       thread.stillDrawn = false;
       growBounds(thread.path.points.concat(thread.curl || []), targetExtent(thread.target));
       threadDirty = true;
@@ -1324,6 +1437,8 @@
         // Pip is waiting for a yes before acting.
         setAsking(on) { if (asking === !!on) return; asking = !!on; requestDraw(); },
         getPipPose() { const name = usePip ? poseName() : null; return { name, right: facing(name) }; },
+        // Checks only: how far out the pointing wing is, and how far Pip has turned to the right (0 to 1).
+        pipWing() { const t = nowMs() / 1000; syncSegue(t); return { out: wingOut(t), right: turned(t) }; },
         setBackdrop(v) { backdrop = clamp(Number(v) || 0); },
         getBackdrop() { return backdrop; },
         sleep, wake,
@@ -1484,5 +1599,5 @@
     return api;
   }
 
-  window.NusKnotEngine = { mount, paths: { bowedPath, pathTable, pathAt, prefix, blendPoints, roundedOutline } };
+  window.NusKnotEngine = { mount, paths: { sweepControl, sweepPath, arrowHead, bowedPath, pathTable, pathAt, prefix, blendPoints, roundedOutline } };
 })();
