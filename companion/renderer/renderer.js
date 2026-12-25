@@ -1428,8 +1428,40 @@
   function tourSend(action, text) { if (nus.guideAsk) nus.guideAsk({ action, text: text || '' }); }
   function tourButton(a) {
     const b = document.createElement('button'); b.type = 'button'; b.textContent = a.label; if (a.primary) b.className = 'primary'; b.disabled = !!a.disabled;
-    b.addEventListener('click', (e) => { e.stopPropagation(); trMark('click'); if (a.id === 'tour-desktop') { if (nus.desktopTour) nus.desktopTour(); tourSend('tour-finish'); return; } tourSend(a.id); });
+    b.addEventListener('click', (e) => { e.stopPropagation(); trMark('click'); if (a.id === 'tour-desktop') { if (nus.desktopTour) nus.desktopTour(); tourSend('tour-finish'); return; } tourSend(a.id); if (a.id === 'tour-perm-hear') permHear(); });
     return b;
+  }
+  // The permissions card's microphone test, opened only by its button: is anything heard within six seconds.
+  // Nothing is kept or sent on, only the word 'heard', 'silent' or 'failed'. Stop, or the card going, ends it.
+  let permHearEnd = null;
+  async function permHear() {
+    if (permHearEnd) return;
+    let stream = null, ctx = null, timer = null, over = false;
+    const end = (how) => {
+      if (over) return;
+      over = true; permHearEnd = null; clearInterval(timer);
+      if (stream) stream.getTracks().forEach((t) => t.stop());
+      if (ctx) ctx.close().catch(() => {});
+      tourSend('tour-perm-heard', how);
+    };
+    permHearEnd = end;
+    try {
+      const got = await openMicStream();
+      if (!micStream) micOpenId = null;   // this one is only the test's
+      if (over) { got.getTracks().forEach((t) => t.stop()); return; }
+      stream = got;
+      ctx = new AudioContext();
+      if (ctx.state === 'suspended') await ctx.resume();
+      if (over) return;
+      const an = ctx.createAnalyser(); an.fftSize = 1024; ctx.createMediaStreamSource(stream).connect(an);
+      const buf = new Float32Array(an.fftSize), t0 = Date.now(); let loud = 0;
+      timer = setInterval(() => {
+        an.getFloatTimeDomainData(buf);
+        let sum = 0; for (const v of buf) sum += v * v;
+        if (Math.sqrt(sum / buf.length) > 0.012) loud++;
+        if (loud >= 4) end('heard'); else if (Date.now() - t0 > 6000) end('silent');
+      }, 60);
+    } catch (e) { nus.log('mic test: ' + (e && e.name)); end('failed'); }
   }
   function renderTourMid(card) {
     trMid.innerHTML = ''; tourBars = null;
@@ -1471,7 +1503,7 @@
     if (card.rows) {
       const list = add('div', 'tr-perms');
       for (const r of card.rows) {
-        const row = document.createElement('div'); row.className = 'tr-perm' + (r.on ? ' on' : r.next ? ' next' : ''); row.dataset.id = r.id;
+        const row = document.createElement('div'); row.className = 'tr-perm' + (r.warn ? ' warn' : r.on ? ' on' : r.next ? ' next' : ''); row.dataset.id = r.id;
         const words = document.createElement('div'); words.className = 'tr-perm-words';
         const name = document.createElement('b'); name.textContent = r.label; words.appendChild(name);
         const why = document.createElement('span'); why.className = 'tr-perm-why'; why.textContent = r.why; words.appendChild(why);
@@ -1686,6 +1718,7 @@
 
   function showTourCard(card) {
     if (!card) return;
+    if (permHearEnd) permHearEnd('stopped');
     if (card.trace) tourTrace.on = true;
     trMark('card');
     const first = !tourCard || !isShown(tourEl);
@@ -1735,6 +1768,7 @@
       let mid = false;
       if (p.qa) { tourCard.qa = p.qa; mid = true; }
       if (p.recording !== undefined) { tourCard.recording = p.recording; tourCard.keys = p.keys; tourCard.chip = ''; tourCard.input = null; mid = true; }
+      if (p.stopHearing && permHearEnd) permHearEnd('stopped');
       if (p.input !== undefined) { tourCard.input = p.input; mid = true; }
       if (p.rows) { tourCard.rows = p.rows; mid = true; }
       if (mid) renderTourMid(tourCard);
@@ -1742,6 +1776,7 @@
     });
   }
   function endTourCard(p) {
+    if (permHearEnd) permHearEnd('stopped');
     const done = !!(p && p.reason === 'done');
     tourCard = null; clearTimeout(tourMicTimer); setTourMic(false);
     trCancel();
@@ -1851,6 +1886,7 @@
   nus.on('tour:card', showTourCard);
   nus.on('tour:update', updateTourCard);
   nus.on('tour:end', endTourCard);
+
   $('#logo-btn').addEventListener('click', () => tourSend('tour-start'));
   nus.on('tour:start', () => tourSend('tour-start'));
   // Read and drive handles for the CDP checks and captures, like __nusMotion.

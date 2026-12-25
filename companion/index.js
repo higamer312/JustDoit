@@ -34,6 +34,7 @@ const { cleanTranscript, classifyUtterance, saysStop } = require('./src/guide/vo
 const { bitmapHash } = require('./src/guide/verify');
 const { parsePointReply } = require('./src/guide/pointing');
 const { captureDisplay, screenAllowed } = require('./src/screen');
+const MacPerms = require('./src/mac-perms');
 const { Assignment, classifyAsk } = require('./src/guide/assignment');
 const { Tutor } = require('./src/tutor/session');
 const { tutorWords, wantsAnswer } = require('./src/tutor/words');
@@ -2240,6 +2241,7 @@ function stopEverything(why) {
   quietly('assignment', () => { if (assignment && (assignment.isOn() || assignment.showing())) assignmentOff(true); });
   quietly('guide', () => { if (guide && guide.active()) guide.dismiss(why); guideDismiss(why); });
   quietly('capture', () => setCapturing(false));
+  if (tour && tour.perms) send('tour:update', { stopHearing: true });   // the microphone test
   if (!tour) restoreKnotState();
   if (tour && tour.stopPractice) tourStopped();
 }
@@ -2767,7 +2769,7 @@ function registerIpc() {
     if (p && p.action && /^tour-/.test(String(p.action))) { tourAction(String(p.action), String(p.text || '')); return; }
     if (p && p.action === 'hands-yes') { if (agent) agent.answer(true); return; }
     if (p && p.action === 'hands-no') { if (agent) agent.answer(false); return; }
-    if (p && p.action === 'hands-access-open' && IS_MAC) { openMacAccessibility(); guideDismiss('access'); return; }
+    if (p && p.action === 'hands-access-open' && IS_MAC) { guideDismiss('access'); macAllowAccessibility(); return; }
     // A task card's buttons (the pill's list, or a bubble from an executor
     // that does not paint for itself): the answer goes through the supervisor.
     if (p && p.action && /^task-/.test(String(p.action))) { tasksAction(String(p.action), p); return; }
@@ -3546,12 +3548,11 @@ function macHandsSwitched(on) {
   if (st === 'ready') { flash(MacHands.ACCESS_LINES.ready, 6000); return; }
   showMacAccessCard(st);
 }
-// "Open System Settings" on that card: macOS is asked to put Nus Companion in the Accessibility
-// list (it shows its own box too), and the pane opens, so the person only flips the switch.
-function openMacAccessibility() {
-  try { require('electron').systemPreferences.isTrustedAccessibilityClient(true); } catch (_) { /* older Electron */ }
-  shell.openExternal(MacHands.ACCESS_URL).catch(() => {});
-  handsLog('opened System Settings, Accessibility');
+// "Allow" on that card: the permissions card opens with Accessibility already asked for, so an older
+// build's switch is cleared, the steps are on screen and the card says when it works.
+function macAllowAccessibility() {
+  permsOpen();
+  tourPermAsk('accessibility').catch((e) => routeLog('tour: ' + e.message));
 }
 // An ask Hands takes whole, before the reflex layer sees a clause of it:
 // several steps, or a task that names the app or site it happens in.
@@ -5077,7 +5078,7 @@ function restoreKnotState() {
 // turned into words on the Mac with nothing to paste, as on Windows. If the engine is missing, the
 // talk key says so in one plain line, the microphone is never opened, and typing still works.
 const MAC_NO_SPEECH = 'Talking is not set up on this Mac. Click me and type your question.';
-const MAC_MIC_OFF = 'I cannot hear you: the microphone is off for Just Click. Turn it on in System Settings, Privacy & Security, Microphone, then press the keys again. You can still click me and type.';
+const MAC_MIC_OFF = 'I cannot hear you: the microphone is off for Just Click. In the menu bar, click my icon, choose Mac permissions, and press Allow beside Microphone. You can still click me and type.';
 const macMicOn = () => 'Thanks. Now hold ' + TalkKey.words(ptt.accelerator, true) + ', say your question, and let go to send.';
 const MAC_STT_FAILED = 'I could not turn that into words on this Mac. Click me and type your question.';
 const PTT_MISSED = IS_MAC ? 'I did not catch that. Hold the keys, speak, then let go.' : 'I did not catch that. Hold the key and speak.';
@@ -5802,27 +5803,28 @@ function macPermStatus() {
   return st;
 }
 function macPermsNeeded() { if (!IS_MAC) return false; const s = macPermStatus(); return s.screen !== 'granted' || s.microphone !== 'granted'; }
-// A Mac build signed ad hoc is known to macOS by its code hash, so every new build, an update too, is a
-// stranger to a Screen Recording switch an older copy left: System Settings can show Nus as on while
-// this copy stays shut out, and macOS never asks again (a fresh install, 2026-12-01: the switch
-// turned on, Quit & Reopen, still off). So the first screen Allow of each run, with the screen off,
-// clears Nus's own entry first (tccutil, no admin needed for one app's entry), and macOS asks fresh for
-// this copy. Once a run only, so a switch turned on after that first Allow, which this run may not see
-// until the restart, is never cleared. Nothing else is touched, and a dev run (the Electron binary) never
-// does it.
-let macScreenResetTried = false;
-function macScreenReset() {
-  if (!IS_MAC || !app.isPackaged || macScreenResetTried) return Promise.resolve(false);
-  macScreenResetTried = true;
-  let id = '';
-  try { id = (/<key>CFBundleIdentifier<\/key>\s*<string>([^<]+)<\/string>/.exec(fs.readFileSync(path.join(path.dirname(path.dirname(process.execPath)), 'Info.plist'), 'utf8')) || [])[1] || ''; } catch (_) { /* no Info.plist */ }
-  if (!/^[A-Za-z0-9.-]+$/.test(id)) { routeLog('tour: old screen switch left alone (no app id)'); return Promise.resolve(false); }
-  return new Promise((resolve) => {
-    require('child_process').execFile('/usr/bin/tccutil', ['reset', 'ScreenCapture', id], { timeout: 5000 }, (err, _out, errOut) => {
-      routeLog('tour: old screen switch for ' + id + (err ? ' not cleared: ' + String(errOut || err.message).trim().slice(0, 160) : ' cleared'));
-      resolve(!err);
-    });
-  });
+// Every new build is a stranger to the switches an older one left (companion/src/mac-perms.js): they show as
+// on while this copy stays shut out, and macOS does not ask again. So the first Allow of each run for a
+// permission that is off clears Just Click's own entry for it, and macOS asks fresh for this copy. Only the
+// packed Mac app does it, never a dev run (the Electron binary).
+let macPermReset = null;
+function macClearOld(which) {
+  if (!IS_MAC || !app.isPackaged) return Promise.resolve(false);
+  if (!macPermReset) macPermReset = MacPerms.createReset({ id: MacPerms.appId(process.execPath), log: (m) => routeLog('tour: ' + m) });
+  return macPermReset(which);
+}
+// After an update: what the last build was allowed and this one is not. Written down at each launch, so the
+// card comes up by itself once per build, and never for a switch the person turned off.
+function macPermsWanted() { return ['screen', 'microphone'].concat(store.getSettings().hands === true || dictationOn() ? ['accessibility'] : []); }
+function macPermsAfterUpdate() {
+  if (!IS_MAC || !app.isPackaged || !hooks.tourPrefs) return;
+  const build = MacPerms.buildId(process.resourcesPath), prefs = hooks.tourPrefs.get() || {}, now = macPermStatus();
+  if (!build) return;
+  const lost = MacPerms.lostInUpdate({ build, saved: prefs.mac_perms, now, wanted: macPermsWanted() });
+  hooks.tourPrefs.set('mac_perms', { build, had: MacPerms.granted(now) });
+  if (prefs.tour_done !== true || !lost.length || tour || !isOn()) return;
+  routeLog('permissions: a new build, and macOS no longer allows ' + lost.join(', '));
+  permsOpen({ updated: true });
 }
 // macOS tells a running app the screen answer it had at launch, so a switch turned on after that looks
 // off until a restart, and the card kept saying Open Settings (first run on a Mac, 2026-12-25). A
@@ -5841,7 +5843,41 @@ async function macScreenLook(T, now = false) {
 function tourPermStatus(T) { const st = macPermStatus(); if (T.screenOn) st.screen = 'granted'; return st; }
 function tourPermsView(T) {
   const st = tourPermStatus(T), at = T.permsAtStart || {};
-  return Tour.permsCard({ status: st, asked: T.permsAsked, last: T.permsLast, askedBefore: T.permsBefore || {}, grantedNow: { screen: at.screen !== 'granted' && st.screen === 'granted' } });
+  return Tour.permsCard({ status: st, asked: T.permsAsked, last: T.permsLast, askedBefore: T.permsBefore || {}, grantedNow: { screen: at.screen !== 'granted' && st.screen === 'granted' }, works: T.permsWork || {}, updated: !!T.permsUpdated, alone: !!T.permsOnly });
+}
+// A switch that is on is not yet proof (an older build's looks the same), so each one is tried: one small
+// picture of the screen, thrown away, and one question to the helper that clicks and types. The microphone is
+// only opened when the person presses Test (companion/renderer/renderer.js permHear). 'yes', 'no' or 'checking'.
+async function tourPermsTry(T) {
+  T.permsWork = T.permsWork || {};
+  const W = T.permsWork, st = macPermStatus();
+  const once = async (which, look) => {
+    if (st[which] !== 'granted') { if (W[which]) delete W[which]; return; }
+    if (W[which]) return;
+    W[which] = 'checking';
+    let ok = false;
+    try { ok = await look(); } catch (e) { routeLog('tour: ' + which + ' check: ' + ((e && e.message) || String(e))); }
+    W[which] = ok ? 'yes' : 'no';
+    routeLog('tour: ' + which + (ok ? ' works' : ' is on but does not work'));
+  };
+  await Promise.all([
+    // On only since this run started: it works after the restart, which the card already asks for.
+    (T.permsAtStart || {}).screen === 'granted' ? once('screen', async () => !!(await captureDisplay(store.getSettings().knotDisplayId, { maxSide: 320, thumb: true, dataUrl: false }))) : null,
+    once('accessibility', macHelperTrusted),
+  ]);
+}
+// The helper reads its own answer when it starts, so one that ran before the switch went on is started again.
+async function macHelperTrusted() {
+  const ask = async () => {
+    for (let i = 0; i < 6; i++) {
+      try { const a = await getHands().request('ping', {}, 1500); if (a) return a.trusted === true; } catch (_) { /* still starting */ }
+      await new Promise((r) => setTimeout(r, 400));
+    }
+    return false;
+  };
+  let ok = await ask();
+  if (!ok) { if (hands) { try { hands.stop(); } catch (_) { /* gone */ } hands = null; } ok = await ask(); }
+  return ok;
 }
 // same: after the card, the card the tour was on comes back (a start from Home, or from the tray mid-tour).
 function tourPermsCard(same) {
@@ -5871,6 +5907,7 @@ function tourPermsCard(same) {
   T.permsTimer = setInterval(() => {
     if (tour !== T || !T.perms) { clearInterval(T.permsTimer); return; }
     macScreenLook(T).catch(() => { T.screenLooking = false; });
+    tourPermsTry(T).catch((e) => routeLog('tour: check: ' + e.message));
     const c = tourPermsView(T), key = JSON.stringify([c.rows, c.status]);
     if (key === last) return;
     last = key;
@@ -5896,26 +5933,28 @@ async function tourPermAsk(which) {
   const before = tourPermStatus(T)[which];
   if (which === 'screen' && before !== 'granted') tourArmResume();   // macOS may offer Quit & Reopen from here on
   routeLog('tour: permission ' + which + ' asked (' + before + ')');
-  if (which === 'microphone' && before === 'not-determined') {
+  if (which === 'microphone' && before !== 'granted') {
+    // Off, from a No or from an older build's switch: cleared, so macOS can ask again.
+    if (before !== 'not-determined') await macClearOld('microphone');
     try { await require('electron').systemPreferences.askForMediaAccess('microphone'); } catch (e) { routeLog('tour: microphone ask failed: ' + ((e && e.message) || String(e))); }
   } else if (which === 'screen' && before !== 'granted') {
     if (hooks.tourPrefs) hooks.tourPrefs.set('perms_screen_asked', true);
     // Already on for this very copy (turned on by hand, not yet restarted): clearing it now would turn it
     // off again and macOS would ask once more. The card offers the restart instead.
     await macScreenLook(T, true).catch(() => { T.screenLooking = false; });
-    if (!T.screenOn) await macScreenReset();
+    if (!T.screenOn) await macClearOld('screen');
     // Electron can reject with a bare string rather than an Error, so the words are kept either way.
     if (!T.screenOn) try { await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1, height: 1 } }); } catch (e) { routeLog('tour: screen ask failed: ' + ((e && e.message) || String(e))); }
   }
   // Asking puts Just Click in the Accessibility list, so the person only has to flip its switch.
-  else if (which === 'accessibility' && before !== 'granted') { try { require('electron').systemPreferences.isTrustedAccessibilityClient(true); } catch (_) { /* older Electron */ } }
+  else if (which === 'accessibility' && before !== 'granted') { await macClearOld('accessibility'); try { require('electron').systemPreferences.isTrustedAccessibilityClient(true); } catch (_) { /* older Electron */ } }
   T.permsBusy[which] = false;
   T.permsAsked[which] = true; T.permsLast = which;
   if (tour !== T || !T.perms) return;   // Continue was pressed while macOS asked: that card is gone
   if (tourPermStatus(T)[which] !== 'granted') shell.openExternal(PERM_PANES[which]).catch(() => {});
-  const c = tourPermsView(T);
-  send('tour:update', { rows: c.rows, status: c.status, actions: c.actions });
+  tourPermsPaint();
 }
+function tourPermsPaint() { const c = tourPermsView(tour); send('tour:update', { rows: c.rows, status: c.status, actions: c.actions }); }
 // The next launch carries on from here (src/main-companion.js reads tour_resume): 'perms' for the card on
 // its own, true for the tour. Set only once a restart is likely: Allow was pressed, the screen switch
 // went on, or Restart. Set by the card merely showing, it brought the card back at every launch for as
@@ -5939,11 +5978,11 @@ function tourPermsAutoRestart(T, c) {
   send('tour:update', { status: Tour.PERMS_RESTARTING });
 }
 // The tray's "Mac permissions": the same card on its own, the tour left as it was.
-function permsOpen() {
+function permsOpen({ updated = false } = {}) {
   if (!IS_MAC) return;
   forceShow();
   if (tour) { if (!tour.perms) tourPermsCard(true); return; }
-  tour = { step: Tour.STEP.mic, name: '', qa: [], hear: null, caps: tourCaps(), from: 'perms', handsRunning: false, handsAbort: false, shown: false, voiceWas: null, permsOnly: true };
+  tour = { step: Tour.STEP.mic, name: '', qa: [], hear: null, caps: tourCaps(), from: 'perms', handsRunning: false, handsAbort: false, shown: false, voiceWas: null, permsOnly: true, permsUpdated: updated };
   tourPermsCard(true);
 }
 function tourPermsClose() {
@@ -6250,6 +6289,15 @@ function tourAction(action, text) {
   if (action === 'tour-perm-screen' && tour.perms) { tourPermAsk('screen').catch((e) => routeLog('tour: ' + e.message)); return; }
   if (action === 'tour-perm-microphone' && tour.perms) { tourPermAsk('microphone').catch((e) => routeLog('tour: ' + e.message)); return; }
   if (action === 'tour-perm-accessibility' && tour.perms) { tourPermAsk('accessibility').catch((e) => routeLog('tour: ' + e.message)); return; }
+  // The microphone's Test button: the window listens for a few seconds and says only whether it heard anything.
+  if (action === 'tour-perm-hear' && tour.perms) { (tour.permsWork = tour.permsWork || {}).microphone = 'checking'; tourPermsPaint(); return; }
+  if (action === 'tour-perm-heard' && tour.perms) {
+    const how = ['heard', 'silent', 'failed'].includes(text) ? text : '';
+    (tour.permsWork = tour.permsWork || {}).microphone = how;
+    routeLog('tour: microphone test: ' + (how || 'stopped'));
+    tourPermsPaint();
+    return;
+  }
   if (action === 'tour-perm-restart' && tour.perms) { tourPermsRestart(); return; }
   if ((action === 'tour-skip' || action === 'tour-finish') && tour.permsOnly) { tourPermsClose(); return; }
   if (action === 'tour-skip') { tourEnd('skipped'); return; }
@@ -7703,6 +7751,7 @@ function initCompanion(providedHooks = {}) {
       hooks.tourPrefs.set('tour_resume', false);
       permsOpen();
     },
+    permsAfterUpdate: macPermsAfterUpdate,
     beforeRestart: () => tourArmResume(),
     // Quitting: Pip and the menu bar icon go first, whatever else takes longer.
     leaveScreen: () => {
