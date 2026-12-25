@@ -452,6 +452,8 @@ app.whenReady().then(async () => {
   companion = companionApp.initCompanion({ standalone: true, desktopComplete: (p,o) => ai.complete(p, require('../companion/src/computer-words').paramsWithComputer(o || {})), desktopWarm: o => ai.warm(o), canLookup: () => ai.canLookup(), desktopLookup: (q,o) => ai.lookup(q,o), stopAnswers: () => ai.stopAll(), setAnswersEnabled: on => ai.setEnabled(on),
     audioRoot: () => path.join(userData,'companion','audio'), showDesktop: openHome, restartApp: () => leave.restart(), updateState: () => updates.state(), installUpdate,
     showMyNus: () => { const w = openHome(); const go = () => send('home:view', { view: 'mynus' }); if (w.webContents.isLoading()) w.webContents.once('did-finish-load', go); else go(); },
+    // Home, with the introduction as the one thing to do (companion/index.js tourAfterPerms).
+    showIntro: invite => { const w = openHome(); const go = () => send('home:view', { view: 'start', invite: invite === true }); if (w.webContents.isLoading()) w.webContents.once('did-finish-load', go); else go(); },
     showSettings: section => { const w = openHome(); const go = () => send('home:view', { view: 'settings', section: String(section || '') }); if (w.webContents.isLoading()) w.webContents.once('did-finish-load', go); else go(); },
     onCapturePolicy: () => { /* the dashboard stays visible to shares; the Knot alone follows the switch */ },
     onVoiceState: s => send('home:voice', s),
@@ -520,6 +522,8 @@ app.whenReady().then(async () => {
   const atLogin = process.argv.includes('--autostart');
   const firstRun = !atLogin && !api.getPreferences().home_seen;
   if ((!atLogin && !api.getPreferences().home_seen) || tourMod.shouldShow(api.getPreferences()) || SMOKE) openHome();
+  // Back from the restart a permission needed: the window comes back too.
+  else if (process.platform === 'darwin' && !atLogin && api.getPreferences().tour_resume) openHome();
   // The first run: the Knot types its hello into Notepad, then asks to show more (companion/src/hello.js).
   // NUS_HELLO=0 turns it off for scripted checks and benches that start a fresh profile.
   if (firstRun && !SMOKE && process.env.NUS_HELLO !== '0') setTimeout(() => { try { companion.helloFirstRun(); } catch (e) { console.log('[hello] ' + e.message); } }, 4000);

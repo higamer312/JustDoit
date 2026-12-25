@@ -6069,6 +6069,14 @@ function tourPermsClose() {
   restoreKnotState();
   tourNotifyHome();
 }
+// The permissions are given: the dashboard opens on Home, and with the introduction still to do it is
+// the one thing asked there (Aarish, 2026-12-25). An introduction somebody has started just carries on.
+function tourInviteDue() { const p = (hooks.tourPrefs && hooks.tourPrefs.get()) || {}; return IS_MAC && Tour.shouldShow(p) && p.tour_begun !== true; }
+function tourAfterPerms() {
+  const invite = tourInviteDue();
+  routeLog('tour: permissions done, dashboard open' + (invite ? ', introduction offered' : ''));
+  if (hooks.showIntro) hooks.showIntro(invite);
+}
 function tourDictated(outcome) {
   if (!tour || !tour.dictating) return;
   if (outcome === 'ok') { send('tour:update', { status: Tour.DICTATE_DONE_LINE, actions: Tour.continueActions(false) }); tourSay(Tour.DICTATE_DONE_LINE); }
@@ -6098,6 +6106,9 @@ function tourWatchFront() {
   look();
 }
 function tourStart(from) {
+  // Back from the restart with nothing left to allow: Home asks for the introduction.
+  if (from === 'resume' && !tour && tourInviteDue() && !macPermsNeeded()) { hooks.tourPrefs.set('tour_resume', false); tourAfterPerms(); return; }
+  if (from !== 'hello' && from !== 'resume' && hooks.tourPrefs) hooks.tourPrefs.set('tour_begun', true);   // they pressed Start
   // The tray's permissions card on its own is not a tour: a real tour takes its place.
   if (tour && tour.permsOnly) tourPermsClose();
   // The tour's permissions card is up: it comes back as it is, its timer and its flags with it.
@@ -6434,7 +6445,8 @@ function tourNext() {
   // one of them is still off. After it, the tour goes on as it was (or back to the card it was on).
   if (tour.perms) {
     tourPermsStop();
-    if (tour.permsOnly) { tourPermsClose(); return; }
+    if (tour.permsOnly) { tourPermsClose(); if (!macPermsNeeded()) tourAfterPerms(); return; }
+    if (tourInviteDue()) { tourPermsClose(); tourAfterPerms(); return; }
     if (tour.permsSame) { tour.permsSame = false; tour.hear = Tour.hearFor(tour.step); tourCardOut(); return; }
   } else if (IS_MAC && !tour.permsShown && tour.step === Tour.STEP.hello && macPermsNeeded()) { tourPermsCard(false); return; }
   // Dictation's card (0.1.37, its half of installs) comes once, after the talk key's.

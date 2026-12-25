@@ -267,7 +267,7 @@ test('renderer: the rows drawn as text, and kept up to date', () => {
 
 test('the review\'s tour fixes: reopened from Home, Not now, the tray card, a late answer (2026-12-01)', () => {
   const main = read('companion/index.js');
-  assert.match(main, /function tourStart\(from\) \{\s*\/\/[^\n]*\n\s*if \(tour && tour\.permsOnly\) tourPermsClose\(\);\s*\/\/[^\n]*\n\s*if \(tour && tour\.perms\) \{ tourPermsCard\(tour\.permsSame\); return; \}/, 'Home\'s Show the tour with the card up: the card again, with its timer and flags');
+  assert.match(main, /function tourStart\(from\) \{[\s\S]{0,700}?\n\s*if \(tour && tour\.permsOnly\) tourPermsClose\(\);\s*\/\/[^\n]*\n\s*if \(tour && tour\.perms\) \{ tourPermsCard\(tour\.permsSame\); return; \}/, 'Home\'s Show the tour with the card up: the card again, with its timer and flags');
   assert.match(main, /function tourLater\(\) \{\s*if \(!tour\) return;\s*tourPermsStop\(\);/, 'Not now leaves no timer and no tour picked up at the next launch');
   assert.match(main, /const real = !!tour && !tour\.permsOnly;[^\n]*[\s\S]{0,300}running: real,/, 'the tray card is not a running tour');
   assert.match(main, /if \(tour !== T \|\| !T\.perms\) return;[^\n]*\n\s*if \(tourPermStatus\(T\)\[which\] !== 'granted'\) shell\.openExternal/, 'a late answer from macOS never lands on the next card');
@@ -293,7 +293,7 @@ test('main: a setup picked up after a restart goes on when the screen and microp
     const out = [], prefs = { tour_resume: true, tour_step: 3 };
     const Tour = { STEP: { hello: 0 }, QUESTIONS: [], firstStep: () => 2, order: () => [2, 3, 4], hearFor: () => null };
     const run = new Function('Tour', 'hooks', 'IS_MAC', 'macPermStatus', 'tourPermsCard', 'tourCardOut', 'tourCaps', 'firstName', 'routeLog', 'handsAppList', 'tourAskAi',
-      'let tour = null;\n' + needed + '\n' + start + "\ntourStart('resume'); return tour;");
+      'let tour = null; const tourInviteDue = () => false;\n' + needed + '\n' + start + "\ntourStart('resume'); return tour;");
     const tour = run(Tour, { tourPrefs: { get: () => ({ ...prefs }), set: (k, v) => { prefs[k] = v; } } }, true, () => status,
       () => out.push('permissions'), () => out.push('tour'), () => ({ voice: {} }), () => '', () => {}, () => {}, () => {});
     return { out, step: tour.step, resume: prefs.tour_resume };

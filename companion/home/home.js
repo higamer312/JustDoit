@@ -134,6 +134,7 @@
   async function setView(next) {
     if(next==='map'){savedMode('map');next='saved';}
     view = next;
+    if(next!=='start')tourInvite(false);
     const section=SECTION[next]||next;
     $$('.view').forEach(el => el.classList.toggle('active',el.id==='view-'+next));
     $$('nav button').forEach(el => { el.classList.toggle('active',el.dataset.view===section); if(el.dataset.view===section)el.setAttribute('aria-current','page'); else el.removeAttribute('aria-current'); });
@@ -452,13 +453,15 @@
   $('#capture-toggle').onclick=e=>run(async()=>paintStatus(await api.control('capture')),e.currentTarget);
   // -------- Get started: the tour (companion/src/tour.js, run by the Knot) --------
   // One card. The tour itself runs on the overlay, over the person's screen.
-  function paintStartNav(st){$('#tour-card').hidden=!(st&&(st.show||st.running));}
-  function paintTour(st){paintStartNav(st);$('#tour-state').textContent=st.running?'The tour is running on your screen'+(st.step?', step '+st.step+' of '+st.of:'')+'.':st.done?'Tour done. Quick tour in the corner starts it again.':'';$('#tour-start').textContent=st.running?'Show the tour':st.done?'Take it again':'Start the tour';$('#tour-skip').hidden=!!(st.done||st.running);}
+  function paintStartNav(st){$('#tour-card').hidden=!(st&&(st.show||st.running));const card=$('#tour-card');$('#tour-title').textContent=st&&st.running?'Meet Pip':'Start here: meet Pip';card.classList.toggle('running',!!(st&&st.running));if(card.hidden||st.running)tourInvite(false);}
+  // Straight after the permissions: the rest of the window steps back until the introduction is answered.
+  function tourInvite(on){document.body.classList.toggle('tour-invite',on);if(on){$('.d-scroll').scrollTop=0;$('#tour-start').focus();}}
+  function paintTour(st){paintStartNav(st);$('#tour-state').textContent=st.running?'The introduction is running on your screen'+(st.step?', step '+st.step+' of '+st.of:'')+'.':st.done?'Introduction done. Quick tour in the corner starts it again.':'';$('#tour-start').textContent=st.running?'Show it':st.done?'Take it again':'Start the introduction';$('#tour-skip').hidden=!!(st.done||st.running);}
   async function renderStart(){paintTour(await api.tourState());}
   $('#tour-start').onclick=e=>run(async()=>{paintTour(await api.tourStart());},e.currentTarget);
   $('#tour-skip').onclick=e=>run(async()=>{paintTour(await api.tourSkip());await setView('start');},e.currentTarget);
   api.on('home:tour',st=>{paintTour(st);});
-  api.on('home:view',p=>run(async()=>{await setView(p&&(p.view==='settings'||p.view==='mynus')?p.view:view);const target=p&&(p.section==='plan'||p.section==='keys')?$('#plan-card'):p&&p.section==='schoolwork'?$('#schoolwork-card'):p&&p.section==='updates'?$('#updates-card'):null;if(target)target.scrollIntoView({block:'start',behavior:'smooth'});}));
+  api.on('home:view',p=>run(async()=>{await setView(p&&(p.view==='settings'||p.view==='mynus'||p.view==='start')?p.view:view);if(p&&p.invite&&!$('#tour-card').hidden)tourInvite(true);const target=p&&(p.section==='plan'||p.section==='keys')?$('#plan-card'):p&&p.section==='schoolwork'?$('#schoolwork-card'):p&&p.section==='updates'?$('#updates-card'):null;if(target)target.scrollIntoView({block:'start',behavior:'smooth'});}));
   // The keys that call Pip: press Change, then the new keys. talk-key.js reads and checks them; main
   // checks again and says no if another app holds them.
   const PTT_NOTE='Hold them in any app, talk, and let go to send.';
