@@ -99,7 +99,7 @@ Files: `calculus.html`, `statistics.html`, `physics.html`, `chemistry.html`, `ec
 - **Working:** HA ⇌ H⁺ + A⁻. Let x = [H⁺] = [A⁻]. Then Ka = x²/(0.100 − x) = 1.0 × 10⁻⁵. Small-x approximation: x² ≈ (1.0 × 10⁻⁵)(0.100) = 1.0 × 10⁻⁶, so x = 1.0 × 10⁻³ M. Check: x/0.100 = 0.010 = 1.0% < 5%, so the approximation is valid. pH = −log(1.0 × 10⁻³) = 3.00.
 - **Second check:** Exact quadratic: x² + (1.0 × 10⁻⁵)x − 1.0 × 10⁻⁶ = 0, so x = [−1.0 × 10⁻⁵ + √(1.0 × 10⁻¹⁰ + 4.0 × 10⁻⁶)]/2 = 9.95 × 10⁻⁴ M. Then pH = −log(9.95 × 10⁻⁴) = 3.002 ≈ 3.00. Match.
 
-### Problem 5 — Answer: (a) ΔG° = +5.85 kJ; (b) no, not spontaneous at 298 K; (c) above 331 K (331.4 K)
+### Problem 5 — Answer: (a) ΔG° = +5.85 kJ; (b) no, not spontaneous at 298 K; (c) above 331.4 K (about 331 K)
 - **Working:** (a) ΔG° = ΔH° − TΔS° = 58.0 kJ − (298 K)(0.175 kJ/K) = 58.0 − 52.15 = +5.85 kJ. (b) ΔG° > 0, so the reaction is not spontaneous at 298 K under standard conditions. (c) Set ΔG° = 0: T = ΔH°/ΔS° = 58.0 kJ / 0.175 kJ/K = 331.4 K. For T > 331.4 K, TΔS° is larger than ΔH°, so ΔG° < 0 and the reaction is spontaneous.
 - **Second check:** At 300 K: ΔG° = 58.0 − 300(0.175) = 58.0 − 52.5 = +5.5 kJ (not spontaneous). At 400 K: ΔG° = 58.0 − 400(0.175) = 58.0 − 70.0 = −12.0 kJ (spontaneous). The sign changes between 300 K and 400 K, at 331.4 K. Match.
 
