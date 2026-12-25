@@ -31,10 +31,33 @@ body.settings-view main > header { max-width: 680px; margin-left: auto; margin-r
 .settings #ptt-form + small, .settings #mic-note { display: block; margin: 6px 0; }
 .settings .memory-import { margin: 12px 0; }
 
-.plan-tile { display: flex; align-items: center; gap: 14px; min-height: 76px; padding: 12px 18px; border: 2px solid var(--jc-selected); border-radius: var(--jc-r-tile); background: var(--jc-surface); }
-.plan-tile strong { font-weight: 600; }
-.plan-tile .badge { max-width: none; text-align: left; font-family: var(--font); }
-.plan-tile .badge.ok { color: var(--jc-success); }
-.plan-tile .badge.bad { color: var(--jc-error); }
+/* What Pip runs on: one tile a plan. Ivory edge: the one in use. */
+.plan-list { display: flex; flex-direction: column; gap: 12px; margin: 14px 0; }
+.plan-tile { display: flex; flex-direction: column; gap: 10px; padding: 18px; border: 2px solid transparent; border-radius: var(--jc-r-tile); background: var(--jc-surface); }
+.plan-tile.using { border-color: var(--jc-selected); }
+.plan-tile p, .plan-tile ol { margin: 0; }
+.plan-tile p { color: var(--jc-text-muted); text-wrap: pretty; }
+.plan-tile .plan-said { color: var(--jc-text); }
+.plan-tile ol { padding-left: 20px; }
+.plan-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.plan-head strong { font-size: 16px; font-weight: 600; }
+.plan-word { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 500; color: var(--jc-text-muted); white-space: nowrap; }
+.plan-word.ok { color: var(--jc-success); }
+.plan-word.warn { color: var(--jc-warning); }
+.plan-word.bad { color: var(--jc-error); }
+.plan-word:has(.plan-dots) { color: var(--jc-text); }
+.plan-dots { display: flex; gap: 4px; }
+.plan-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--jc-orange); animation: plan-hop 1.2s infinite; }
+.plan-dots i:nth-child(2) { animation-delay: .15s; }
+.plan-dots i:nth-child(3) { animation-delay: .3s; }
+@keyframes plan-hop { 0%, 60%, 100% { transform: translateY(0); } 75% { transform: translateY(-5px); } }
+.plan-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.plan-choose { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; border: 0; }
+.plan-choose legend { padding: 0 0 6px; color: var(--jc-text-muted); }
+.settings .plan-choose label { display: flex; align-items: center; gap: 12px; min-height: 56px; margin: 0; cursor: pointer; }
+.plan-choose input { flex: none; width: 20px; height: 20px; min-height: 20px; margin: 0; accent-color: var(--jc-selected); }
+.plan-choose strong, .plan-choose small { display: block; }
+.plan-choose small { font-size: 14px; color: var(--jc-text-muted); }
 
+@media (prefers-reduced-motion: reduce) { .plan-dots i { animation: none; } }
 @media (prefers-reduced-motion: reduce) { .settings .check input::before, .switch::before { transition: none; } }

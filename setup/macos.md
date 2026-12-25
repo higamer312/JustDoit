@@ -6,15 +6,7 @@ About ten minutes. Do the steps in order.
 
 Apple menu, **About This Mac**. You need a chip that starts with **Apple M** and macOS 12 or newer.
 
-## 2. Install Claude Code and sign in
-
-Just Click answers through your own Claude plan, so Claude Code has to work first.
-
-1. Follow [Claude Code's own install page](https://code.claude.com/docs/en/setup).
-2. Open **Terminal**, type `claude`, press Return, and sign in with your Claude account.
-3. When it greets you, you can close Terminal. Just Click finds it by itself.
-
-## 3. Install Just Click
+## 2. Install Just Click
 
 1. Open the downloaded `Just-Click-mac-arm64.dmg` and drag **Just Click** onto **Applications**.
 2. Open **Just Click** from Applications.
@@ -24,6 +16,20 @@ Just Click answers through your own Claude plan, so Claude Code has to work firs
    to Just Click. Confirm with your password or Touch ID.
 
 Only do this for a copy you got from the Just Click page itself. You do it once for each new version.
+
+## 3. Pick what Pip runs on
+
+Open **Settings**, **What Pip runs on**, and set up one of these:
+
+| Choice | What you need |
+|---|---|
+| Claude Code | A paid Claude plan, and macOS 13 or newer |
+| ChatGPT Codex | A ChatGPT plan |
+| Free, with OpenCode | Nothing. The free models change and have limits |
+
+1. Click **Install**. Terminal opens and shows the official command. Press Return to run it.
+2. Back in Just Click, click **Sign in** and finish in your browser. OpenCode has no sign-in.
+3. Click **Test it**.
 
 ## 4. Give it permission
 
@@ -57,7 +63,7 @@ Before a test in LockDown Browser, or any test that does not allow help, turn it
 
 | What you see | What to do |
 |---|---|
-| "Claude Code is not signed in" or not found | Do step 2 again, then Settings, **Your plan**, **Test it** |
+| "Signed out", "Not installed" or "Needs an update" | Settings, **What Pip runs on**: the button there fixes it. Then **Test it** |
 | A permission is on, but Just Click says it is off | In that list, select Just Click, click **−**, reopen the app and allow it again. This happens after an update |
 | "Just Click is damaged and can't be opened" | Click Cancel, delete it, and download it again from the Just Click page |
 | Pip does not hear you | **System Settings**, **Sound**, **Input**: choose the right microphone |

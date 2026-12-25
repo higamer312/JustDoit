@@ -85,7 +85,7 @@ test('the settings cards: where Pip lives, screen sharing, your own plan', () =>
   assert.equal(forced.toggle.disabled, true); assert.match(forced.note, /this session/);
   const ai = T.card(T.STEP.ai, { caps: full });
   assert.equal(ai.input, undefined, 'there is no key to paste');
-  assert.deepEqual(ai.actions.map((a) => a.id), ['tour-get-claude', 'tour-test-ai', 'tour-next']);
+  assert.deepEqual(ai.actions.map((a) => a.id), ['tour-pick-plan', 'tour-test-ai', 'tour-next']);
   const cli = T.card(T.STEP.ai, { caps: Object.assign({}, full, { cli: true }) });
   assert.match(cli.body, /Claude Code is on this computer/); assert.deepEqual(cli.actions.map((a) => a.id), ['tour-test-ai', 'tour-next']);
 });

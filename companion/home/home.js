@@ -52,23 +52,14 @@
   $('#rail-toggle').onclick = $('#power-toggle').onclick = e => run(async () => paintStatus(await api.control(currentStatus && currentStatus.running ? 'off' : 'on')), e.currentTarget);
   $('#power-pause').onclick = e => run(async () => paintStatus(await api.control('pause')), e.currentTarget);
   $('#power-stop').onclick = e => run(async () => { paintStatus(await api.control('stop')); notice('Stopped.'); }, e.currentTarget);
-  // Your plan (Settings): is Claude Code here, does it answer, how much was asked today.
+  // What Pip runs on (Settings): plans.js paints the tiles; this is how much was asked today.
+  const plans = window.JustClickPlans.mount({ list: $('#plan-list'), api, run, esc, mac: MAC_KEYS });
   function paintPlan(s) {
-    const found = !!(s.ai && s.ai.cli), badge = $('#cli-state');
-    if (!badge.dataset.tested || !found) { badge.textContent = found ? 'Installed' : 'Not installed'; badge.classList.toggle('set', found); badge.classList.remove('ok', 'bad'); delete badge.dataset.tested; }
-    $('#claude-status').textContent = found ? 'Claude Code is installed on this computer. Press Test it to check that it is signed in.' : 'Claude Code is not installed yet. Install it, open Terminal, type claude, sign in with your plan, then press Test it. Reminders, opening apps and dictation work without it.';
     const u = s.usage;
     $('#plan-usage').textContent = u && u.requests ? 'Today: ' + u.requests + ' ask' + (u.requests === 1 ? '' : 's') + (u.failed ? ' (' + u.failed + ' failed)' : '') + (u.medianFirstTokenMs != null ? ', first word in about ' + (u.medianFirstTokenMs / 1000).toFixed(1) + ' s' : '') + '. These count toward your own plan.' : '';
+    // Not waited for: asking three tools how they are takes a second or two.
+    plans.refresh().catch(e => notice(String(e.message || e), true));
   }
-  $('#plan-test').onclick = e => run(async () => {
-    const badge = $('#cli-state'), note = $('#plan-note');
-    badge.textContent = 'Testing…'; badge.classList.remove('ok', 'bad'); note.textContent = '';
-    const r = await api.planTest();
-    badge.dataset.tested = '1';
-    badge.textContent = r.ok ? 'Working' : 'Not working';
-    badge.classList.toggle('set', !!r.ok); badge.classList.toggle('ok', !!r.ok); badge.classList.toggle('bad', !r.ok);
-    note.textContent = r.ok ? 'Claude Code answered in ' + (r.ms / 1000).toFixed(1) + ' s.' : (r.message || r.error || 'Claude Code did not answer.');
-  }, e.currentTarget);
   // The Knot's own voice row: the switch reflects the setting; the note says
   // installed, downloading (with progress), or how big the one-time download is.
   function paintVoice(v) {

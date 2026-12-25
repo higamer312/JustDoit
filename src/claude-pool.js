@@ -36,7 +36,8 @@ function classifyError(detail) {
   // 2.1.247 really says when its sign-in has lapsed (seen 2026-11-21). It was read as cli_failed, so
   // the signed-out rest in ai.js never began and a spare process was started at every talk key.
   if (/not logged in|\/login|please run .?login|failed to authenticate|session expired/i.test(d)) return 'cli_not_logged_in';
-  if (/spend limit|usage limit|rate limit|quota/i.test(d)) return 'cli_spend_limit';
+  // "You've hit your session limit · resets 3:45pm" (weekly, Opus, Sonnet too) is the plan's own limit.
+  if (/hit your [\w' ]*(limit|budget)|spend limit|usage limit|rate limit|quota/i.test(d)) return 'cli_spend_limit';
   return 'cli_failed';
 }
 
@@ -49,7 +50,7 @@ function killTree(child) {
 
 // One stream-json run: feed lines, collect deltas, remember the result.
 function createParser(onDelta) {
-  const p = { produced: false, retried: false, final: '', error: null, detail: '', ended: false, usage: null, costUsd: null, model: '', started: false, beats: 0, retry: null };
+  const p = { produced: false, retried: false, final: '', error: null, detail: '', ended: false, usage: null, costUsd: null, model: '', started: false, beats: 0, retry: null, resetsAt: null };
   p.feed = (line) => {
     const s = String(line).trim();
     if (!s.startsWith('{')) return;
@@ -65,6 +66,12 @@ function createParser(onDelta) {
         p.retry = { attempt: Number(ev.attempt) || 0, max: Number(ev.max_retries) || 0, error: String(ev.error || 'unknown').replace(/[^a-z_]/gi, '').slice(0, 40) || 'unknown',
           status: ev.error_status == null ? null : Number(ev.error_status) || null };
       }
+      return;
+    }
+    // The plan's limit, with the time it comes back (Unix seconds).
+    if (kind === 'rate_limit_event') {
+      const info = ev.rate_limit_info || {};
+      if (info.status === 'rejected' && Number(info.resetsAt) > 0) p.resetsAt = Number(info.resetsAt);
       return;
     }
     if (kind === 'stream_event') {
@@ -258,7 +265,7 @@ function createClaudePool({ cliPath, cwd, env, log = () => {}, spawn = nodeSpawn
         else if (!settled && parser.beats !== beatsSeen) { beatsSeen = parser.beats; clearTimeout(firstTimer); firstTimer = setTimeout(noWord, firstOutputMs); }
         // Signed out or refused, said twice: more tries cannot help, so the person hears it now.
         if (!settled && !parser.produced && parser.retry && parser.retry.attempt >= 2 && (RETRY_SIGNED_OUT.test(parser.retry.error) || RETRY_NO_PLAN.test(parser.retry.error))) { killTree(child); finish(quietEnd(parser, now() - t0)); return; }
-        if (parser.ended) finish(parser.error ? { error: parser.error, detail: parser.detail || parser.final.slice(0, 300) } : { text: parser.final, usage: parser.usage, costUsd: parser.costUsd, model: parser.model });
+        if (parser.ended) finish(parser.error ? { error: parser.error, detail: parser.detail || parser.final.slice(0, 300), ...(parser.error === 'cli_spend_limit' && parser.resetsAt ? { resetsAt: parser.resetsAt } : {}) } : { text: parser.final, usage: parser.usage, costUsd: parser.costUsd, model: parser.model });
       };
       child.stdout.on('data', (chunk) => {
         lineBuf += chunk;
@@ -311,4 +318,4 @@ function pickWindowsCli(lines, exists = fs.existsSync) {
   return list[0];
 }
 
-module.exports = { createClaudePool, createParser, userMessage, classifyError, LOCKED_ARGS, pickWindowsCli, quietEnd };
+module.exports = { createClaudePool, createParser, userMessage, classifyError, LOCKED_ARGS, pickWindowsCli, quietEnd, killTree };

@@ -14,6 +14,8 @@ const FILE = path.join(app.getPath('userData'), 'companion-settings.json');
 const LEGACY_FILE = path.join(app.getPath('appData'), 'jarvis-copilot', 'jarvis-copilot-data.json');
 
 const DEFAULTS = {
+  // What Pip runs on: 'claude', 'codex' or 'opencode' (src/plans/catalog.js); '' until one is picked.
+  plan: '',
   smart: false,
   resumeContext: '',
   // Briefing packs built by the vault's scripts/build_briefing.py. Absolute paths.

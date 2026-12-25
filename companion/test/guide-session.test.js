@@ -301,7 +301,7 @@ test('no key, a dead model, and a busy session all explain instead of hanging', 
   const noKey = harness([], { ready: false });
   await noKey.g.start('x', 'typed');
   const noKeyBubble = last(noKey.sent, 'guide:bubble');
-  assert.match(noKeyBubble.text, /I need Claude Code to answer/);
+  assert.match(noKeyBubble.text, /I need an AI plan to answer/);
   assert.equal(noKeyBubble.kind, 'error');
   assert.equal(noKeyBubble.actions[0].id, 'settings', 'the fix is the first button');
   noKey.g.dismiss('test');

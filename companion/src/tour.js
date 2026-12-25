@@ -1,4 +1,5 @@
 'use strict';
+const { PLANS } = require('../../src/plans/catalog');
 // The first-run tour: eleven cards on the Knot's own sheet over the person's
 // real screen (renders-0115-2026-11-02, O1 direction B; reworked after
 // Pranav's live test of 2026-11-02, docs/tour-0115.md). The Knot's voice
@@ -88,9 +89,12 @@ const DASHBOARD_DONE_LINE = 'That is the dashboard. My icon in the menu bar open
 const DASHBOARD_TUCK = 'This is the dashboard.';
 const DASHBOARD_FAILED_LINE = 'I could not open the dashboard here. The tray icon opens it any time.';
 // Card 7. It also says, in plain words, what leaves the computer on an ask.
-const AI_LEAVES = ' When you ask, your question and a picture of your screen go to Claude, the same as in Claude Code. Your voice, notes and reminders stay on this computer.';
-const AI_FOUND_BODY = 'Claude Code is on this computer. I use your plan through it, so there is no key to paste.' + AI_LEAVES;
-const AI_MISSING_BODY = 'Install Claude Code, open Terminal, type claude, and sign in with your Claude plan. Then come back here. There is no key to paste.' + AI_LEAVES;
+const aiLeaves = (company) => ' When you ask, your question and a picture of your screen go to ' + company + '. Your voice, notes and reminders stay on this computer.';
+function aiFoundBody(id) {
+  const p = PLANS[id] || PLANS.claude;
+  return p.name + ' is on this computer. I ' + (p.id === 'opencode' ? 'use its free models' : 'use your plan through it') + ', so there is no key to paste.' + aiLeaves(p.company);
+}
+const AI_MISSING_BODY = 'Use the Claude or ChatGPT plan you already pay for, or start free with OpenCode. I will help you set it up. There is no key to paste.' + aiLeaves('the company you pick');
 const AI_OK_LINE = 'It works. I can answer and point now.';
 const HOME_CHANGED_LINE = 'You can change this later on the dashboard.';
 
@@ -202,9 +206,9 @@ function card(step, info = {}) {
   if (step === STEP.home) return Object.assign(base, { kind: 'home', title: 'Where should I live?', body: 'Free, I sit where you put me and you can drag me anywhere. In the island bar I dock at the top of the screen and my words run along it. Tap one and watch.', spoken: 'Where should I live? Tap one and watch me move.', choices: homeChoices(caps.island), status: '', actions: continueActions(false) });
   if (step === STEP.sharing) return Object.assign(base, { kind: 'sharing', title: 'On a call or a recording', body: 'Off, people on your call see me too. On, I am invisible in screen shares and recordings, so only you see me.', spoken: 'On a call, I can stay out of the picture. Your choice.', toggle: sharingToggle(caps), note: caps.captureForcedOff ? 'Turned off for this session by its settings.' : '', status: '', actions: continueActions(false) });
   if (step === STEP.ai) {
-    if (caps.cli) return Object.assign(base, { kind: 'ai', title: 'Your own plan answers', body: AI_FOUND_BODY, spoken: 'I answer with your own AI plan.', status: '', actions: [{ id: 'tour-test-ai', label: 'Test it' }].concat(continueActions(false)) });
+    if (caps.cli) return Object.assign(base, { kind: 'ai', title: 'Your own plan answers', body: aiFoundBody(caps.plan), spoken: 'I answer with your own AI plan.', status: '', actions: [{ id: 'tour-test-ai', label: 'Test it' }].concat(continueActions(false)) });
     return Object.assign(base, { kind: 'ai', title: 'Your own plan answers', body: AI_MISSING_BODY, spoken: 'I answer with your own AI plan. There is no key to paste.', status: '',
-      actions: [{ id: 'tour-get-claude', label: 'How to install it' }, { id: 'tour-test-ai', label: 'I am signed in, check' }, { id: 'tour-next', label: 'Later' }] });
+      actions: [{ id: 'tour-pick-plan', label: 'Choose a plan', primary: true }, { id: 'tour-test-ai', label: 'It is set up, check' }, { id: 'tour-next', label: 'Later' }] });
   }
   if (step === STEP.guide) {
     if (caps.source && caps.macTyped) return Object.assign(base, { kind: 'guide', title: 'I see what you see', body: 'Click me and type a question about the window behind this card.', spoken: 'Click me and type a question about the window behind this card.', chip: GUIDE_CHIP_ANY, status: '', actions: continueActions(true) });

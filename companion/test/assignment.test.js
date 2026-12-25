@@ -266,7 +266,7 @@ test('failures read like something a person can act on', async () => {
   const { a, w } = rig();
   w.reply = new Error('cli_not_logged_in');
   await a.start('typed');
-  assert.match(w.last().text, /Claude Code is signed out/);
+  assert.match(w.last().text, /is signed out/);
   w.reply = JSON.stringify({ found: false, problem: 'a video', steps: [] });
   await a.ask('solve this', 'typed');
   assert.match(w.last().text, /do not see a problem/);

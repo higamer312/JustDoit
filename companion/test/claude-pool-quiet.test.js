@@ -67,7 +67,7 @@ test('thinking that stops is still given up on, and the reason says the reply ha
   const r = await run;
   assert.equal(r.error, 'cli_timeout'); assert.match(r.detail, /^the reply started and then stopped for 0 s$/);
   assert.equal(spawned[0].killed, true);
-  assert.match(say(r), /Claude took too long to answer/);
+  assert.match(say(r), /Your plan took too long to answer/);
 });
 
 test('a retry loop is not progress: it ends at the limit and names the cause', async () => {
@@ -79,16 +79,16 @@ test('a retry loop is not progress: it ends at the limit and names the cause', a
   const r = await run;
   assert.equal(r.error, 'cli_timeout');
   assert.match(r.detail, /^no answer started within 0 s; Claude Code kept retrying: overloaded \(try 5 of 10, status 529\)$/);
-  assert.match(say(r), /Claude is busy right now/);
+  assert.match(say(r), /Your plan is busy right now/);
 });
 
 test('each cause gets its own plain line', () => {
   const p = (over) => Object.assign(createParser(), { started: true }, over);
   const cases = [
-    [p({ retry: { attempt: 3, max: 10, error: 'rate_limit', status: 429 } }), 'cli_timeout', /too many asks from your plan/],
-    [p({ retry: { attempt: 2, max: 10, error: 'unknown', status: null } }), 'cli_timeout', /could not reach Claude\. Check your internet|took too long/],
+    [p({ retry: { attempt: 3, max: 10, error: 'rate_limit', status: 429 } }), 'cli_timeout', /too many asks right now/],
+    [p({ retry: { attempt: 2, max: 10, error: 'unknown', status: null } }), 'cli_timeout', /could not reach your plan\. Check your internet|took too long/],
     [p({ retry: { attempt: 2, max: 10, error: 'server_error', status: 500 } }), 'cli_timeout', /took too long to answer/],
-    [p({ retry: { attempt: 2, max: 3, error: 'authentication_failed', status: 401 } }), 'cli_not_logged_in', /Claude Code is signed out/],
+    [p({ retry: { attempt: 2, max: 3, error: 'authentication_failed', status: 401 } }), 'cli_not_logged_in', /is signed out/],
     [p({ retry: { attempt: 2, max: 3, error: 'billing_error', status: 402 } }), 'cli_spend_limit', /out of usage/],
     [Object.assign(createParser(), { started: false }), 'cli_timeout', /did not start in time/],
     [p({}), 'cli_timeout', /took too long to answer/],

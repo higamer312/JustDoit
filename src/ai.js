@@ -1,84 +1,17 @@
-// The one door for answers. Every answer comes from the person's own Claude
-// Code sign-in, through a locked-down process (src/claude-pool.js). There are
-// no API keys here. Stop, Pause and the off switch act here too, so nothing
-// can keep answering after the person said stop.
-const { execFile } = require('child_process');
+// The one door for answers. Every answer comes from a tool the person already
+// has, with their own sign-in: Claude Code, ChatGPT Codex, or OpenCode's free
+// models (src/plans/). There are no API keys here. Stop, Pause and the off
+// switch act here too, so nothing can keep answering after the person said stop.
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const { app } = require('electron');
-const { createClaudePool, pickWindowsCli } = require('./claude-pool');
-
-const MODEL = 'claude-sonnet-5';
-const CLI_TIMEOUT_MS = 180000;
-const IS_WIN = process.platform === 'win32';
-
-// Where a Claude Code install lands on macOS and Linux. A GUI app on macOS
-// starts with a bare PATH (/usr/bin:/bin:/usr/sbin:/sbin), so a plain
-// `which claude` misses every normal install; these are checked directly and
-// prepended to the PATH the CLI itself runs with (an npm install needs node).
-const UNIX_BIN_DIRS = [
-  path.join(os.homedir(), '.local', 'bin'),
-  '/opt/homebrew/bin',
-  '/usr/local/bin',
-  path.join(os.homedir(), '.claude', 'local'),
-  path.join(os.homedir(), '.npm-global', 'bin'),
-  path.join(os.homedir(), '.volta', 'bin'),
-];
-
-// The CLI must use the person's plan, never a stray key or a paid cloud
-// account found in the computer's environment.
-const NOT_THE_PLAN = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY'];
-function cliEnv() {
-  const env = { ...process.env };
-  for (const name of NOT_THE_PLAN) delete env[name];
-  if (!IS_WIN) env.PATH = [...UNIX_BIN_DIRS, env.PATH || '/usr/bin:/bin:/usr/sbin:/sbin'].join(':');
-  return env;
-}
-
-function isExecutable(file) {
-  try { fs.accessSync(file, fs.constants.X_OK); return fs.statSync(file).isFile(); } catch { return false; }
-}
-
-// Only a found CLI is remembered: someone who installs Claude Code while the
-// app is open should not have to restart it.
-let cliPathCache = null;
-async function detectCli() {
-  if (process.env.NUS_DISABLE_CLI === '1') return null;
-  if (!cliPathCache) cliPathCache = await (IS_WIN ? detectCliWindows() : detectCliUnix());
-  return cliPathCache;
-}
-
-function detectCliWindows() {
-  return new Promise((resolve) => {
-    execFile('where.exe', ['claude'], { windowsHide: true }, (error, stdout) => {
-      resolve(error ? null : pickWindowsCli(stdout));
-    });
-  });
-}
-
-async function detectCliUnix() {
-  for (const dir of UNIX_BIN_DIRS) {
-    const full = path.join(dir, 'claude');
-    if (isExecutable(full)) return full;
-  }
-  // `which` sees only the bare GUI PATH plus the dirs above; the login shell
-  // is the last resort for an install somewhere unusual. It may print a motd
-  // first, so the path is the last non-empty line, and it must exist.
-  const probe = (file, args, pick) => new Promise((resolve) => {
-    execFile(file, args, { timeout: 3000, env: cliEnv() }, (error, stdout) => {
-      const lines = String(stdout || '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-      const candidate = error || !lines.length ? null : pick(lines);
-      resolve(candidate && isExecutable(candidate) ? candidate : null);
-    });
-  });
-  return (await probe('/usr/bin/which', ['claude'], (lines) => lines[0]))
-    || (await probe(process.env.SHELL || '/bin/zsh', ['-lc', 'command -v claude'], (lines) => lines[lines.length - 1]));
-}
-
-async function status() {
-  return { cli: Boolean(await detectCli()), enabled };
-}
+const { createFinder, toolEnv } = require('./plans/find');
+const { createClaudePlan } = require('./plans/claude');
+const { createCodexPlan } = require('./plans/codex');
+const { createOpenCodePlan } = require('./plans/opencode');
+const { PLANS } = require('./plans/catalog');
+const { openTerminal } = require('./plans/terminal');
+const { resetLine } = require('../companion/src/ask-error');
 
 function logAiError(code, detail) {
   const line = `${new Date().toISOString()} ${code}${detail ? ': ' + String(detail).slice(0, 500) : ''}\n`;
@@ -86,9 +19,106 @@ function logAiError(code, detail) {
   try { fs.appendFileSync(path.join(app.getPath('userData'), 'ai-errors.log'), line); } catch {}
 }
 
+const MAKE = { claude: createClaudePlan, codex: createCodexPlan, opencode: createOpenCodePlan };
+const made = {}, finders = {};
+function finder(id) { return finders[id] || (finders[id] = createFinder(PLANS[id].command)); }
+function plan(id) {
+  if (!made[id]) {
+    const baseDir = path.join(app.getPath('userData'), 'companion');
+    try { fs.mkdirSync(baseDir, { recursive: true }); } catch {}
+    made[id] = MAKE[id]({ finder: finder(id), baseDir, env: toolEnv, version: app.getVersion(), log: (m) => console.log('[ai] ' + id, m) });
+  }
+  return made[id];
+}
+
+// -------- which plan answers --------
+// The person's choice from Settings, or '' for no choice yet. With no choice,
+// their own Claude Code or Codex is used if it is here. The free option is
+// never picked for them: it sends the screen to a company they did not choose.
+let chosen = '';
+function setPlan(id) {
+  const next = PLANS[id] ? id : '';
+  if (next !== chosen) { stopAll(); for (const other of Object.values(made)) if (other.id !== next) other.close(); }
+  chosen = next;
+  return chosen;
+}
+async function currentPlan() {
+  if (chosen) return chosen;
+  for (const id of ['claude', 'codex']) if (await finder(id).path()) return id;
+  return '';
+}
+
+async function status() {
+  const id = await currentPlan();
+  return { cli: Boolean(id && await finder(id).path()), plan: id, planName: id ? PLANS[id].name : '', enabled };
+}
+
+// What the last answer from each plan said about it: a limit with the time it
+// comes back, a sign-in that ran out, a version that is too old.
+const trouble = {};
+const LASTING = /^(cli_spend_limit|cli_not_logged_in|cli_unsupported|no_free_model)$/;
+function noteResult(id, result) {
+  if (!result || result.error === 'aborted' || result.error === 'off') return;
+  if (!result.error) delete trouble[id];
+  else if (LASTING.test(result.error)) trouble[id] = { error: result.error, resetsAt: result.resetsAt || null, detail: result.detail || '' };
+}
+
+// One plan, in the words the screens use:
+// not_installed, signed_out, ready, limit, needs_update, failed.
+async function planState(id) {
+  const base = { id, name: PLANS[id].name, chosen: chosen === id };
+  if (!enabled && !(await finder(id).path())) return { ...base, state: 'not_installed' };
+  if (!enabled) return { ...base, state: 'off' };
+  const s = await plan(id).status();
+  let t = trouble[id];
+  if (t && t.resetsAt && t.resetsAt * 1000 <= Date.now()) { delete trouble[id]; t = null; }
+  const error = s.error || (t && t.error) || '';
+  const state = !s.installed ? 'not_installed'
+    : error === 'cli_unsupported' ? 'needs_update'
+      : s.signedIn === false || (s.signedIn !== true && error === 'cli_not_logged_in') ? 'signed_out'
+        : error === 'cli_spend_limit' ? 'limit'
+          : s.error ? 'failed' : 'ready';
+  return { ...base, state, error, planName: s.planName || '', resetLine: state === 'limit' && t ? resetLine(t.resetsAt, t.detail) : '' };
+}
+async function plans() {
+  const [current, list] = await Promise.all([currentPlan(), Promise.all(Object.keys(PLANS).map(planState))]);
+  // Looking at Settings must not leave the other plans' processes running.
+  for (const p of Object.values(made)) if (p.id !== current && !signingIn[p.id]) p.close();
+  return { current, chosen, plans: list };
+}
+
+// -------- signing in --------
+const signingIn = {};
+async function signIn(id, { openUrl } = {}) {
+  if (!enabled) return { error: 'off' };
+  const p = PLANS[id] && plan(id);
+  if (!p || !p.signIn) return { error: 'sign_in_failed' };
+  cancelSignIn(id);
+  const ctl = signingIn[id] = new AbortController();
+  try {
+    const r = await p.signIn({ signal: ctl.signal, openUrl });
+    if (r.ok) delete trouble[id];
+    else if (r.error !== 'aborted') logAiError(id + ' ' + r.error, r.detail);
+    return r;
+  } finally { if (signingIn[id] === ctl) delete signingIn[id]; }
+}
+function cancelSignIn(id) { if (signingIn[id]) signingIn[id].abort(); }
+
+// Install, update, or sign in the long way: in the person's own Terminal, with
+// the tool's official command, run only when they press Return there.
+// what: 'install', 'update' or 'signIn'. -> { ok } or, off the Mac, { ok, help: url }.
+async function inTerminal(id, what, openPath) {
+  if (!PLANS[id]) return { ok: false };
+  if (process.platform !== 'darwin') return { ok: true, help: PLANS[id].help };
+  if (what === 'signIn') cancelSignIn(id);
+  // The old version must not keep answering, or keep its complaint, after an update.
+  if (what === 'update') { if (made[id]) made[id].close(); delete trouble[id]; }
+  return openTerminal(id, what, { dir: path.join(app.getPath('userData'), 'companion', 'terminal'), openPath, toolPath: await finder(id).path() });
+}
+
 // -------- stop, pause and off --------
-// running: one AbortController per answer in flight. Aborting it kills that
-// answer's process at once (claude-pool.js run, signal).
+// running: one AbortController per answer in flight. Aborting it ends that
+// answer at once in whichever plan is giving it.
 const running = new Set();
 let enabled = true;
 function stopAll() {
@@ -96,7 +126,7 @@ function stopAll() {
   for (const ctl of [...running]) ctl.abort();
   return stopped;
 }
-// Off: nothing in flight, no spare waiting, and every later ask is refused
+// Off: nothing in flight, no process waiting, and every later ask is refused
 // until the person turns the app back on.
 function setEnabled(on) {
   enabled = on === true;
@@ -105,80 +135,49 @@ function setEnabled(on) {
 }
 function shutdown() {
   stopAll();
-  closePool();
+  for (const id of Object.keys(signingIn)) cancelSignIn(id);
+  for (const p of Object.values(made)) { try { p.close(); } catch {} }
 }
 
-// -------- the warm pool --------
-// Claude Code processes started ahead of the question (src/claude-pool.js):
-// no tools, no MCP, safe mode, nothing persisted, an empty app-owned cwd.
-// The screenshot travels as an image block on stdin, so no capture file has
-// to sit where the CLI could read it.
-let pool = null;
-function getPool(cliPath) {
-  if (!pool) {
-    const base = path.join(app.getPath('userData'), 'companion');
-    const cwd = path.join(base, 'claude-cwd');
-    try { fs.mkdirSync(cwd, { recursive: true }); } catch {}
-    pool = createClaudePool({ cliPath, cwd, env: cliEnv(), promptDir: path.join(base, 'prompts'), log: (m) => console.log('[ai] pool', m), prewarm: process.env.NUS_CLI_PREWARM !== '0' });
-  }
-  return pool;
-}
-function closePool() { if (pool) { try { pool.close(); } catch {} pool = null; } }
-function poolEffort(opts) { return opts.effort ? String(opts.effort) : (opts.fast ? 'low' : undefined); }
-
-// Start a spare for the prompt the next question will use (the guide's
-// system prompt, say) while the person is still talking.
-// Signed out, a warm spare is a Claude Code process (about 150 MB, a second or
-// more of CPU to boot) that can only fail. After a signed-out answer no spare is
-// started for a while; a real ask still tries, so signing back in is noticed.
-const SIGNED_OUT_REST_MS = 10 * 60 * 1000;
-let signedOutAt = 0;
-function noteCliResult(result) {
-  if (result && result.error === 'cli_not_logged_in') { if (!signedOutAt) console.log('[ai] Claude Code is signed out; no warm spares for a while'); signedOutAt = Date.now(); }
-  else if (result && !result.error) signedOutAt = 0;
-}
-function signedOutResting(now = Date.now()) { return Boolean(signedOutAt) && now - signedOutAt < SIGNED_OUT_REST_MS; }
-
+// Get the plan ready for the next question while the person is still talking.
 async function warm(opts = {}) {
-  if (!enabled || signedOutResting()) return false;
-  const cliPath = await detectCli();
-  if (!cliPath || !enabled) return false;
-  try { return getPool(cliPath).warm({ model: opts.model || MODEL, effort: poolEffort(opts), system: opts.system }); } catch { return false; }
+  if (!enabled) return false;
+  const id = await currentPlan();
+  if (!id || !enabled) return false;
+  return plan(id).warm({ ...opts, still: () => enabled });
 }
 
-// opts.model:   a model id to use instead of MODEL for this one call.
+// opts.model:   'quick' or 'careful'; each plan has its own model for them.
 // opts.fast:    one short answer, at low effort.
+// opts.effort:  a reasoning effort for this one call.
 // opts.system:  a system prompt, kept stable so it caches.
-// opts.image:   a data URL screenshot, sent as an image block.
+// opts.image:   a data URL screenshot.
 // opts.onDelta: streamed text, when the caller can use it.
 // opts.signal:  the caller's own stop; stopAll() stops it too.
-// -> { text, ... } or { error, detail }. 'off' and 'aborted' are not failures.
+// opts.plan:    ask this plan instead of the chosen one (Test it, in Settings).
+// -> { text, plan, ... } or { error, detail, plan }. 'off' and 'aborted' are not failures.
 async function complete(prompt, opts = {}) {
   if (!enabled) return { error: 'off' };
   const ctl = new AbortController();
   running.add(ctl);
   try {
-    const cliPath = await detectCli();
+    const id = PLANS[opts.plan] ? opts.plan : await currentPlan();
     if (ctl.signal.aborted) return { error: 'aborted' };
-    if (!cliPath) return { error: 'no_ai' };
-    const content = [];
-    if (opts.image) content.push({ type: 'image', dataUrl: opts.image });
-    content.push({ type: 'text', text: prompt });
-    const model = opts.model || MODEL;
+    if (!id) return { error: 'no_ai' };
     const startedAt = Date.now();
-    const result = await getPool(cliPath).run({ model, effort: poolEffort(opts), system: opts.system, content, onDelta: opts.onDelta, timeoutMs: CLI_TIMEOUT_MS,
-      signal: opts.signal ? AbortSignal.any([opts.signal, ctl.signal]) : ctl.signal });
-    if (result.text != null) console.log('[ai] ' + model + (result.warm ? ' warm' : ' cold') + ' wall=' + (Date.now() - startedAt) + 'ms');
-    if (result.error === 'cli_spawn_failed') { cliPathCache = null; closePool(); }   // it moved or was removed: look again next time
-    noteCliResult(result);
-    if (result.error && result.error !== 'aborted') logAiError(result.error, result.detail);
-    return result;
+    // Nothing is said after a stop, whatever the tool still sends.
+    const onDelta = opts.onDelta && ((t) => { if (!ctl.signal.aborted && !(opts.signal && opts.signal.aborted)) opts.onDelta(t); });
+    const result = await plan(id).ask(prompt, { ...opts, onDelta, signal: opts.signal ? AbortSignal.any([opts.signal, ctl.signal]) : ctl.signal });
+    if (result.text != null) console.log('[ai] ' + id + (result.warm ? ' warm' : ' cold') + ' wall=' + (Date.now() - startedAt) + 'ms');
+    noteResult(id, result);
+    if (result.error && result.error !== 'aborted') logAiError(id + ' ' + result.error, result.detail);
+    return { ...result, plan: id };
   } finally { running.delete(ctl); }
 }
-async function testConnection() {
-  const result = await complete('Reply with exactly the word OK and nothing else.', { fast: true });
+async function testConnection(id) {
+  const result = await complete('Reply with exactly the word OK and nothing else.', { fast: true, plan: id });
   if (result.error) return result;
-  return /\bOK\b/i.test(result.text) ? { ok: true } : { error: 'unexpected_reply' };
+  return /\bOK\b/i.test(result.text) ? { ok: true, plan: result.plan } : { error: 'unexpected_reply', plan: result.plan };
 }
 
-module.exports = { status, complete, warm, testConnection, stopAll, setEnabled, shutdown, cliEnv, MODEL, noteCliResult, signedOutResting, SIGNED_OUT_REST_MS };
+module.exports = { status, plans, setPlan, currentPlan, signIn, cancelSignIn, inTerminal, complete, warm, testConnection, stopAll, setEnabled, shutdown };
