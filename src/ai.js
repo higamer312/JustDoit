@@ -58,7 +58,7 @@ async function status() {
 
 // What the last answer from each plan said about it: a limit with the time it
 // comes back, a sign-in that ran out, a version that is too old.
-const trouble = {};
+const trouble = {}, logged = {};
 const LASTING = /^(cli_spend_limit|cli_not_logged_in|cli_unsupported|no_free_model)$/;
 function noteResult(id, result) {
   if (!result || result.error === 'aborted' || result.error === 'off') return;
@@ -73,6 +73,10 @@ async function planState(id) {
   if (!enabled && !(await finder(id).path())) return { ...base, state: 'not_installed' };
   if (!enabled) return { ...base, state: 'off' };
   const s = await plan(id).status();
+  // Settings looks every few seconds: the same problem is logged once.
+  const problem = s.error ? s.error + ' ' + (s.detail || '') : '';
+  if (problem && problem !== logged[id]) logAiError(id + ' status ' + s.error, s.detail);
+  logged[id] = problem;
   let t = trouble[id];
   if (t && t.resetsAt && t.resetsAt * 1000 <= Date.now()) { delete trouble[id]; t = null; }
   const error = s.error || (t && t.error) || '';

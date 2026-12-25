@@ -17,7 +17,16 @@ test('each state has a word, a sentence and the button that fixes it', () => {
   assert.deepEqual([at('needs_update').word, main(at('needs_update'))], ['Needs an update', ['Update Claude Code']]);
   assert.equal(at('ready', { planName: 'max' }).text, 'Pip is using your Claude Max plan.');
   assert.equal(at('ready').text, 'Pip is using your Claude plan.', 'an unknown plan name is left out');
-  assert.equal(at('failed', { message: 'It broke.' }).text, 'It broke.');
+});
+
+test('not working says what is wrong and what to do, and offers an update only when that could help', () => {
+  const at = (error, o) => view(p('opencode', 'failed', { error }), { current: 'opencode', ...o });
+  const start = at('cli_spawn_failed');
+  assert.match(start.text, /^OpenCode is installed, but it did not start\. Try again\./);
+  assert.deepEqual([labels(start), main(start)], [['Try again', 'Update OpenCode'], ['Try again']]);
+  assert.match(at('cli_too_new').text, /newer than this Just Click can use\. Update Just Click/);
+  assert.deepEqual(labels(at('cli_too_new', { others: [p('claude', 'ready')] })), ['Try again', 'Use another plan']);
+  assert.match(at('no_free_model').text, /free models.*Try again later/); assert.match(at('cli_offline').text, /Check your connection/);
 });
 
 test('a limit says when it resets, if known, and offers another plan only when one is ready', () => {

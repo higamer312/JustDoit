@@ -44,6 +44,7 @@ function plainAskError(raw) {
   if (has('cli_missing')) return tool + ' is not on this computer. Open Settings to install it or pick another plan.';
   if (has('no_free_model')) return 'There is no free model I can use right now. Try later, or pick another plan in Settings.';
   if (has('cli_unsupported')) return tool + ' is too old for me. Open Settings to update it, then ask again.';
+  if (has('cli_too_new')) return 'This version of ' + tool + ' is newer than I can use. Update Just Click, or pick another plan in Settings.';
   if (has('cli_spawn_failed')) return 'I could not start ' + (plan ? plan.name : 'the tool your plan uses') + '. Open Settings and press Test it.';
   if (has('cli_ran_tools')) return 'I stopped that answer because it tried to do more than answer. Ask again.';
   if (has('cli_too_many')) return who + ' is getting too many asks right now. Wait a minute and ask again.';
@@ -63,6 +64,7 @@ function plainAskError(raw) {
   if (/SAFETY|blocked|content policy|refus/i.test(text)) return who + ' would not answer that one. Try asking another way.';
   if (/incomplete model reply|max_tokens/i.test(text)) return 'The answer got cut off. Ask again, or ask for less at once.';
   if (/empty reply|no answer/i.test(text)) return who + ' sent back nothing. Ask again.';
+  if (plan) return plan.name + ' had a problem and did not answer. Ask again. If it keeps happening, open Settings and press Test it.';
   return 'Something went wrong getting an answer. Ask again.';
 }
 

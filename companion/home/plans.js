@@ -29,7 +29,14 @@
       }
       case 'limit': return { word: 'Limit reached', tone: 'warn', text: (p.free ? 'The free models are used up for now.' : 'You’ve used up your plan for now.') + (p.resetLine ? ' ' + p.resetLine : '') + ' Reminders and opening apps still work.', buttons: [...switchTo, b('test', 'Try again')] };
       case 'needs_update': return { word: 'Needs an update', tone: 'bad', text: 'This version is too old for Just Click.' + (mac ? ' Updating opens Terminal, same as installing.' : ''), buttons: [b('update', 'Update ' + p.tool, true), ...switchTo] };
-      case 'failed': return { word: 'Not working', tone: 'bad', text: p.message || 'Something went wrong.', buttons: [b('test', 'Try again'), ...switchTo] };
+      case 'failed': {
+        // What is wrong, then what to do. An update helps only when the tool itself will not start.
+        const known = { cli_too_new: 'Your ' + p.tool + ' is newer than this Just Click can use. Update Just Click, or use another plan.',
+          no_free_model: 'None of the free models that keep your questions private are available right now. Try again later, or use another plan.',
+          cli_offline: 'It could not reach the internet. Check your connection, then try again.' }[p.error];
+        return { word: 'Not working', tone: 'bad', text: known || p.tool + ' is installed, but it did not start. Try again. If that does not help, update it.' + (mac ? ' Updating opens Terminal.' : ''),
+          buttons: [b('test', 'Try again', true), ...(known ? [] : [b('update', 'Update ' + p.tool)]), ...switchTo] };
+      }
       default: return { word: 'Ready', tone: 'ok', text: using ? (p.free ? 'Pip is using ' + p.tool + '’s free models. They change, and they have limits.' : 'Pip is using your ' + planWord(p) + ' plan.') : (p.free ? p.needs + '. ' : '') + sentTo(p), buttons: [b('test', 'Test it'), ...use] };
     }
   }
@@ -82,7 +89,7 @@
       } finally { busy[id] = ''; await refresh(); }
       // The tile already says it in its own words.
       const p = panel.plans.find((x) => x.id === id);
-      if (p && !['ready', 'failed'].includes(p.state)) { notes[id] = ''; paint(); }
+      if (p && p.state !== 'ready') { notes[id] = ''; paint(); }
     }
     async function terminal(id, what, wait) {
       notes[id] = ''; await api.planTerminal(id, what);

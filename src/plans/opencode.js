@@ -5,7 +5,8 @@
 // Lock-down: every permission is denied, so the model is offered no tools; and
 // the tool lives in a home folder of the app's own, because with the person's
 // own one it started their MCP servers and read their instruction files
-// (checked on opencode 1.19.6, 2026-12-25). Each conversation is deleted once it
+// (checked on opencode 1.19.6, 2026-12-25). OpenCode 1 and 2 are spoken to in
+// different ways: opencode-api.js. Each conversation is deleted once it
 // is answered.
 //
 // Pure Node: spawn and fetch are injected for tests.
@@ -13,12 +14,16 @@ const { spawn: nodeSpawn, execFile } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { apiFor } = require('./opencode-api');
 
 const IS_WIN = process.platform === 'win32';
 const FIRST_OUTPUT_MS = 60000;
 const TIMEOUT_MS = 180000;
 const START_MS = 30000;
 const REQUEST_MS = 15000;
+const VERSION_MS = 15000;
+// OpenCode 2 answers before its list of models is ready.
+const MODELS_MS = 10000;
 const IDLE_MS = 10 * 60 * 1000;
 
 // The only free models offered: the ones https://opencode.ai/docs/zen says keep
@@ -30,10 +35,10 @@ const PROVIDER = 'opencode';
 function classify(error) {
   const data = (error && error.data) || {};
   const text = String(data.message || (error && error.message) || '');
-  const status = Number(data.statusCode) || 0;
+  const status = Number(data.statusCode || (error && error.status)) || 0;
   if (/free usage|usage limit|limit (reached|exceeded)|quota|FreeUsageLimit/i.test(text) || status === 402) return 'cli_spend_limit';
   if (status === 429 || /rate.?limit|too many requests/i.test(text)) return 'cli_too_many';
-  if (/ModelNotFound|model.*(not found|disabled|not supported|unavailable)/i.test(text + ' ' + (error && error.name))) return 'no_free_model';
+  if (/ModelNotFound|model.*(not found|disabled|not supported|unavailable)/i.test(text + ' ' + (error && (error.name || error.type)))) return 'no_free_model';
   if (status === 401 || status === 403 || (error && error.name) === 'ProviderAuthError') return 'no_free_model';
   if (status >= 500 || /overloaded/i.test(text)) return 'cli_busy';
   if (/fetch failed|unable to connect|ECONN|ENOTFOUND|network|socket/i.test(text)) return 'cli_offline';
@@ -41,21 +46,8 @@ function classify(error) {
 }
 
 // The first allowed model that is there now, costs nothing and reads pictures.
-function pickModel(providers, provider = PROVIDER, allowed = ALLOWED_MODELS) {
-  const p = (providers || []).find((x) => x && x.id === provider);
-  if (!p) return null;
-  return allowed.find((id) => {
-    const m = p.models && p.models[id];
-    if (!m) return false;
-    const c = m.cost || {}, sees = m.capabilities && m.capabilities.input ? m.capabilities.input.image : m.attachment;
-    return !c.input && !c.output && Boolean(sees);
-  }) || null;
-}
-
-function config(provider, allowed, extra) {
-  const deny = { '*': 'deny' };
-  return { share: 'disabled', autoupdate: false, enabled_providers: [provider], model: provider + '/' + allowed[0], small_model: provider + '/' + allowed[0],
-    permission: deny, agent: { pip: { mode: 'primary', prompt: 'You have no tools here. Reply in exactly the format the instructions ask for, and nothing else.', permission: deny } }, ...extra };
+function pickModel(models, allowed = ALLOWED_MODELS) {
+  return allowed.find((id) => (models || []).some((m) => m.id === id && m.free && m.sees)) || null;
 }
 
 function createOpenCodePlan({ finder, baseDir, env, log = () => {}, spawn = nodeSpawn, fetch = globalThis.fetch, provider = PROVIDER, allowed = ALLOWED_MODELS, extraConfig = {} }) {
@@ -101,6 +93,22 @@ function createOpenCodePlan({ finder, baseDir, env, log = () => {}, spawn = node
     if (!fs.existsSync(lock)) fs.writeFileSync(lock, JSON.stringify({ name: 'just-click', lockfileVersion: 3, packages: { '': { dependencies: { '@opencode-ai/plugin': '*' } } } }));
   }
 
+  // Which OpenCode this is, asked before each start: an update can change everything.
+  function versionOf(cliPath, cwd, e) {
+    return new Promise((resolve) => {
+      let out = '';
+      const child = launch(cliPath, ['--version'], cwd, e);
+      const timer = setTimeout(() => { killGroup(child); resolve(out); }, VERSION_MS);
+      child.stdout.on('data', (d) => { out = (out + d).slice(-500); }); child.stderr.on('data', () => {});
+      child.on('error', () => { clearTimeout(timer); resolve(''); });
+      child.on('close', () => { clearTimeout(timer); resolve(out); });
+    });
+  }
+  function launch(cliPath, args, cwd, e) {
+    const shim = /\.(cmd|bat)$/i.test(cliPath);
+    return spawn(shim ? 'cmd.exe' : cliPath, [...(shim ? ['/c', cliPath] : []), ...args], { cwd, env: e, windowsHide: true, detached: !IS_WIN, stdio: ['ignore', 'pipe', 'pipe'] });
+  }
+
   async function start() {
     const cliPath = await finder.path();
     if (!cliPath) throw fail('cli_missing');
@@ -109,11 +117,16 @@ function createOpenCodePlan({ finder, baseDir, env, log = () => {}, spawn = node
     fs.mkdirSync(cwd, { recursive: true });
     noPluginInstall();
     const password = crypto.randomBytes(24).toString('hex');
-    const e = { ...env(), HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, 'config'), XDG_DATA_HOME: path.join(home, 'data'), XDG_STATE_HOME: path.join(home, 'state'), XDG_CACHE_HOME: path.join(home, 'cache'),
-      OPENCODE_CONFIG_CONTENT: JSON.stringify(config(provider, allowed, extraConfig)), OPENCODE_SERVER_PASSWORD: password, OPENCODE_DISABLE_PROJECT_CONFIG: '1', OPENCODE_DISABLE_CLAUDE_CODE: '1', OPENCODE_DISABLE_EXTERNAL_SKILLS: '1', OPENCODE_DISABLE_LSP_DOWNLOAD: '1' };
-    const shim = /\.(cmd|bat)$/i.test(cliPath);
-    const child = spawn(shim ? 'cmd.exe' : cliPath, [...(shim ? ['/c', cliPath] : []), 'serve', '--pure', '--hostname', '127.0.0.1', '--port', '0'], { cwd, env: e, windowsHide: true, detached: !IS_WIN, stdio: ['ignore', 'pipe', 'pipe'] });
-    const s = { child, asks: new Set(), dead: false, events: new AbortController(), model: null };
+    const own = { ...env(), HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, 'config'), XDG_DATA_HOME: path.join(home, 'data'), XDG_STATE_HOME: path.join(home, 'state'), XDG_CACHE_HOME: path.join(home, 'cache'),
+      OPENCODE_DISABLE_PROJECT_CONFIG: '1', OPENCODE_DISABLE_CLAUDE_CODE: '1', OPENCODE_DISABLE_EXTERNAL_SKILLS: '1' };
+    const { api, version, old, newer } = apiFor(await versionOf(cliPath, cwd, own));
+    log('version ' + (version || 'unknown'));
+    if (old) throw fail('cli_unsupported', 'OpenCode ' + version);
+    // It does not understand this app: updating it only helps when it is the older of the two.
+    const strange = newer ? 'cli_too_new' : 'cli_unsupported';
+    const e = { ...own, ...api.env(password), OPENCODE_CONFIG_CONTENT: JSON.stringify({ ...api.config(provider, allowed), ...extraConfig }) };
+    const child = launch(cliPath, api.args, cwd, e);
+    const s = { child, asks: new Set(), dead: false, events: new AbortController(), model: null, api };
     try { if (child.pid) fs.writeFileSync(pidFile, String(child.pid)); } catch {}
     let out = '';
     const base = await new Promise((resolve, reject) => {
@@ -121,7 +134,7 @@ function createOpenCodePlan({ finder, baseDir, env, log = () => {}, spawn = node
       const read = (d) => { out = (out + d).slice(-4000); const m = /http:\/\/127\.0\.0\.1:\d+/.exec(out); if (m) { clearTimeout(timer); resolve(m[0]); } };
       child.stdout.on('data', read); child.stderr.on('data', read);
       child.on('error', (err) => { clearTimeout(timer); finder.forget(); reject(fail('cli_spawn_failed', err.message)); });
-      child.on('close', () => { clearTimeout(timer); s.kill && s.kill('cli_failed', 'OpenCode closed'); reject(fail(/unknown (argument|command)/i.test(out) ? 'cli_unsupported' : 'cli_failed', out.slice(-300))); });
+      child.on('close', () => { clearTimeout(timer); s.kill && s.kill('cli_failed', 'OpenCode closed'); reject(fail(/(unknown|unrecognized) (argument|command|flag|option)/i.test(out) ? strange : 'cli_spawn_failed', 'OpenCode ' + version + ' did not start: ' + out.trim().slice(-240))); });
     });
     const headers = { authorization: 'Basic ' + Buffer.from('opencode:' + password).toString('base64'), 'content-type': 'application/json' };
     s.kill = (code, detail) => {
@@ -143,12 +156,12 @@ function createOpenCodePlan({ finder, baseDir, env, log = () => {}, spawn = node
       }
       const raw = await r.text();
       let json = null; try { json = raw ? JSON.parse(raw) : null; } catch {}
-      if (!r.ok) throw fail(r.status === 404 && !json ? 'cli_unsupported' : 'cli_failed', raw);
+      if (!r.ok) throw fail(r.status === 404 && !json ? strange : 'cli_failed', 'OpenCode ' + version + ' ' + method + ' ' + route.replace(/ses_\w+/, 'id') + ' ' + r.status + ': ' + raw);
       return json;
     };
     try {
-      const events = await fetch(base + '/event', { headers, signal: s.events.signal });
-      if (!events.ok) throw fail('cli_unsupported', 'no event stream');
+      const events = await fetch(base + api.events, { headers, signal: s.events.signal });
+      if (!events.ok) throw fail(strange, 'OpenCode ' + version + ': no event stream');
       listen(s, events.body);
     } catch (err) { s.kill('cli_failed', ''); throw err.code && err.detail != null ? err : fail('cli_failed', err.message); }
     server = s;
@@ -160,6 +173,7 @@ function createOpenCodePlan({ finder, baseDir, env, log = () => {}, spawn = node
   async function listen(s, body) {
     const utf8 = new TextDecoder();
     let buf = '';
+    const kinds = new Map();
     try {
       for await (const chunk of body) {
         buf += utf8.decode(chunk, { stream: true });
@@ -168,9 +182,8 @@ function createOpenCodePlan({ finder, baseDir, env, log = () => {}, spawn = node
         for (const block of blocks) {
           const data = block.split(/\r?\n/).filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim()).join('');
           let ev; try { ev = JSON.parse(data); } catch { continue; }
-          const p = ev.properties || {};
-          const id = p.sessionID || (p.part && p.part.sessionID) || (p.info && p.info.sessionID);
-          for (const a of [...s.asks]) if (id && a.id === id) a.event(ev.type, p);
+          const said = s.api.read(ev, kinds);
+          for (const a of [...s.asks]) if (said && said.id && a.id === said.id) a.event(said);
         }
       }
     } catch { /* ended with the server */ }
@@ -184,7 +197,13 @@ function createOpenCodePlan({ finder, baseDir, env, log = () => {}, spawn = node
   }
 
   async function modelFor(s) {
-    if (!s.model) { const r = await s.call('GET', '/config/providers'); s.model = pickModel(r && r.providers, provider, allowed); }
+    const until = Date.now() + MODELS_MS;
+    while (!s.model) {
+      const models = await s.api.models(s.call, provider);
+      s.model = pickModel(models, allowed);
+      if (s.model || models.length || Date.now() > until) break;
+      await new Promise((r) => setTimeout(r, 200));
+    }
     return s.model;
   }
 
@@ -192,7 +211,7 @@ function createOpenCodePlan({ finder, baseDir, env, log = () => {}, spawn = node
     const { signal, onDelta } = o;
     if (signal && signal.aborted) return Promise.resolve({ error: 'aborted' });
     return new Promise((resolve) => {
-      const wasUp = Boolean(server), kinds = new Map(), a = { id: '', end, event };
+      const wasUp = Boolean(server), a = { id: '', end, event };
       let done = false, s = null, text = '', first = null;
       const total = setTimeout(() => end({ error: 'cli_timeout', detail: 'the answer did not finish in time' }), TIMEOUT_MS);
       const waitForWord = () => { clearTimeout(first); first = setTimeout(() => { if (!text) end({ error: 'cli_timeout', detail: 'no answer started in time' }); }, FIRST_OUTPUT_MS); };
@@ -216,52 +235,39 @@ function createOpenCodePlan({ finder, baseDir, env, log = () => {}, spawn = node
         const model = await modelFor(s);
         if (done) return;
         if (!model) { end({ error: 'no_free_model' }); return; }
-        const made = await s.call('POST', '/session', { title: 'question' });
-        if (done) { clear(s, made.id); return; }
-        a.id = made.id;
-        const parts = [{ type: 'text', text: String(prompt) }];
-        const mime = /^data:(image\/[a-z+]+);base64,/i.exec(o.image || '');
-        if (mime) parts.push({ type: 'file', mime: mime[1].toLowerCase(), filename: 'screen', url: o.image });
-        await s.call('POST', '/session/' + made.id + '/prompt_async', { agent: 'pip', model: { providerID: provider, modelID: model }, ...(o.system ? { system: o.system } : {}), parts });
+        const id = await s.api.create(s.call, { provider, model });
+        if (done) { clear(s, id); return; }
+        a.id = id;
+        await s.api.send(s.call, id, { prompt: String(prompt), system: o.system, image: o.image, provider, model });
         // Stopped while it was being sent: it may have started after the first stop.
-        if (done) clear(s, made.id);
+        if (done) clear(s, id);
       })().catch((e) => end({ error: e.code || 'cli_failed', detail: e.detail || e.message }));
 
-      function event(type, p) {
+      function event(e) {
         if (done) return;
-        if (type === 'message.part.updated' && p.part) {
-          kinds.set(p.part.id, p.part.type);
-          if (p.part.type === 'tool') end({ error: 'cli_ran_tools' });
-          else if (!text) waitForWord();
-          return;
-        }
-        // Thinking arrives the same way as the answer; only the answer is said.
-        if (type === 'message.part.delta') {
-          if (kinds.get(p.partID) !== 'text' || !p.delta) { if (!text) waitForWord(); return; }
-          clearTimeout(first); text += p.delta; if (onDelta) onDelta(p.delta);
-          return;
-        }
-        if (type === 'session.error') { end({ error: classify(p.error), detail: String((p.error && p.error.data && p.error.data.message) || (p.error && p.error.name) || '').slice(0, 300) }); return; }
-        // It retries by itself. A used-up limit will not come back while the person waits.
-        if (type === 'session.status' && p.status && p.status.type === 'retry') {
-          const code = classify({ message: p.status.message });
-          if (code === 'cli_spend_limit' || code === 'cli_too_many' || p.status.attempt >= 3) end({ error: code === 'cli_failed' ? 'cli_busy' : code, detail: String(p.status.message || '').slice(0, 300) });
-          return;
-        }
-        if (type === 'session.idle') end(text ? { text, model: '' } : { error: 'cli_failed', detail: 'no answer' });
+        const words = String((e.error && ((e.error.data && e.error.data.message) || e.error.message || e.error.name)) || '').slice(0, 300);
+        if (e.kind === 'text') { clearTimeout(first); text += e.delta; if (onDelta) onDelta(e.delta); }
+        else if (e.kind === 'thinking') { if (!text) waitForWord(); }
+        else if (e.kind === 'tool') end({ error: 'cli_ran_tools' });
+        else if (e.kind === 'failed') end({ error: classify(e.error), detail: words });
+        else if (e.kind === 'retry') {
+          // It retries by itself. A used-up limit will not come back while the person waits.
+          const code = classify(e.error);
+          if (code === 'cli_spend_limit' || code === 'cli_too_many' || e.attempt >= 3) end({ error: code === 'cli_failed' ? 'cli_busy' : code, detail: words });
+        } else if (e.kind === 'done') end(text ? { text, model: '' } : { error: 'cli_failed', detail: 'no answer' });
       }
     });
   }
   async function clear(s, id) {
     if (s.dead) return;
-    try { await s.call('POST', '/session/' + id + '/abort'); } catch { if (!s.dead) { s.kill('cli_failed', 'did not stop'); return; } }
-    try { await s.call('DELETE', '/session/' + id); } catch { /* the next start is clean either way */ }
+    try { await s.api.stop(s.call, id); } catch { if (!s.dead) { s.kill('cli_failed', 'did not stop'); return; } }
+    try { await s.api.remove(s.call, id); } catch { /* the next start is clean either way */ }
   }
 
   async function status() {
     if (!(await finder.path())) return { installed: false, signedIn: false };
     try { const model = await modelFor(await ensure()); return { installed: true, signedIn: true, planName: '', model: model || '', ...(model ? {} : { error: 'no_free_model' }) }; }
-    catch (e) { return { installed: true, signedIn: true, error: e.code || 'cli_failed' }; }
+    catch (e) { return { installed: true, signedIn: true, error: e.code || 'cli_failed', detail: e.detail || e.message }; }
   }
   async function warm(o = {}) {
     if (o.still && !o.still()) return false;
