@@ -237,6 +237,18 @@ function card(step, info = {}) {
   if (step === STEP.home) return Object.assign(base, { kind: 'home', title: 'Where should I live?', body: 'Tap one and watch me move.', spoken: 'Where should I live? Tap one and watch me move.', choices: homeChoices(caps.island), status: '', actions: continueActions(false) });
   if (step === STEP.sharing) return Object.assign(base, { kind: 'sharing', title: 'On a call or a recording', body: 'Off, people on your call see me too. On, I am invisible in screen shares and recordings, so only you see me.', spoken: 'On a call, I can stay out of the picture. Your choice.', toggle: sharingToggle(caps), note: caps.captureForcedOff ? 'Turned off for this session by its settings.' : '', status: '', actions: continueActions(false) });
   if (step === STEP.ai) {
+    if (caps.freeSetup && (!caps.cli || caps.plan !== 'opencode')) return Object.assign(base, {
+      kind: 'ai', title: 'Choose how I answer',
+      body: (caps.cli ? PLANS[caps.plan].name + ' is available. ' : 'Use Claude Code or ChatGPT Codex with your plan. ') +
+        'Want a free option with no account? I recommend OpenCode. If you choose it, I’ll download it (65 MB) and test it. Free models change and have limits. Your questions and screenshots go to the provider you choose. ' + SETUP_NOTICE,
+      spoken: 'I answer with your own AI plan. There is no key to paste.', status: '',
+      actions: [
+        ...(caps.cli ? [{ id: 'tour-test-ai', label: 'Test it' }] : []),
+        { id: 'tour-free', label: 'Set up OpenCode' },
+        { id: 'tour-pick-plan', label: 'Claude or ChatGPT' },
+        { id: 'tour-next', label: caps.cli ? 'Continue' : 'Later', primary: !!caps.cli }
+      ]
+    });
     if (caps.cli) return Object.assign(base, { kind: 'ai', title: 'Your own plan answers', body: aiFoundBody(caps.plan), spoken: 'I answer with your own AI plan.', status: '', actions: [{ id: 'tour-test-ai', label: 'Test it' }, { id: 'tour-pick-plan', label: 'Other plans' }].concat(continueActions(false)) });
     return Object.assign(base, { kind: 'ai', title: 'Pick what I run on', body: AI_MISSING_BODY, spoken: 'I answer with your own AI plan. There is no key to paste.', status: '',
       actions: [{ id: 'tour-pick-plan', label: 'Choose a plan', primary: true }, { id: 'tour-test-ai', label: 'It is set up, check' }, { id: 'tour-next', label: 'Later' }] });

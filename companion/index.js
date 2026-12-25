@@ -5667,7 +5667,7 @@ function tourCaps() {
   // mac: the Mac beta's cards (tour.js): no microphone card, no Hands card, typed asks.
   const mac = IS_MAC, macTyped = IS_MAC && !macSpeechReady();
   if (macTyped) whisper = false;
-  return { mac, macTyped, whisper, source: false, cli: false, hands: probeReady(), english: Tour.englishLocale(app.getLocale()), ptt: ptt.accelerator || store.getSettings().shortcuts.ptt, device: '', desktopApp: !STANDALONE,
+  return { mac, macTyped, freeSetup: mac && process.arch === 'arm64' && !!hooks.setupOpenCode, whisper, source: false, cli: false, hands: probeReady(), english: Tour.englishLocale(app.getLocale()), ptt: ptt.accelerator || store.getSettings().shortcuts.ptt, device: '', desktopApp: !STANDALONE,
     island: islandOn(), hideFromCapture: captureHidden(), captureForcedOff: Boolean(process.env.JARVIS_NO_PROTECT || process.env.NUS_NO_PROTECT), voice: tourVoiceInfo() };
 }
 // Is there a plan to answer with (Claude Code on this computer)? Asked once at
@@ -5676,7 +5676,7 @@ function tourAskAi() {
   if (!tour || typeof hooks.tourAi !== 'function') return;
   const T = tour;
   Promise.resolve().then(() => hooks.tourAi()).then((r) => {
-    if (!r || tour !== T) return;
+    if (!r || tour !== T || T.settingUp || T.freeReady) return;
     T.caps.cli = !!r.cli; T.caps.plan = r.plan || ''; T.caps.source = !!r.cli; T.caps.aiKnown = true;
   }).catch((e) => routeLog('tour: ai status: ' + e.message));
 }
@@ -5811,6 +5811,7 @@ function tourPermsView(T) {
 // same: after the card, the card the tour was on comes back (a start from Home, or from the tray mid-tour).
 function tourPermsCard(same) {
   const T = tour;
+  if (T.settingUp) hooks.cancelOpenCode();
   T.permsShown = true; T.perms = true; T.permsSame = !!same; T.hear = null;
   T.permsAsked = T.permsAsked || {};
   T.permsAtStart = T.permsAtStart || macPermStatus();
@@ -6122,13 +6123,39 @@ function tourSharing() {
   tour.caps.hideFromCapture = captureHidden();
   send('tour:update', { toggle: Tour.sharingToggle(tour.caps), status: tour.caps.hideFromCapture ? 'Hidden. People on your call will not see me.' : 'Visible. People on your call see me too.' });
 }
+// One explicit choice, after the Mac permissions card. Leaving cancels the job.
+async function tourFreeSetup() {
+  const T = tour;
+  if (!isOn() || !T.caps.freeSetup || T.perms || T.settingUp || T.freeReady) return;
+  T.settingUp = true;
+  armEsc();
+  const visible = () => tour === T && !T.perms && T.step === Tour.STEP.ai;
+  send('tour:update', { status: 'Checking for OpenCode…', actions: [{ id: 'tour-free-cancel', label: 'Cancel' }] });
+  let result;
+  try {
+    result = await hooks.setupOpenCode(status => { if (visible()) send('tour:update', { status }); });
+  } catch {
+    result = { message: 'Setup didn’t finish. Try again.' };
+  } finally { T.settingUp = false; if (tour === T) releaseEsc(); }
+  if (!visible()) return;
+  if (!result.ok) {
+    send('tour:update', { status: result.message, actions: [
+      { id: 'tour-free', label: 'Try again', primary: true },
+      { id: 'tour-pick-plan', label: 'Other plans' }, { id: 'tour-next', label: 'Later' }
+    ] });
+    return;
+  }
+  T.freeReady = T.caps.cli = T.caps.source = true;
+  T.caps.plan = 'opencode';
+  send('tour:update', { title: 'OpenCode is ready', body: 'The free model answered. Let’s try your first question.', status: '', actions: Tour.continueActions(false) });
+}
 // Card 7's test: one real answer through the person's plan.
 async function tourTestAi() {
   const T = tour;
   if (typeof hooks.tourTestPlan !== 'function') return;
   send('tour:update', { status: 'Asking your plan one word.' });
   const r = await hooks.tourTestPlan();
-  if (tour !== T || T.step !== Tour.STEP.ai) return;
+  if (tour !== T || T.step !== Tour.STEP.ai || T.settingUp || T.freeReady) return;
   if (!r.ok) { send('tour:update', { status: r.message }); return; }
   T.caps.cli = T.caps.source = true;
   send('tour:update', { status: Tour.AI_OK_LINE, actions: Tour.continueActions(false) });
@@ -6167,6 +6194,11 @@ function tourAction(action, text) {
   if (action === 'tour-skip') { tourEnd('skipped'); return; }
   if (action === 'tour-finish') { tourEnd('done'); return; }
   { const m = /^tour-try-([a-z_]+)$/.exec(action); if (m) { tourFirstWin(m[1]); return; } }
+  if (tour.settingUp) {
+    if (action === 'tour-free-cancel') hooks.cancelOpenCode();
+    return;
+  }
+  if (action === 'tour-free' && tour.step === S.ai) { tourFreeSetup(); return; }
   if (action === 'tour-next') { tourNext(); return; }
   if (action === 'tour-later' && tour.step === S.hello) { tourLater(); return; }
   if (action === 'tour-mic-heard' && tour.step === S.mic) { send('tour:update', { status: 'Loud and clear.', actions: Tour.continueActions(false) }); tourSay('Loud and clear.'); return; }
@@ -6188,7 +6220,15 @@ function tourAction(action, text) {
   if (action === 'tour-home-island' && tour.step === S.home) { tourHome(true); return; }
   if (action === 'tour-sharing' && tour.step === S.sharing) { tourSharing(); return; }
   if (action === 'tour-test-ai' && tour.step === S.ai) { tourTestAi().catch((e) => routeLog('tour plan test: ' + e.message)); return; }
-  if (action === 'tour-pick-plan' && tour.step === S.ai) { if (hooks.showSettings) hooks.showSettings('plan'); return; }
+  if (action === 'tour-pick-plan' && tour.step === S.ai) {
+    if (hooks.showSettings) hooks.showSettings('plan');
+    if (tour.caps.freeSetup) send('tour:update', {
+      status: 'After choosing a plan in Settings, come back here to check it.',
+      actions: [{ id: 'tour-test-ai', label: 'Test it', primary: true },
+        { id: 'tour-free', label: 'Set up OpenCode' }, { id: 'tour-next', label: 'Later' }]
+    });
+    return;
+  }
   if (action === 'tour-show' && tour.step === S.guide) { tourGuideDemo().catch((e) => { routeLog('tour guide demo: ' + e.message); send('tour:update', { tucked: false, status: 'I could not open the dashboard.', actions: Tour.continueActions(false) }); }); return; }
   if (action === 'tour-hands-yes' && tour.step === S.hands) { tourHandsDemo().catch((e) => { routeLog('tour hands demo: ' + e.message); send('hands:state', { active: false, waiting: false }); send('tour:update', { tucked: false, status: 'That did not work here.', actions: Tour.continueActions(false) }); }); return; }
   if (action === 'tour-hands-no' && tour.step === S.hands) { send('hands:state', { active: false, waiting: false }); send('tour:update', { tucked: false, status: 'Another time.', actions: Tour.continueActions(false) }); tourSay('Another time.'); return; }
@@ -6329,6 +6369,7 @@ async function tourDashboardDemo() {
 function tourEnd(reason) {
   if (!tour) return;
   if (tour.perms) tourPermsStop();
+  if (tour.settingUp) hooks.cancelOpenCode();
   const T = tour; tour = null;
   releaseEsc();
   if (T.handsRunning) T.handsAbort = true;
@@ -6949,11 +6990,11 @@ function cursorBox(w, h) {
 }
 function armEsc() {
   if (harness.esc) return;
-  try { harness.esc = globalShortcut.register('Escape', () => { if (tour && tour.handsRunning) { tour.handsAbort = true; return; } if (escBusy || (tour && tour.stopPractice)) { stopEverything('esc'); send('stop:all', {}); return; } if (tasksPanelOpen) { send('tasks:event', { type: 'esc' }); return; } if (agent && agent.active()) stopHands('esc'); else if (guide && guide.active()) guide.dismiss('esc'); else guideDismiss('esc'); }); } catch (_) { harness.esc = false; }
+  try { harness.esc = globalShortcut.register('Escape', () => { if (tour && tour.handsRunning) { tour.handsAbort = true; return; } if (tour && tour.settingUp) { stopEverything('esc'); send('stop:all', {}); return; } if (escBusy || (tour && tour.stopPractice)) { stopEverything('esc'); send('stop:all', {}); return; } if (tasksPanelOpen) { send('tasks:event', { type: 'esc' }); return; } if (agent && agent.active()) stopHands('esc'); else if (guide && guide.active()) guide.dismiss('esc'); else guideDismiss('esc'); }); } catch (_) { harness.esc = false; }
 }
 function disarmEsc() {
   // Still talking, thinking or pointing, or the intro's stop card is up: Esc stays the way to stop.
-  if (!harness.esc || escBusy || (tour && (tour.stopPractice || tour.handsRunning))) return;
+  if (!harness.esc || escBusy || (tour && (tour.stopPractice || tour.handsRunning || tour.settingUp))) return;
   try { globalShortcut.unregister('Escape'); } catch (_) { /* already gone */ }
   harness.esc = false;
 }

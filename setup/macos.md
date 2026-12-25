@@ -40,8 +40,15 @@ Pip asks for this next. You can also open **Settings**, **What Pip runs on**, at
 | ChatGPT Codex | A ChatGPT plan |
 | Free, with OpenCode | Nothing. The free models change and have limits |
 
+**OpenCode** — After permissions, click **Set up OpenCode**. In Settings, the button is **Set up and use OpenCode**.
+Just Click downloads its own copy (about 65 MB), checks the download, and asks a free model for one word.
+This test sends no screenshot. There is no Terminal step or sign-in. Once the model answers, click **Continue**.
+If the free limit is reached, try again later. Your existing plan stays selected until the test succeeds.
+
+**Claude Code or ChatGPT Codex**
+
 1. Click **Install**. Terminal opens and shows the official command. Press Return to run it.
-2. Back in Just Click, click **Sign in** and finish in your browser. OpenCode has no sign-in.
+2. Back in Just Click, click **Sign in** and finish in your browser.
 3. Click **Test it**.
 
 ## 5. Try it

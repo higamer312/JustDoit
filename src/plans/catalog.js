@@ -16,7 +16,7 @@ const PLANS = {
   codex: { id: 'codex', name: 'ChatGPT Codex', title: 'ChatGPT Codex', tool: 'Codex', short: 'ChatGPT', free: false, automatic: true, command: 'codex', company: 'OpenAI', needs: 'Uses your ChatGPT plan',
     install: 'curl -fsSL https://chatgpt.com/codex/install.sh | sh', update: 'codex update', terminalSignIn: 'codex login', help: 'https://learn.chatgpt.com/docs/cli' },
   opencode: { id: 'opencode', name: 'OpenCode', title: 'Free, with OpenCode', tool: 'OpenCode', short: 'The free option', free: true, automatic: false, command: 'opencode', company: 'the company running the free model', needs: 'Free, with no paid plan. Free models change and have limits',
-    install: 'curl -fsSL https://opencode.ai/install | bash', update: 'opencode upgrade', terminalSignIn: '', help: 'https://opencode.ai/docs' },
+    install: 'curl -fsSL https://opencode.ai/v2/install | bash', update: 'opencode upgrade', terminalSignIn: '', help: 'https://opencode.ai/docs' },
 };
 
 module.exports = { PLANS };

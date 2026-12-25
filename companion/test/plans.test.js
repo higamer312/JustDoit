@@ -10,6 +10,7 @@ const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const { spawn } = require('node:child_process');
 const { createCodexPlan, pickModel: codexModel, classify: codexError } = require('../../src/plans/codex');
+const { V1: openCode1, V2: openCode2, apiFor } = require('../../src/plans/opencode-api');
 const { createOpenCodePlan, pickModel: freeModel, classify: openCodeError, ALLOWED_MODELS } = require('../../src/plans/opencode');
 const { createClaudePlan, readAuthStatus } = require('../../src/plans/claude');
 const { toolEnv } = require('../../src/plans/find');
@@ -32,9 +33,10 @@ function rig(kind, fake = {}) {
   return { dir, plan, pids, log: () => fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) };
 }
 
-for (const kind of ['codex', 'opencode']) {
-  test(kind + ': the words arrive one by one, Stop ends them at once, and Off leaves nothing running', { skip: SKIP }, async () => {
-    const r = rig(kind);
+const TWO = { version: 'opencode v2.6.7' };
+for (const [kind, fake, name = kind] of [['codex'], ['opencode'], ['opencode', TWO, 'opencode 2']]) {
+  test(name + ': the words arrive one by one, Stop ends them at once, and Off leaves nothing running', { skip: SKIP }, async () => {
+    const r = rig(kind, fake);
     try {
       const got = [];
       const whole = await r.plan.ask('What is this?', { image: IMAGE, system: 'You are Pip.', fast: true, onDelta: (t) => got.push(t) });
@@ -49,10 +51,10 @@ for (const kind of ['codex', 'opencode']) {
       early.abort();
       assert.equal((await asked).error, 'aborted');
       assert.equal((await r.plan.ask('Still there?')).text, 'w1 w2 w3 w4 w5 ', 'it answers after a stop');
-      assert.equal(r.pids.length, 1, 'one process for all of them');
+      assert.equal(r.pids.filter(alive).length, 1, 'one process for all of them');
     } finally { r.plan.close(); }
     await later(200);
-    assert.equal(alive(r.pids[0]), false, 'nothing is left running');
+    assert.equal(r.pids.some(alive), false, 'nothing is left running');
   });
 }
 
@@ -148,6 +150,33 @@ test('opencode: its own home, everything denied, an allowed model, and the conve
   assert.ok(lock.packages[''].dependencies['@opencode-ai/plugin'], 'its first start does not install 150 MB and hang');
 });
 
+test('opencode 2: the same promises, in its own words', { skip: SKIP }, async () => {
+  const r = rig('opencode', TWO);
+  try { await r.plan.ask('Hi', { image: IMAGE, system: 'You are Pip.' }); await later(80); } finally { r.plan.close(); }
+  const [start, ...calls] = r.log(), all = [{ action: '*', resource: '*', effect: 'deny' }], sent = (re) => calls.find((c) => re.test(c.call)).body;
+  assert.ok(start.env.HOME.startsWith(r.dir), 'not the person\'s own settings');
+  assert.ok(start.args.includes('127.0.0.1') && !start.args.includes('--pure'), 'a flag it does not know makes it quit');
+  const c = start.env.CONFIG;
+  assert.deepEqual([c.share, c.update, c.permissions, c.agents.pip.permissions], ['disabled', 'disable', all, all]);
+  for (const action of ['tool.use', 'mcp.use', 'skill.use']) assert.ok(c.policies.some((p) => p.action === action && p.resource === '*' && p.effect === 'deny'), action);
+  assert.deepEqual(sent(/POST \/api\/session$/), { title: 'question', agent: 'pip', model: { providerID: 'opencode', id: 'hy4-flash-free' }, permissions: all });
+  assert.equal(sent(/instructions/).value, 'You are Pip.');
+  assert.deepEqual(sent(/prompt$/), { text: 'Hi', files: [{ uri: IMAGE, name: 'screen' }] });
+  assert.ok(calls.some((x) => x.call === 'DELETE /api/session/ses_1'));
+  for (const [fake, want] of [[{ retry: 'Free usage limit reached' }, 'cli_spend_limit'], [{ error: { type: 'provider', message: 'overloaded', status: 503 } }, 'cli_busy'], [{ tool: true }, 'cli_ran_tools']]) {
+    const one = rig('opencode', { ...TWO, ...fake });
+    try { assert.equal((await one.plan.ask('Hi')).error, want); } finally { one.plan.close(); }
+  }
+});
+
+test('opencode: too old, too new and broken are told apart, and the reason is kept for the log', { skip: SKIP }, async () => {
+  for (const [fake, want, why] of [[{ version: '1.2.27' }, 'cli_unsupported', /1\.2\.27/], [{ version: 'opencode v3.0.1', flag: '--hostname' }, 'cli_too_new', /3\.0\.1.*Unrecognized flag: --hostname/s], [{ quits: true }, 'cli_spawn_failed', /1\.19\.6 did not start: bad settings/]]) {
+    const r = rig('opencode', fake);
+    try { const s = await r.plan.status(); assert.equal(s.error, want); assert.match(s.detail, why); } finally { r.plan.close(); }
+  }
+  assert.deepEqual([apiFor('1.19.6').api, apiFor('opencode v2.6.7').api, apiFor('').api], [openCode1, openCode2, openCode2]);
+});
+
 test('opencode: no allowed model means no question; used up is said, not waited out', { skip: SKIP }, async () => {
   const none = rig('opencode', { models: {} });
   try { assert.equal((await none.plan.ask('Hi')).error, 'no_free_model'); assert.equal((await none.plan.status()).error, 'no_free_model'); assert.ok(!none.log().some((c) => /prompt/.test(c.call || ''))); } finally { none.plan.close(); }
@@ -171,10 +200,12 @@ test('opencode: one left behind by a crash is ended before another starts', { sk
 test('models: codex takes its default if it can see; the free list is short and must cost nothing', () => {
   const eyes = { id: 'a', isDefault: true }, blind = { id: 'b', isDefault: true, inputModalities: ['text'] };
   assert.equal(codexModel([{ id: 'x' }, eyes]).id, 'a'); assert.equal(codexModel([blind, { id: 'c', hidden: true }]), null);
-  const id = ALLOWED_MODELS[0], m = (o) => [{ id: 'opencode', models: { [id]: { cost: { input: 0, output: 0 }, capabilities: { input: { image: true } }, ...o } } }];
-  assert.equal(freeModel(m({})), id);
-  assert.equal(freeModel(m({ cost: { input: 1, output: 1 } })), null, 'no longer free');
-  assert.equal(freeModel(m({ capabilities: { input: { image: false } } })), null);
+  const id = ALLOWED_MODELS[0], model = { id, providerID: 'opencode', cost: { input: 0, output: 0 }, capabilities: { input: { image: true } } }, two = { cost: [{ input: 0, output: 0 }], capabilities: { input: ['text', 'image'] } };
+  return Promise.all([[openCode1, (o) => ({ providers: [{ id: 'opencode', models: { [id]: { ...model, ...o } } }] }), {}, { cost: { input: 1, output: 1 } }, { capabilities: { input: { image: false } } }],
+    [openCode2, (o) => ({ data: [{ ...model, ...two, ...o }] }), {}, { cost: [{ input: 1, output: 1 }] }, { capabilities: { input: ['text'] } }]].map(async ([api, answer, ...cases]) => {
+    const got = []; for (const o of cases) got.push(freeModel(await api.models(async () => answer(o), 'opencode')));
+    assert.deepEqual(got, [id, null, null], 'free and sees; no longer free; cannot see');
+  }));
 });
 
 test('Claude Code: a plan sign-in is ready, a key or an old version is not taken for one', async () => {
