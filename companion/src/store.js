@@ -162,7 +162,7 @@ let plainNoted = false;
 // An encrypted file the system would not open. It can be for a moment only (a Mac that
 // is mostly asleep refuses the Keychain), so it is tried again, and what was changed
 // meanwhile is kept to go on top of it.
-let lockedFile = null;
+let locked = false;
 let retrySave = false;
 let pending = {};
 let lastTry = 0;
@@ -256,7 +256,7 @@ function load() {
     data = deepMerge(DEFAULTS, {});
     lastTry = Date.now();
     if (!e || e.code !== 'ENOENT' || fs.existsSync(BACKUP)) {
-      if (isSealed(FILE)) lockedFile = FILE;
+      locked = isSealed(FILE);
       readState = 'failed';
       readError = reason(e);
       // A torn or empty file falls back to the last good file, the backup made before
@@ -265,16 +265,12 @@ function load() {
       // the file itself is damaged: the backup is then the way back in.
       let backup = null;
       const available = safeStorage.isEncryptionAvailable();
-      if (!lockedFile || available) {
-        if (!available && isSealed(BACKUP)) lockedFile = BACKUP;
-        else {
-          try { backup = readSettingsFile(BACKUP); } catch (_) {
-            if (isSealed(BACKUP)) lockedFile = BACKUP;
-          }
-        }
+      if (!available && isSealed(BACKUP)) locked = true;
+      else if (!locked || available) {
+        try { backup = readSettingsFile(BACKUP); } catch (_) { locked = locked || isSealed(BACKUP); }
       }
       if (backup) {
-        lockedFile = null;
+        locked = false;
         data = deepMerge(DEFAULTS, backup.parsed);
         if (backup.plaintext) legacyPlaintext = true;
         else encryptedAtRest = true;
@@ -315,28 +311,28 @@ function cleanBackup() {
   }
 }
 
-// Retry the locked source, including a torn encrypted main revealed after unlock.
+// Try the encrypted files again, the newest first: the backup is one save behind, so it is
+// only for a main file that still will not open. True once one has been read.
 function reopen() {
-  let found;
-  try { found = readSettingsFile(lockedFile); } catch (_) {
-    if (lockedFile !== FILE || !isSealed(BACKUP)) return false;
-    lockedFile = BACKUP;
-    try { found = readSettingsFile(BACKUP); } catch (_) { return false; }
+  for (const file of [FILE, BACKUP]) {
+    if (!isSealed(file)) continue;
+    let found;
+    try { found = readSettingsFile(file); } catch (_) { continue; }
+    data = deepMerge(deepMerge(DEFAULTS, found.parsed), pending);
+    pending = {};
+    encryptedAtRest = true;
+    // Recovering the backup does not make the damaged main safe to rotate.
+    mainKnownGood = file === FILE;
+    locked = false;
+    if (mainKnownGood) {
+      readState = 'ok';
+      readError = '';
+      cleanBackup();
+    }
+    console.log('[settings] the saved settings can be read again');
+    return true;
   }
-  if (found.plaintext) return false;
-  data = deepMerge(deepMerge(DEFAULTS, found.parsed), pending);
-  pending = {};
-  encryptedAtRest = true;
-  // Recovering the backup does not make the damaged main safe to rotate.
-  mainKnownGood = lockedFile === FILE;
-  lockedFile = null;
-  if (mainKnownGood) {
-    readState = 'ok';
-    readError = '';
-    cleanBackup();
-  }
-  console.log('[settings] the saved settings can be read again');
-  return true;
+  return false;
 }
 // A file that exists but could not be read may hold settings this run knows nothing
 // about, and what is in memory is only the defaults: copy it aside before writing
@@ -348,6 +344,8 @@ function keepUnreadable() {
     fs.copyFileSync(FILE, copy);
     console.log('[settings] kept the file that could not be read as ' + copy);
   }
+  // The backup would not open either, and the saves after this one replace it.
+  if (locked && fs.existsSync(BACKUP)) fs.copyFileSync(BACKUP, BACKUP + '.unreadable-' + Date.now());
   unreadableKept = true;
 }
 function encrypt(json) {
@@ -391,30 +389,34 @@ function writeAtomic(text, encrypted) {
 function save() {
   try {
     const available = safeStorage.isEncryptionAvailable();
-    if (retrySave || lockedFile) lastTry = Date.now();
-    if (lockedFile && available) reopen();
-    if (lockedFile === BACKUP || (!available && (process.platform !== 'linux' ||
-        lockedFile || encryptedAtRest || isSealed(FILE) || isSealed(BACKUP)))) {
+    if (retrySave || locked) lastTry = Date.now();
+    if (locked && available) reopen();
+    if (!available && (process.platform !== 'linux' ||
+        locked || encryptedAtRest || isSealed(FILE) || isSealed(BACKUP))) {
       retrySave = true;
       lastTry = Date.now();
       throw new Error('the saved settings are locked, so nothing was written over them');
     }
-    keepUnreadable();
     const json = JSON.stringify(data, null, 2);
+    // Before anything is moved: a Keychain that refuses stops the save here. One that encrypts but
+    // could not open the old files has lost their key, so they are kept aside and saving goes on.
+    const text = available ? encrypt(json) : json;
+    keepUnreadable();
     if (available) {
-      writeAtomic(encrypt(json), true);
+      writeAtomic(text, true);
       encryptedAtRest = true;
     } else {
       if (!plainNoted) { plainNoted = true; console.log('[settings] encryption is not available: saving as plain text'); }
-      writeAtomic(json, false);
+      writeAtomic(text, false);
     }
     saveError = '';
     retrySave = false;
-    lockedFile = null;
+    locked = false;
     pending = {};
     mainKnownGood = true;
     if (!savedOnce) { savedOnce = true; console.log('[settings] saved ' + FILE); }
   } catch (e) {
+    if (locked) { retrySave = true; lastTry = Date.now(); }   // the change goes on top once it opens
     saveError = reason(e);
     console.log('[settings] could not save ' + FILE + ': ' + saveError);
   }
@@ -432,7 +434,7 @@ module.exports = {
     load();
     if (Date.now() - lastTry >= RETRY_MS) {
       if (retrySave) save();
-      else if (lockedFile) {
+      else if (locked) {
         lastTry = Date.now();
         if (safeStorage.isEncryptionAvailable()) reopen();
       }
@@ -441,7 +443,7 @@ module.exports = {
   },
   setSettings(patch) {
     load();
-    if (lockedFile) pending = deepMerge(pending, patch || {});
+    if (locked) pending = deepMerge(pending, patch || {});
     data = deepMerge(data, patch || {});
     save();
     return data;

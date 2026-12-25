@@ -230,6 +230,57 @@ test('a locked Keychain never puts plain text over encrypted settings, and they 
   assert.deepEqual(fs.readdirSync(r.dir).filter((f) => /unreadable/.test(f)), []);
 });
 
+test('a Keychain that refuses for a moment gives back the main file, never the older backup', () => {
+  for (const retries of [0, 1]) {
+    let refused = true;
+    const r = rig({ decrypt: (b) => { if (refused) throw new Error('refused'); return b.toString(); } });
+    fs.writeFileSync(r.file, sealed({ plan: 'codex', tasks: true }));
+    fs.writeFileSync(r.backup, sealed({ plan: 'claude' }));
+    const now = Date.now;
+    let later = 0;
+    Date.now = () => now() + later;
+    try {
+      r.quiet(() => {
+        r.store.getSettings();
+        for (let i = 0; i < retries; i++) { later += 6000; r.store.getSettings(); }
+        refused = false; later += 6000;
+        assert.deepEqual([r.store.getSettings().plan, r.store.getSettings().tasks], ['codex', true]);
+      });
+    } finally { Date.now = now; }
+  }
+});
+
+test('a key that is gone for good does not stop saving: both old files are kept aside', () => {
+  const r = rig({ decrypt: () => { throw new Error('wrong key'); } });
+  const main = sealed({ plan: 'codex' }), backup = sealed({ plan: 'claude' });
+  fs.writeFileSync(r.file, main);
+  fs.writeFileSync(r.backup, backup);
+  r.quiet(() => { r.store.setSettings({ tasks: true }); r.store.setSettings({ hands: true }); });
+  assert.equal(r.store.saveError(), '');
+  assert.deepEqual([onDisk(r.file).tasks, onDisk(r.file).hands], [true, true]);
+  const kept = fs.readdirSync(r.dir).filter((f) => /unreadable/.test(f)).map((f) => fs.readFileSync(path.join(r.dir, f), 'utf8'));
+  assert.deepEqual(kept.sort(), [main, backup].sort());
+});
+
+test('a Keychain that refuses to encrypt too leaves both files alone', () => {
+  const no = () => { throw new Error('refused'); };
+  const r = rig({ encrypt: no, decrypt: no });
+  const main = sealed({ plan: 'codex' }), backup = sealed({ plan: 'claude' });
+  fs.writeFileSync(r.file, main);
+  fs.writeFileSync(r.backup, backup);
+  r.quiet(() => { r.store.setSettings({ tasks: true }); r.store.setSettings({ hands: true }); });
+  assert.equal(r.store.saveError(), 'refused');
+  assert.deepEqual([fs.readFileSync(r.file, 'utf8'), fs.readFileSync(r.backup, 'utf8')], [main, backup]);
+  assert.equal(fs.readdirSync(r.dir).length, 2);
+  r.safeStorage.encryptString = (x) => Buffer.from(x);
+  r.safeStorage.decryptString = (b) => b.toString();
+  const now = Date.now;
+  Date.now = () => now() + 6000;
+  try { r.quiet(() => r.store.getSettings()); } finally { Date.now = now; }
+  assert.equal(r.store.saveError(), '');
+  assert.deepEqual([onDisk(r.file).plan, onDisk(r.file).tasks, onDisk(r.file).hands], ['codex', true, true], 'saved without another edit');
+});
+
 test('unlocked between a read and a save: the save keeps the old settings too', () => {
   let locked = true;
   const r = rig({ decrypt: (b) => { if (locked) throw new Error('Keychain is locked'); return b.toString(); } });
