@@ -175,11 +175,25 @@ test('the probe stand-in: focused field and the control under a point, in the Wi
   assert.equal(f.element.isPassword, true); assert.equal(f.element.type, 'password'); assert.deepEqual(f.element.rect, { x: 2, y: 2, w: 20, h: 10 });
   const p = await probe.request('uia.frompoint', { x: 100, y: 60 });
   assert.equal(p.element.type, 'tab item'); assert.deepEqual(side.calls[1].p, { x: 50, y: 30 });
-  await assert.rejects(probe.request('uia.list', {}), /not on a Mac yet/, 'the control list is slice 3');
+  await assert.rejects(probe.request('uia.text', {}), /not on a Mac yet/);
   assert.equal(Mac.roleType('AXTextArea'), 'document'); assert.equal(Mac.roleType('AXButton'), 'button'); assert.equal(Mac.roleType('AXTextField', 'AXSearchField'), 'edit');
   assert.equal(Mac.axToElement(null), null);
   const none = fakeSidecar({ 'ax.focused': { ok: true, element: null } });
   assert.equal((await Mac.createMacProbe(Mac.createMacHands({ sidecar: none, points: POINTS })).request('uia.focused', {})).element, null);
+});
+
+test('the controls of a Mac app are listed in screen pixels and found by name', async () => {
+  const side = fakeSidecar({ 'ax.list': { ok: true, visited: 9, elements: [
+    { id: 1, role: 'AXRadioButton', subrole: '', name: 'Insert', rect: { x: 10, y: 20, w: 30, h: 10 }, state: 'selected' },
+    { id: 2, role: 'AXButton', name: 'Insert Function', automationId: 'Fx', rect: { x: 50, y: 20, w: 10, h: 10 } }] } });
+  const probe = Mac.createMacProbe(Mac.createMacHands({ sidecar: side, points: POINTS }), { selfPid: 77 });
+  const r = await probe.request('uia.list', { pid: 4, max: 150, budgetMs: 5000 });
+  assert.deepEqual(r.elements[0].rect, { x: 20, y: 40, w: 60, h: 20 });
+  assert.equal(r.elements[0].state, 'selected'); assert.equal(r.elements[1].automationId, 'Fx');
+  assert.equal(side.calls[0].p.selfPid, 77); assert.equal(side.calls[0].p.budgetMs, 900, 'never a long walk');
+  const f = await probe.request('uia.find', { pid: 4, name: 'insert' });
+  assert.equal(f.element.id, 1); assert.equal(f.score, 100);
+  assert.equal((await probe.request('uia.find', { pid: 4, name: 'Chart' })).element, null);
 });
 
 test('the sidecar runner starts a native helper directly, on a Mac too', async () => {
@@ -336,7 +350,7 @@ test('on Windows nothing changes: no cmd, no pid on keys, no name lookup before 
 });
 
 test('the Mac prompt: x and y with a label, cmd shortcuts, TextEdit', () => {
-  assert.match(MAC_HANDS, /no controls list yet/);
+  assert.match(MAC_HANDS, /listed control by its id/);
   assert.match(MAC_HANDS, /"label": "Send"/);
   assert.match(MAC_HANDS, /cmd\+n/);
   assert.match(MAC_HANDS, /TextEdit/);

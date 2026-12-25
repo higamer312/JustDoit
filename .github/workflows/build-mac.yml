@@ -110,8 +110,8 @@ jobs:
           codesign --force --sign - vendor/hands-mac/nus-hands
           lipo -archs vendor/hands-mac/nus-hands
           otool -L vendor/hands-mac/nus-hands
-          printf '%s\n' '{"id":1,"op":"ping"}' '{"id":2,"op":"fg","ignorePid":1}' '{"id":3,"op":"ax.focused"}' '{"id":4,"op":"nope"}' '{"id":5,"op":"keys.press","keys":[999]}' | perl -e 'alarm 15; exec @ARGV' vendor/hands-mac/nus-hands | tee hands-smoke.txt
-          grep -q '"ev":"ready"' hands-smoke.txt && grep -q '"id":1' hands-smoke.txt && grep -q 'unknown op nope' hands-smoke.txt
+          printf '%s\n' '{"id":1,"op":"ping"}' '{"id":2,"op":"fg","ignorePid":1}' '{"id":3,"op":"ax.focused"}' '{"id":4,"op":"nope"}' '{"id":5,"op":"keys.press","keys":[999]}' '{"id":6,"op":"mouse.count"}' '{"id":7,"op":"ax.list","max":20,"budgetMs":500}' | perl -e 'alarm 15; exec @ARGV' vendor/hands-mac/nus-hands | tee hands-smoke.txt
+          grep -q '"ev":"ready"' hands-smoke.txt && grep -q '"id":1' hands-smoke.txt && grep -q 'unknown op nope' hands-smoke.txt && grep -q '"id":7' hands-smoke.txt && ! grep -qE 'unknown op (mouse|ax)' hands-smoke.txt
 
       # Reading the screen on a Mac: a second small Swift helper that only reads (companion/src/mac/nus-eyes).
       # Homework mode and drawing depend on it, so a failed compile fails the build.
