@@ -14,7 +14,7 @@ on:
         description: Which of GitHub's Apple Silicon Macs to use (try another when none is free)
         type: choice
         default: macos-15
-        options: [macos-15, macos-14, macos-26]
+        options: [macos-15, macos-26]
 
 permissions:
   contents: read
