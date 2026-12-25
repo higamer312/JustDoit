@@ -127,6 +127,39 @@ test('no encryption on this machine: plain text as before, and it says so once',
   assert.equal(r.logs.filter((l) => /saving as plain text/.test(l)).length, 1);
 });
 
+test('a locked Keychain never puts plain text over encrypted settings, and they come back with the changes on top', () => {
+  let locked = true;
+  const r = rig({ decrypt: (b) => { if (locked) throw new Error('Keychain is locked'); return b.toString(); } });
+  r.safeStorage.isEncryptionAvailable = () => !locked;
+  const before = sealed({ hands: true, plan: 'codex', apiKeys: { anthropic: 'sk-secret' } });
+  fs.writeFileSync(r.file, before);
+  const now = Date.now;
+  try {
+    r.quiet(() => {
+      assert.equal(r.store.getSettings().hands, false);
+      r.store.setSettings({ tasks: true });
+      assert.equal(fs.readFileSync(r.file, 'utf8'), before, 'not written over');
+      assert.match(r.store.saveError(), /locked/);
+      assert.equal(r.store.getSettings().tasks, true, 'it holds for this run');
+      locked = false;
+      Date.now = () => now() + 6000;
+      const s = r.store.getSettings();
+      assert.deepEqual([s.hands, s.plan, s.tasks, s.apiKeys.anthropic], [true, 'codex', true, 'sk-secret']);
+    });
+  } finally { Date.now = now; }
+  assert.equal(r.store.saveError(), '');
+  assert.deepEqual([onDisk(r.file).plan, onDisk(r.file).tasks], ['codex', true]);
+  assert.deepEqual(fs.readdirSync(r.dir).filter((f) => /unreadable/.test(f)), []);
+});
+
+test('unlocked between a read and a save: the save keeps the old settings too', () => {
+  let locked = true;
+  const r = rig({ decrypt: (b) => { if (locked) throw new Error('Keychain is locked'); return b.toString(); } });
+  fs.writeFileSync(r.file, sealed({ plan: 'claude' }));
+  r.quiet(() => { r.store.getSettings(); locked = false; r.store.setSettings({ tasks: true }); });
+  assert.deepEqual([onDisk(r.file).plan, onDisk(r.file).tasks], ['claude', true]);
+});
+
 test('the person hears about a switch that did not save, and every run logs the state', () => {
   const main = fs.readFileSync(path.join(root, 'index.js'), 'utf8');
   const apply = main.slice(main.indexOf('function applySettingsPatch(patch)'), main.indexOf('// The voice switch: the renderer must know'));

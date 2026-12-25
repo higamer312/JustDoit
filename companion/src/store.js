@@ -152,6 +152,13 @@ let saveError = '';
 let unreadableKept = false;
 let savedOnce = false;
 let plainNoted = false;
+// An encrypted file the system would not open. It can be for a moment only (a Mac that
+// is mostly asleep refuses the Keychain), so it is tried again, and what was changed
+// meanwhile is kept to go on top of it.
+let sealed = false;
+let pending = {};
+let lastTry = 0;
+const RETRY_MS = 5000;
 // A parse error quotes the text it choked on, and this file holds API keys.
 function reason(e) { return e instanceof SyntaxError ? 'not valid JSON' : String((e && e.message) || e); }
 
@@ -232,6 +239,8 @@ function load() {
   }
   catch (e) {
     data = deepMerge(DEFAULTS, {});
+    sealed = isSealed();
+    lastTry = Date.now();
     if (!e || e.code !== 'ENOENT') {
       readState = 'failed';
       readError = reason(e);
@@ -250,6 +259,24 @@ function load() {
   if (legacyPlaintext || migrated) save();
   return data;
 }
+function isSealed() {
+  try { const raw = JSON.parse(fs.readFileSync(FILE, 'utf8')); return !!(raw && raw.encrypted && typeof raw.payload === 'string'); }
+  catch (_) { return false; }
+}
+// Try the encrypted file again. True once it has been read.
+function reopen() {
+  if (!sealed) return false;
+  lastTry = Date.now();
+  let found;
+  try { found = readSettingsFile(FILE); } catch (_) { return false; }
+  if (found.plaintext) return false;
+  data = deepMerge(deepMerge(DEFAULTS, found.parsed), pending);
+  sealed = false;
+  readState = 'ok';
+  readError = '';
+  console.log('[settings] the saved settings can be read again');
+  return true;
+}
 // A file that exists but could not be read may hold settings this run knows nothing
 // about, and what is in memory is only the defaults: copy it aside before writing
 // over it. If the copy fails, save stops there and the file stays as it was.
@@ -264,6 +291,9 @@ function keepUnreadable() {
 }
 function save() {
   try {
+    reopen();
+    // Never plain defaults over encrypted settings: they are still good, only locked.
+    if (sealed && !safeStorage.isEncryptionAvailable()) throw new Error('the saved settings are locked, so nothing was written over them');
     keepUnreadable();
     const json = JSON.stringify(data, null, 2);
     if (safeStorage.isEncryptionAvailable()) {
@@ -274,6 +304,7 @@ function save() {
       fs.writeFileSync(FILE, json, { mode: 0o600 });
     }
     saveError = '';
+    sealed = false;
     if (!savedOnce) { savedOnce = true; console.log('[settings] saved ' + FILE); }
   } catch (e) {
     saveError = reason(e);
@@ -289,8 +320,12 @@ function statusLine() {
 
 module.exports = {
   setStandalone(value) { standalone = value === true; },
-  getSettings() { return load(); },
-  setSettings(patch) { load(); data = deepMerge(data, patch || {}); save(); return data; },
+  getSettings() {
+    load();
+    if (sealed && Date.now() - lastTry >= RETRY_MS && reopen() && Object.keys(pending).length) save();
+    return data;
+  },
+  setSettings(patch) { load(); if (sealed) pending = deepMerge(pending, patch || {}); data = deepMerge(data, patch || {}); save(); return data; },
   // One-time note if the standalone Companion's settings could not be migrated.
   migrationNote() { load(); return migrationNote; },
   // The last save's error, empty when it reached the disk.
