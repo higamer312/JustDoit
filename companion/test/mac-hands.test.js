@@ -438,22 +438,21 @@ test('Accessibility: asked only when Hands is turned on, with a plain card that 
   assert.equal(Mac.accessState({ setting: true, helper: true, trusted: true }), 'ready');
   const card = Mac.accessCard('needs-access');
   assert.equal(card.actions[0].id, 'hands-access-open');
-  assert.match(card.hint, /System Settings, Privacy & Security, Accessibility, switch on Just Click/);
-  assert.match(card.hint, /quit Just Click .* open it again/);
-  assert.match(card.hint, /switch it off and on again/, 'an ad-hoc build is a new app to macOS each time');
+  assert.equal(card.actions[0].label, 'Allow');
+  assert.match(card.hint, /belongs to an older version, and Allow clears it/, 'an ad-hoc build is a new app to macOS each time');
+  assert.doesNotMatch(card.hint, /off and on/, 'that never helped');
   assert.equal(Mac.accessCard('ready'), null); assert.equal(Mac.accessCard('off'), null);
   assert.match(Mac.accessCard('no-helper').text, /not in this Mac build/);
   assert.equal(Mac.ACCESS_URL, 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility');
   for (const s of [card.text, card.hint, Mac.ACCESS_LINES.ready, Mac.ACCESS_LINES.noHelper]) assert.ok(!/—/.test(s), 'no em dashes');
   const main = read('companion/index.js');
-  // The only calls that make macOS ask are behind a button: this card's, and Allow on the permissions card.
+  // The only call that makes macOS ask is behind a button: Allow on the permissions card, which this card's Allow presses.
   const asks = [...main.matchAll(/isTrustedAccessibilityClient\(true\)/g)];
-  assert.equal(asks.length, 2);
+  assert.equal(asks.length, 1);
   const allow = main.slice(main.indexOf('async function tourPermAsk(which)'), main.indexOf('function tourPermsRestart()'));
   assert.match(allow, /isTrustedAccessibilityClient\(true\)/);
-  const open = main.slice(main.indexOf('function openMacAccessibility()'), main.indexOf('function openMacAccessibility()') + 400);
-  assert.match(open, /isTrustedAccessibilityClient\(true\)/);
-  assert.match(main, /p\.action === 'hands-access-open' && IS_MAC\) \{ openMacAccessibility\(\)/);
+  assert.match(main, /function macAllowAccessibility\(\) \{\s*permsOpen\(\);\s*tourPermAsk\('accessibility'\)/);
+  assert.match(main, /p\.action === 'hands-access-open' && IS_MAC\) \{ guideDismiss\('access'\); macAllowAccessibility\(\)/);
   assert.match(main, /if \(IS_MAC && patch && Object\.prototype\.hasOwnProperty\.call\(patch, 'hands'\)\) macHandsSwitched\(patch\.hands === true\)/);
   // Hands the agent on a Mac only with the switch, the helper and Accessibility. The helper itself
   // runs whenever it is in the build (the quick commands need it without the switch, as on Windows)

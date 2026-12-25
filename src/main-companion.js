@@ -487,6 +487,8 @@ app.whenReady().then(async () => {
   // Mac: restarted in the middle of the tour, by Just Click or by macOS's own Quit & Reopen. It carries on
   // by itself, once, also when the tour was taken again (companion/index.js, the tour_resume preference).
   if (process.platform === 'darwin' && !SMOKE && !firstRun && companion.isEnabled() && api.getPreferences().tour_resume) setTimeout(() => { try { companion.resumeTour(); } catch (e) { console.log('[tour] ' + e.message); } }, 4000);
+  // Mac, after an update: macOS may have dropped what the last build was allowed. Said once per build.
+  else if (process.platform === 'darwin' && !SMOKE && !firstRun) setTimeout(() => { try { companion.permsAfterUpdate(); } catch (e) { console.log('[permissions] ' + e.message); } }, 4000);
   // A chosen start-with-Windows is written again at each start, so it stays as
   // set and follows the exe if an update moved it (Clicky 1.0.50 had to fix exactly this).
   // The second item older versions left under Electron's default name goes at every start, chosen or not.

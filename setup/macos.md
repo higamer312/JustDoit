@@ -28,6 +28,10 @@ When Just Click first opens, Pip shows the first three on one card, with the ste
 | Accessibility | Clicking and typing, only when you ask Pip to do something for you | Pip still answers and points |
 | Automation (TextEdit) | The short hello on the first start | The hello is skipped |
 
+The card also tries each one and says **Works** when it does. For the microphone, press **Test it** and say something.
+
+After an update, macOS treats Just Click as a new app. The switches in System Settings can look on and still belong to the old version. The card comes up by itself: press **Allow** on each one. That clears the old switch and asks again.
+
 After you turn on the screen permission, macOS offers **Quit & Reopen**. Choose it. If you chose Later, press **Restart Just Click** on the setup card.
 
 ## 4. Pick what Pip runs on
@@ -72,6 +76,6 @@ Just Click closes by itself when LockDown Browser opens, and stays closed until 
 | What you see | What to do |
 |---|---|
 | "Signed out", "Not installed" or "Needs an update" | Settings, **What Pip runs on**: the button there fixes it. Then **Test it** |
-| A permission is on, but Just Click says it is off | In that list, select Just Click, click **−**, reopen the app and allow it again. This happens after an update |
+| A permission is on, but Just Click says it is off | Click Pip in the menu bar, **Mac permissions**, and press **Allow** there. The switch belongs to an older version, and this clears it |
 | "Just Click is damaged and can't be opened" | Click Cancel, delete it, and download it again from the Just Click page |
 | Pip does not hear you | **System Settings**, **Sound**, **Input**: choose the right microphone |

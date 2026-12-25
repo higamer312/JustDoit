@@ -274,10 +274,11 @@ function accessState({ setting, helper, trusted }) {
 }
 // The plain card by the Knot, asked only when the person turns Hands on (never at first start).
 // With an ad-hoc signed app every new build is a new app to macOS, so a switch flipped for an
-// earlier copy no longer counts: the card says to flip it off and on.
+// earlier copy no longer counts. Turning it off and on does not help, so the card leads to the
+// permissions card, whose Allow clears the old entry (companion/src/mac-perms.js).
 const ACCESS_LINES = {
   title: 'Hands needs one more permission on a Mac',
-  hint: 'In System Settings, Privacy & Security, Accessibility, switch on Just Click. Then quit Just Click from its menu bar icon and open it again. If it is already on from an earlier copy, switch it off and on again.',
+  hint: 'Press Allow, then turn on Just Click in the list that opens. If it already looks on, that switch belongs to an older version, and Allow clears it.',
   noHelper: 'Hands is not in this Mac build yet.',
   ready: 'Hands is on. Ask me to do something in an app, like "open TextEdit and write my to-do list". Press Esc to stop me.',
   dictationTitle: 'Typing what you say needs one more permission on a Mac',
@@ -285,7 +286,7 @@ const ACCESS_LINES = {
 };
 // keys: asked by a quick command ("type hello", "new tab"), not by the Hands switch.
 function accessCard(state, { keys = false, dictation = false } = {}) {
-  if (state === 'needs-access') return { text: dictation ? ACCESS_LINES.dictationTitle : keys ? ACCESS_LINES.keysTitle : ACCESS_LINES.title, hint: ACCESS_LINES.hint, kicker: 'one more step', anchor: 'knot', task: 'hands', sessionId: 'hands-access', actions: [{ id: 'hands-access-open', label: 'Open System Settings', primary: true }, { id: 'dismiss', label: 'Not now' }] };
+  if (state === 'needs-access') return { text: dictation ? ACCESS_LINES.dictationTitle : keys ? ACCESS_LINES.keysTitle : ACCESS_LINES.title, hint: ACCESS_LINES.hint, kicker: 'one more step', anchor: 'knot', task: 'hands', sessionId: 'hands-access', actions: [{ id: 'hands-access-open', label: 'Allow', primary: true }, { id: 'dismiss', label: 'Not now' }] };
   if (state === 'no-helper') return { text: ACCESS_LINES.noHelper, hint: '', anchor: 'knot', task: 'hands', sessionId: 'hands-access', actions: [{ id: 'dismiss', label: 'OK' }] };
   return null;
 }
