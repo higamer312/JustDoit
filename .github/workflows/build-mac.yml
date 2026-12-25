@@ -2,16 +2,22 @@
 # dmg as a download on the run's page for 7 days. Started by hand only (Actions, build-mac, Run
 # workflow). A build never makes a release. A release is public the moment it exists, so it is a
 # separate run that names a finished build and a version, started only once a person has said yes.
+# Only the repository's owner starts that run, never an AI agent.
 #
 # The dmg is ad-hoc signed, not notarized: there is no Apple Developer ID yet, so macOS asks once
 # (System Settings, Privacy & Security, Open Anyway). No secret is used anywhere in this file.
+#
+# GitHub often has no free Mac and gives up on a job after 15 minutes. So one run asks up to four
+# times, changing between its two kinds of Mac, and moves on only when no Mac ever started the job.
+# A build or test that really fails is not tried again. Either way the last job, result, is what
+# passes or fails the run, so one press of Run workflow sends at most one "Run failed" email.
 name: build-mac
 
 on:
   workflow_dispatch:
     inputs:
       runner:
-        description: Which of GitHub's Apple Silicon Macs to use (try another when none is free)
+        description: Which of GitHub's Apple Silicon Macs to ask for first (the other is tried when none is free)
         type: choice
         default: macos-15
         options: [macos-15, macos-26]
@@ -54,10 +60,18 @@ jobs:
     if: inputs.publish_run == ''
     runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 45
-    env:
+    continue-on-error: true # the result job decides
+    outputs: &mac-outputs
+      picked_up: ${{ steps.picked_up.outputs.yes }}
+      built: ${{ steps.built.outputs.yes }}
+    env: &mac-env
       # No Developer ID: electron-builder must not look for one; afterPack ad-hoc signs.
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-    steps:
+    steps: &mac-steps
+      - name: A Mac took the job
+        id: picked_up
+        run: echo "yes=true" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
@@ -250,3 +264,56 @@ jobs:
         run: |
           sw_vers
           sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
+
+      - name: Every check passed
+        id: built
+        run: echo "yes=true" >> "$GITHUB_OUTPUT"
+
+  mac-2:
+    needs: [mac]
+    if: ${{ !cancelled() && inputs.publish_run == '' && needs.mac.outputs.picked_up != 'true' }}
+    runs-on: ${{ inputs.runner == 'macos-26' && 'macos-15' || 'macos-26' }}
+    timeout-minutes: 45
+    continue-on-error: true
+    outputs: *mac-outputs
+    env: *mac-env
+    steps: *mac-steps
+
+  mac-3:
+    needs: [mac, mac-2]
+    if: ${{ !cancelled() && inputs.publish_run == '' && needs.mac.outputs.picked_up != 'true' && needs.mac-2.outputs.picked_up != 'true' }}
+    runs-on: ${{ inputs.runner || 'macos-15' }}
+    timeout-minutes: 45
+    continue-on-error: true
+    outputs: *mac-outputs
+    env: *mac-env
+    steps: *mac-steps
+
+  mac-4:
+    needs: [mac, mac-2, mac-3]
+    if: ${{ !cancelled() && inputs.publish_run == '' && needs.mac.outputs.picked_up != 'true' && needs.mac-2.outputs.picked_up != 'true' && needs.mac-3.outputs.picked_up != 'true' }}
+    runs-on: ${{ inputs.runner == 'macos-26' && 'macos-15' || 'macos-26' }}
+    timeout-minutes: 45
+    continue-on-error: true
+    outputs: *mac-outputs
+    env: *mac-env
+    steps: *mac-steps
+
+  result:
+    needs: [mac, mac-2, mac-3, mac-4]
+    if: ${{ !cancelled() && inputs.publish_run == '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      BUILT: ${{ needs.mac.outputs.built || needs.mac-2.outputs.built || needs.mac-3.outputs.built || needs.mac-4.outputs.built }}
+      PICKED_UP: ${{ needs.mac.outputs.picked_up || needs.mac-2.outputs.picked_up || needs.mac-3.outputs.picked_up || needs.mac-4.outputs.picked_up }}
+    steps:
+      - name: Did a Mac build it
+        run: |
+          if [ "$BUILT" = true ]; then echo "### Built and checked" >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          if [ "$PICKED_UP" = true ]; then
+            echo "::error::A Mac started the build and a step failed. Open the mac job that ran to see which."
+          else
+            echo "::error::GitHub had no free Mac in four tries (about an hour). Nothing is wrong with the app: start build-mac again later."
+          fi
+          exit 1
