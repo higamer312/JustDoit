@@ -88,7 +88,7 @@ test('main: macOS\'s own answers, asked once right after the hello, and only whe
   assert.match(main, /st\[k\] = systemPreferences\.getMediaAccessStatus\(k\);/);
   assert.match(main, /function macPermsNeeded\(\) \{ if \(!IS_MAC\) return false; const s = macPermStatus\(\); return s\.screen !== 'granted' \|\| s\.microphone !== 'granted'; \}/);
   assert.match(main, /\} else if \(IS_MAC && !tour\.permsShown && tour\.step === Tour\.STEP\.hello && macPermsNeeded\(\)\) \{ tourPermsCard\(false\); return; \}/, 'after the hello');
-  assert.match(main, /if \(IS_MAC && \(macPermsNeeded\(\) \|\| \(resumed && macPermStatus\(\)\.accessibility === 'denied'\)\)\) \{ tourPermsCard\(true\); return; \}\n  tourCardOut\(\);/, 'first on a tour started from Home, then the card it was on');
+  assert.match(main, /if \(macPermsNeeded\(\)\) \{ tourPermsCard\(true\); return; \}\n  tourCardOut\(\);/, 'first on a tour started from Home, then the card it was on');
   assert.match(main, /if \(tour\.permsSame\) \{ tour\.permsSame = false; tour\.hear = Tour\.hearFor\(tour\.step\); tourCardOut\(\); return; \}/, 'back on its card, the tour hears again (review, 2026-12-01)');
   assert.match(main, /if \(from !== 'hello'\) tour\.step = Tour\.firstStep\(tour\.caps\);/, 'a tour started from Home begins on this computer\'s first card');
   assert.match(main, /tour\.hear = Tour\.hearFor\(tour\.step\);/, 'a tour started from Home or after a restart hears the name on the talk key card');
@@ -284,3 +284,23 @@ test('the lag walk keeps the sign-in file on disk and puts it back (review, 2026
   assert.match(walk, /\(a copy stays at ' \+ KEPT \+ '\)'\); return; \}/, 'a failed put-back keeps the copy for the next run');
 });
 
+test('main: a setup picked up after a restart goes on when the screen and microphone work, Accessibility on or off', () => {
+  const main = read('companion/index.js');
+  const cut = (name) => { const at = main.indexOf('function ' + name + '('); return main.slice(at, main.indexOf('\nfunction ', at + 1)); };
+  const needed = main.match(/^function macPermsNeeded\(\).*$/m)[0];
+  const start = cut('tourStart').replace(/\n(async function|\/\/ The first-run hello)[\s\S]*$/, '');
+  const opens = (status) => {
+    const out = [], prefs = { tour_resume: true, tour_step: 3 };
+    const Tour = { STEP: { hello: 0 }, QUESTIONS: [], firstStep: () => 2, order: () => [2, 3, 4], hearFor: () => null };
+    const run = new Function('Tour', 'hooks', 'IS_MAC', 'macPermStatus', 'tourPermsCard', 'tourCardOut', 'tourCaps', 'firstName', 'routeLog', 'handsAppList', 'tourAskAi',
+      'let tour = null;\n' + needed + '\n' + start + "\ntourStart('resume'); return tour;");
+    const tour = run(Tour, { tourPrefs: { get: () => ({ ...prefs }), set: (k, v) => { prefs[k] = v; } } }, true, () => status,
+      () => out.push('permissions'), () => out.push('tour'), () => ({ voice: {} }), () => '', () => {}, () => {}, () => {});
+    return { out, step: tour.step, resume: prefs.tour_resume };
+  };
+  const on = { screen: 'granted', microphone: 'granted' };
+  assert.deepEqual(opens({ ...on, accessibility: 'denied' }), { out: ['tour'], step: 3, resume: false });
+  assert.deepEqual(opens({ ...on, accessibility: 'granted' }).out, ['tour']);
+  assert.deepEqual(opens({ ...on, microphone: 'not-determined', accessibility: 'denied' }).out, ['permissions']);
+  assert.deepEqual(opens({ ...on, screen: 'denied', accessibility: 'granted' }).out, ['permissions']);
+});
