@@ -1,0 +1,40 @@
+/* Settings: one column of plain rows, words on the left and the control on the right
+   (design handoff 2026-12-25). Every switch, here and in the sidebar, is ivory when on. */
+.settings { max-width: 680px; margin: 0 auto; display: flex; flex-direction: column; gap: 36px; }
+body.settings-view main > header { max-width: 680px; margin-left: auto; margin-right: auto; }
+.set-title { margin: 0 0 8px; font-size: 16px; font-weight: 600; }
+.set > p { margin: 10px 0; }
+.row-text { flex: 1; min-width: 0; }
+.row-text small, .settings .check small { display: block; font-size: 14px; color: var(--jc-text-muted); }
+
+.row { display: flex; align-items: center; gap: 16px; min-height: 64px; padding: 10px 0; border-bottom: 1px solid var(--jc-border); }
+.row > button { flex: none; }
+
+/* A checkbox row: the words come after the box in the page, and stand before it on the screen. */
+.settings .check { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; row-gap: 0; align-items: center; min-height: 64px; margin: 0; padding: 10px 0; border-bottom: 1px solid var(--jc-border); font-size: 15px; color: var(--jc-text); cursor: pointer; }
+.settings .check small { grid-column: 1; margin: 0; }
+.settings .check input { grid-column: 2; grid-row: 1 / span 2; }
+.settings .check:not(:has(small)) input { grid-row: 1; }
+.settings .check input, .switch { appearance: none; flex: none; position: relative; box-sizing: border-box; width: 52px; height: 30px; min-height: 30px; margin: 0; padding: 0; border: 1px solid var(--jc-control); border-radius: 15px; background: var(--jc-raised); cursor: pointer; transition: background var(--jc-ease), border-color var(--jc-ease); }
+.settings .check input::before, .switch::before { content: ''; position: absolute; left: 2px; top: 2px; width: 24px; height: 24px; border-radius: 50%; background: var(--jc-text-muted); transition: transform .18s; }
+.settings .check input:checked, .switch[aria-checked='true'] { background: var(--jc-selected); border-color: var(--jc-selected); }
+.settings .check input:checked::before, .switch[aria-checked='true']::before { transform: translateX(22px); background: var(--jc-bg); }
+/* The whole 44 px round a sidebar or Settings switch takes the press. */
+.switch::after { content: ''; position: absolute; inset: -8px -4px; }
+
+.settings .field { min-height: 64px; margin: 0; padding: 10px 0; border-bottom: 1px solid var(--jc-border); font-size: 15px; color: var(--jc-text); }
+.settings .more { margin: 0; padding: 4px 0 12px; border-bottom: 1px solid var(--jc-border); }
+.settings .check:has(+ .more) { border-bottom: 0; padding-bottom: 0; }
+.settings summary { margin: 8px 0; font-size: 14px; color: var(--jc-text); }
+.settings label:not(.check, .field) { margin: 16px 0 6px; font-size: 15px; color: var(--jc-text); }
+.settings .key-live { margin: 0 0 10px; }
+.settings #ptt-form + small, .settings #mic-note { display: block; margin: 6px 0; }
+.settings .memory-import { margin: 12px 0; }
+
+.plan-tile { display: flex; align-items: center; gap: 14px; min-height: 76px; padding: 12px 18px; border: 2px solid var(--jc-selected); border-radius: var(--jc-r-tile); background: var(--jc-surface); }
+.plan-tile strong { font-weight: 600; }
+.plan-tile .badge { max-width: none; text-align: left; font-family: var(--font); }
+.plan-tile .badge.ok { color: var(--jc-success); }
+.plan-tile .badge.bad { color: var(--jc-error); }
+
+@media (prefers-reduced-motion: reduce) { .settings .check input::before, .switch::before { transition: none; } }

@@ -15,7 +15,7 @@
   function toast(text) { const t = $('#toast'); clearTimeout(toastTimer); t.textContent = text || ''; t.hidden = !text; if (text) toastTimer = setTimeout(() => { t.hidden = true; }, 3000); }
   function notice(text, error = false) { if (!error) { clearNotice(); toast(text); return; } $('#notice').textContent = text; $('#notice').classList.add('error'); }
   function clearNotice() { $('#notice').textContent = ''; $('#notice').classList.remove('error'); $$('.row-error').forEach(el => el.remove()); }
-  const ROW = '.key-row,.check,.field,.memory-import,.memory-form,.folder-actions,.start-actions,.item-head,form';
+  const ROW = '.row,.rail-power,.plan-tile,.key-row,.check,.field,.memory-import,.memory-form,.folder-actions,.start-actions,.item-head,form';
   const rowOf = el => el && el.closest ? el.closest(ROW) : null;
   function rowError(el, text) { const row = rowOf(el); if (!row || !row.closest('main')) return false; const next = row.nextElementSibling; const p = next && next.classList.contains('row-error') ? next : document.createElement('p'); p.className = 'row-error'; p.setAttribute('role', 'alert'); p.textContent = text; row.after(p); return true; }
   async function run(fn, button) {
@@ -32,31 +32,30 @@
   function paintStatus(s) {
     currentStatus = s;
     if (s.version) $('#app-version').textContent = s.version;
-    $('#companion-state').textContent = s.capturing ? 'Listening to a session' : s.running ? 'Pip is ready' : 'Pip is off';
+    $('#companion-state').textContent = s.running ? 'Pip is on' : s.pausedUntil ? 'Pip is paused' : 'Pip is off';
     document.body.classList.toggle('is-off', !s.running);
     $('#capture-toggle').textContent = s.capturing ? 'Stop listening' : 'Start listening';
     paintPower(s);
     if (s.voice) paintVoice(s.voice);
     if (s.speech) paintSpeech(s.speech);
   }
-  // The off switch and Pause (Settings, On or off). The tray has the same two.
+  // The off switch and Pause (Settings, Stopping Pip, and the sidebar). The tray has the same two.
   function paintPower(s) {
     const until = s.pausedUntil ? new Date(s.pausedUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
-    $('#power-state').textContent = s.running ? 'On' : until ? 'Paused' : 'Off';
-    $('#power-state').classList.toggle('set', !!s.running);
-    $('#power-line').textContent = s.running ? 'Just Click is on. It listens only while you hold the talk key.' : until ? 'Paused. It comes back by itself at ' + until + '.' : 'Just Click is off and stays off, even after a restart, until you turn it on.';
-    $('#power-toggle').textContent = s.running ? 'Turn off' : 'Turn on';
-    $('#power-pause').hidden = !s.running;
-    $('#power-stop').hidden = !s.running;
+    $('#power-state').textContent = s.running ? 'Pip is on' : until ? 'Pip is paused' : 'Pip is off';
+    $('#power-line').textContent = s.running ? 'Off means no listening, no screen reading and no clicking. The same switch is in the ' + (MAC_KEYS ? 'menu bar.' : 'tray icon.') : until ? 'Pip comes back at ' + until + '. Turn the switch on to have it back now.' : 'Pip stays off, even after a restart, until you turn it on.';
+    for (const id of ['#power-toggle', '#rail-toggle']) $(id).setAttribute('aria-checked', String(!!s.running));
+    $('#rail-note').textContent = s.running ? (s.capturing ? 'In a session' : 'Ready') : until ? 'Back at ' + until : 'Not listening';
+    $('#power-pause').disabled = $('#power-stop').disabled = !s.running;
     $('#show-knot').disabled = !s.running;
   }
-  $('#power-toggle').onclick = e => run(async () => paintStatus(await api.control(currentStatus && currentStatus.running ? 'off' : 'on')), e.currentTarget);
+  $('#rail-toggle').onclick = $('#power-toggle').onclick = e => run(async () => paintStatus(await api.control(currentStatus && currentStatus.running ? 'off' : 'on')), e.currentTarget);
   $('#power-pause').onclick = e => run(async () => paintStatus(await api.control('pause')), e.currentTarget);
   $('#power-stop').onclick = e => run(async () => { paintStatus(await api.control('stop')); notice('Stopped.'); }, e.currentTarget);
   // Your plan (Settings): is Claude Code here, does it answer, how much was asked today.
   function paintPlan(s) {
     const found = !!(s.ai && s.ai.cli), badge = $('#cli-state');
-    if (!badge.dataset.tested || !found) { badge.textContent = found ? 'Found' : 'Not found'; badge.classList.toggle('set', found); badge.classList.remove('ok', 'bad'); delete badge.dataset.tested; }
+    if (!badge.dataset.tested || !found) { badge.textContent = found ? 'Installed' : 'Not installed'; badge.classList.toggle('set', found); badge.classList.remove('ok', 'bad'); delete badge.dataset.tested; }
     $('#claude-status').textContent = found ? 'Claude Code is installed on this computer. Press Test it to check that it is signed in.' : 'Claude Code is not installed yet. Install it, open Terminal, type claude, sign in with your plan, then press Test it. Reminders, opening apps and dictation work without it.';
     const u = s.usage;
     $('#plan-usage').textContent = u && u.requests ? 'Today: ' + u.requests + ' ask' + (u.requests === 1 ? '' : 's') + (u.failed ? ' (' + u.failed + ' failed)' : '') + (u.medianFirstTokenMs != null ? ', first word in about ' + (u.medianFirstTokenMs / 1000).toFixed(1) + ' s' : '') + '. These count toward your own plan.' : '';
@@ -129,6 +128,7 @@
     $('#view-title').textContent=titles[next];
     document.body.classList.toggle('home-view',next==='start');
     document.body.classList.toggle('mynus-view',next==='mynus');
+    document.body.classList.toggle('settings-view',next==='settings');
     clearNotice(); toast('');
     if(next==='start'){await renderStart();await homeView.refresh();}
     else if(next==='settings')await settings();
@@ -603,7 +603,7 @@
     openSession:id=>run(async()=>{await setView('saved');await setSaved('history');await detail(id);}),
     // The voice switch on the home row sends a not-yet-installed voice here. The scroll waits two frames for
     // Settings to lay out: scrolled at once it did nothing and left the person at the top card (a tester, 2026-11-15).
-    openSettings:section=>run(async()=>{await setView('settings');if(section==='voice'){await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));const box=$('#own-voice');if(box){box.closest('.card').scrollIntoView({block:'start'});box.focus({preventScroll:true});notice('Fable needs one download first. Turn on Pip\'s own voice here.');}}}),
+    openSettings:section=>run(async()=>{await setView('settings');if(section==='voice'){await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));const box=$('#own-voice');if(box){box.closest('.set').scrollIntoView({block:'start'});box.focus({preventScroll:true});notice('Pip\'s voice needs one download first. Turn it on here.');}}}),
     onError:e=>notice(e.message||String(e),true)});
   // A switch flipped anywhere: the home row and the Settings page both follow.
   function mirrorSettings(s){homeView.onSettings(s);if(view!=='settings')return;for(const [id,on] of [['open-mic',!!s.openMic],['sounds',s.sounds!==false],['draw-on-screen',s.drawOnScreen!==false],['start-with-windows',s.startWithWindows===true],['morning-greeting',s.morningGreeting!==false],['greeting-spoken',s.greetingSpoken!==false],['hands',s.hands===true],['tasks',s.tasks===true],['knot-island',s.knotIsland===true],['hide-from-capture',s.hideFromCapture!==false],['speak-replies-home',!!s.speakReplies]]){const box=$('#'+id);if(box&&box!==document.activeElement)box.checked=on;}}

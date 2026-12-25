@@ -54,3 +54,8 @@ The Nūs Companion's optional larger speech model is nvidia/parakeet-tdt-0.6b-v3
 Recorded lines
 The recordings in `companion/voice-lines/hale` were made with ElevenLabs (https://elevenlabs.io), voice
 "Hale". They are not covered by this repository's Apache-2.0 licence: see `companion/voice-lines/hale/NOTICE.txt`.
+
+---
+
+Geist
+The Geist typeface by Vercel and basement.studio (`companion/fonts/Geist-Variable.woff2`) is under the SIL Open Font License 1.1. The licence text is `licenses/Geist-OFL.txt`.

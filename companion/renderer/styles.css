@@ -2,17 +2,17 @@
    bottom-left corner; state (idle/listening/thinking/ready) drives its motion. */
 
 :root {
-  --accent: #FEC63A;            /* light variant of --knot-accent, text/dots */
+  --accent: var(--jc-gold);
   --accent-hi: #FFE5A0;
   --accent-ink: #1E1E1E;
   --live: #FF7474;
   --marble: #FAEEDA;
-  --stone: #AAA59C;
+  --stone: var(--jc-text-muted);
   --cobalt: #FEC63A;            /* unified with --knot-accent */
 
   --tx-1: rgba(250,238,218,0.95);
   --tx-2: rgba(250,238,218,0.90);
-  --tx-mut: rgba(250,238,218,0.40);
+  --tx-mut: var(--jc-text-muted);
   --ic: rgba(250,238,218,0.85);
 
   --bd-hair: rgba(250,238,218,0.12);
@@ -26,7 +26,7 @@
   --r-pill: 999px;
   --r-keycap: 6px;
 
-  --font: -apple-system, 'SF Pro Text', 'SF Pro Display', system-ui, 'Segoe UI', sans-serif;
+  --font: var(--jc-font);
   --mono: 'SF Mono', ui-monospace, 'JetBrains Mono', Menlo, monospace;
   
   --text-zoom: 1;
@@ -1165,7 +1165,19 @@ body.island #island { display: flex; }
 #island .isl-row { display: flex; align-items: center; gap: 8px; }
 #island .isl-dot { display: none; flex: 0 0 6px; width: 6px; height: 6px; border-radius: 50%; background: rgb(var(--isl-acc, 245,245,247)); }
 #island[data-state]:not([data-state='idle']) .isl-dot { display: block; }
-#island .isl-word { font-size: 12px; font-weight: 600; letter-spacing: .01em; line-height: 16px; color: #FAEEDA; white-space: nowrap; }
+/* Listening: bars that move in place of the dot. Reading: the look sign, only while the screen is being read. */
+#island .isl-bars, #island .isl-look { display: none; flex: none; color: var(--jc-orange); }
+#island[data-state='listening']:not([data-state='idle']) .isl-dot, #island[data-state='reading']:not([data-state='idle']) .isl-dot { display: none; }
+#island[data-state='listening'] .isl-bars { display: flex; align-items: center; gap: 3px; height: 18px; }
+#island .isl-bars i { width: 3px; height: 16px; border-radius: 2px; background: currentColor; transform-origin: 50% 50%; animation: isl-wave .9s ease-in-out infinite; }
+#island .isl-bars i:nth-child(2) { animation-delay: .15s; }
+#island .isl-bars i:nth-child(3) { animation-delay: .3s; }
+#island .isl-bars i:nth-child(4) { animation-delay: .45s; }
+#island[data-state='reading'] .isl-look { display: block; width: 18px; height: 18px; }
+#island.unfolded .isl-bars, #island.unfolded .isl-look { display: none; }
+@keyframes isl-wave { 0%, 100% { transform: scaleY(.4); } 50% { transform: scaleY(1); } }
+@media (prefers-reduced-motion: reduce) { #island .isl-bars i { animation: none; } }
+#island .isl-word { font-size: 14px; font-weight: 500; line-height: 18px; color: #FAEEDA; white-space: nowrap; }
 #island .isl-word:empty { display: none; }
 #island .isl-line { font-size: 13px; line-height: 1.38; color: #DCD1C0; max-width: 440px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
 #island .isl-line:empty { display: none; }
@@ -1174,11 +1186,11 @@ body.island #island { display: flex; }
 #island.hands-live .isl-esc { display: flex; }
 #island .isl-esc kbd { font: 600 11px/1 var(--font); color: #FAEEDA; border: 1px solid rgba(250,238,218,.35); border-radius: 5px; padding: 3px 6px; }
 /* One accent per state: the dot and a 1 px ring. The numbers are character.island.accents in knot-spec.js; a test keeps them equal. */
-#island[data-state='listening'] { --isl-acc: 254,138,34; box-shadow: 0 8px 26px rgba(0,0,0,.42), 0 0 0 1px rgba(var(--isl-acc),.55), 0 0 18px rgba(var(--isl-acc),.25); }
-#island[data-state='thinking'] { --isl-acc: 254,198,58; box-shadow: 0 8px 26px rgba(0,0,0,.42), 0 0 0 1px rgba(var(--isl-acc),.5), 0 0 18px rgba(var(--isl-acc),.22); }
-#island[data-state='hands'] { --isl-acc: 254,198,58; box-shadow: 0 8px 26px rgba(0,0,0,.42), 0 0 0 1px rgba(var(--isl-acc),.6), 0 0 20px rgba(var(--isl-acc),.28); }
-#island[data-state='reading'] { --isl-acc: 131,191,255; box-shadow: 0 8px 26px rgba(0,0,0,.42), 0 0 0 1px rgba(var(--isl-acc),.5), 0 0 18px rgba(var(--isl-acc),.22); }
-#island[data-state='speaking'] { --isl-acc: 131,191,255; box-shadow: 0 8px 26px rgba(0,0,0,.42), 0 0 0 1px rgba(var(--isl-acc),.5), 0 0 18px rgba(var(--isl-acc),.22); }
+#island[data-state='listening'] { --isl-acc: 254,138,34; }
+#island[data-state='thinking'] { --isl-acc: 254,198,58; }
+#island[data-state='hands'] { --isl-acc: 254,198,58; }
+#island[data-state='reading'] { --isl-acc: 131,191,255; }
+#island[data-state='speaking'] { --isl-acc: 131,191,255; }
 /* Docked: no status capsule on hover, no skating chrome. */
 body.island #knot-bloom { display: none !important; }
 body.island #knot-hint { display: none !important; }

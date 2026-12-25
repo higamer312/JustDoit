@@ -17,11 +17,11 @@ test('fix 2: the Map is in the rail, Fit never hides a small map, edges end at t
   assert.doesNotMatch(html, /map-caption/);
 });
 
-test('fix 6: one type scale, nothing below 11 px', () => {
+test('fix 6: one type scale, nothing below 13 px', () => {
   const sizes = [...css.matchAll(/font(?:-size)?:\s*([0-9]+)px/g)].map(m => Number(m[1]));
   assert.ok(sizes.length > 10);
-  assert.ok(sizes.every(n => n >= 11), 'smallest is ' + Math.min(...sizes));
-  assert.deepEqual([...new Set(sizes)].sort((a, b) => a - b), [11, 12, 13, 15, 20, 26]);
+  assert.ok(sizes.every(n => n >= 13), 'smallest is ' + Math.min(...sizes));
+  assert.deepEqual([...new Set(sizes)].sort((a, b) => a - b), [13, 14, 15, 16, 20, 28]);
 });
 
 test('fix 7: success fades as a toast, errors stay on the row, the line clears on a page change', () => {

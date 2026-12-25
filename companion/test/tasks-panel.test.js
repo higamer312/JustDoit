@@ -232,7 +232,7 @@ test('7. built on the pill: one element, the same words and timing, no model cal
   assert.match(r, /window\.NusTaskPanel\.create\(\{\s*doc: document,\s*host: islandEl,/, 'it lives inside the pill');
   assert.match(r, /islandGrowTo\(taskPanel && taskPanel\.open \? ISLAND\.panel : heldWidth\(islandNaturalWidth\(\)\)\)/, 'through the pill\'s own move, so its timing');
   assert.match(read('companion/renderer/knot-spec.js'), /panel: 460,/);
-  assert.match(r, /listening: 'Listening, release to send', transcribing: 'Thinking'/, 'its words unchanged');
+  assert.match(r, /listening: 'Listening', transcribing: 'Thinking'/, 'its words unchanged');
   assert.match(r, /if \(islandOn && taskPanel && taskPanel\.available\(\)\) \{ taskPanel\.toggle\(\); return; \}/, 'Pip in the pill unfolds it');
   assert.doesNotMatch(panel, /innerHTML|insertAdjacentHTML|outerHTML/, 'a task\'s words never go in as markup');
   assert.doesNotMatch(panel, /nus\.|ipcRenderer|fetch\(|llm|complete\(/, 'no model and no channel of its own');

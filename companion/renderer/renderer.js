@@ -2873,7 +2873,7 @@
   islandEl.id = 'island';
   islandEl.setAttribute('role', 'status');
   islandEl.setAttribute('aria-live', 'polite');
-  islandEl.innerHTML = '<span class="isl-text"><span class="isl-row"><i class="isl-dot" aria-hidden="true"></i><b class="isl-word"></b></span><span class="isl-step"></span><span class="isl-line"></span></span><span class="isl-count"></span><span class="isl-esc" aria-hidden="true"><kbd>Esc</kbd>to stop</span><span class="isl-bar" aria-hidden="true"><i></i></span><span class="isl-slot"></span>';
+  islandEl.innerHTML = '<span class="isl-text"><span class="isl-row"><i class="isl-dot" aria-hidden="true"></i><b class="isl-word"></b><span class="isl-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span><svg class="isl-look" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="3"/></svg></span><span class="isl-step"></span><span class="isl-line"></span></span><span class="isl-count"></span><span class="isl-esc" aria-hidden="true"><kbd>Esc</kbd>to stop</span><span class="isl-bar" aria-hidden="true"><i></i></span><span class="isl-slot"></span>';
   islandEl.style.width = ISLAND.idle + 'px';
   document.body.insertBefore(islandEl, document.body.firstChild);
   const islWord = islandEl.querySelector('.isl-word'), islLine = islandEl.querySelector('.isl-line');
@@ -2985,7 +2985,7 @@
   }
   // The words, in the order they outrank each other: the key held, Hands at
   // work (its spoken line rides under the word), the voice, a guide step, thought.
-  const ISLAND_WORDS = { listening: 'Listening, release to send', transcribing: 'Thinking', reading: 'Reading', thinking: 'Thinking', keeping: 'Keeping', unwinding: 'Pointing', pointing: 'Pointing', nudging: 'Note', explaining: 'Answering', done: 'Done' };
+  const ISLAND_WORDS = { listening: 'Listening', transcribing: 'Thinking', reading: 'Reading your screen', thinking: 'Thinking', keeping: 'Keeping', unwinding: 'Pointing', pointing: 'Pointing', nudging: 'Note', explaining: 'Explaining', done: 'Done' };
   const ISLAND_TONES = { listening: 'listening', transcribing: 'thinking', reading: 'reading', thinking: 'thinking', keeping: 'thinking', unwinding: 'thinking', pointing: 'thinking', nudging: 'thinking', explaining: 'thinking', done: 'thinking' };
   let handsState = { active: false, waiting: false };
   let lastIslandState = 'idle';
@@ -2994,7 +2994,7 @@
     lastIslandState = state;
     let word = '', tone = 'idle';
     if (pttHeld || guideState === 'listening' || state === 'listening') { word = ISLAND_WORDS.listening; tone = 'listening'; }
-    else if (handsState.active) { word = handsState.waiting ? 'Hands is waiting for you' : 'Hands is working'; tone = 'hands'; }
+    else if (handsState.active) { word = handsState.waiting ? 'Pip needs a yes' : 'Pip is working'; tone = 'hands'; }
     else if (speakingNow) { word = 'Speaking'; tone = 'speaking'; }
     else if (guideState && ISLAND_WORDS[guideState]) { word = ISLAND_WORDS[guideState]; tone = ISLAND_TONES[guideState]; }
     else if (state === 'thinking') { word = 'Thinking'; tone = 'thinking'; }

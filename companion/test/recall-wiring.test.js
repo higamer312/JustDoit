@@ -43,7 +43,7 @@ test('Home: the notes folder is a setting, imports and forget are wired, and the
   const preload = read('companion/home/preload.js');
   assert.match(preload, /'home:recall'/);
   const html = read('companion/home/index.html');
-  assert.match(html, /<h3>What Just Click knows about you<\/h3>/);
+  assert.match(html, /<h3 [^>]*>What Just Click knows about you<\/h3>/);
   for (const id of ['recall-counts', 'recall-vault', 'recall-import-folder', 'recall-import-file', 'recall-forget']) assert.ok(html.includes('id="' + id + '"'), id);
   assert.match(html, /Forget all imported chats/);
   const homeJs = read('companion/home/home.js');
@@ -90,7 +90,7 @@ test('v2 wiring: export watcher (off switch, never in smoke), meaning search, in
   assert.match(mc, /extensions: \['zip', 'json', 'md'\]/);
   const html = read('companion/home/index.html');
   for (const id of ['recall-watch', 'recall-watch-folder', 'topics-card', 'topics-refresh', 'topics-list']) assert.ok(html.includes('id="' + id + '"'), id);
-  assert.match(html, /<h3>Topics <span class="badge">beta<\/span><\/h3>/);
+  assert.match(html, /<h3 [^>]*>Topics <span class="badge">beta<\/span><\/h3>/);
   const cfg = read('electron-builder.companion.config.js');
   assert.match(cfg, /from: 'vendor\/embed-models', to: 'embed-models'/);
   assert.match(cfg, /'node_modules\/onnxruntime-node\/\*\*'/);

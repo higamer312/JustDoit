@@ -28,6 +28,9 @@
     };
   }
 
+  // n counts the step being done, not the ones finished (supervisor.js, 'step').
+  function stepWord(p) { return 'Step ' + Math.min(p.total, Math.max(1, Number(p.n) || 1)) + ' of ' + p.total; }
+
   // word and tone: what the island code worked out. Returns what the pill shows.
   // Your own key wins over everything; then a task that wants you; then a task at work.
   function dress({ word, tone, hands, tasks, flash, now }) {
@@ -36,11 +39,11 @@
     if (tone === 'listening') return { word, tone, step: '', bar: null, esc: false, count: '' };
     if (f.needs || h.waiting) {
       const own = !f.needs || f.needs.executor === 'hands';
-      return { word: own ? 'Hands is waiting for you' : 'Waiting for you', tone: 'needs', step: f.needs ? P.cardTitle(f.needs) : '', bar: null, esc: false, count: '' };
+      return { word: own ? 'Pip needs a yes' : 'Pip needs you', tone: 'needs', step: f.needs ? P.cardTitle(f.needs) : '', bar: null, esc: false, count: '' };
     }
     if (h.active || f.running) {
       const t = f.running, own = !t || t.executor === 'hands';
-      return { word: own ? 'Hands is working' : 'Working', tone: 'hands', step: t ? P.cardLine(t) : '', bar: t ? P.progressOf(t) : null, esc: !!h.active, count: '' };
+      return { word: t && P.progressOf(t) != null ? stepWord(t.progress) : own ? 'Pip is working' : 'Working', tone: 'hands', step: t ? P.cardLine(t) : '', bar: t ? P.progressOf(t) : null, esc: !!h.active, count: '' };
     }
     if (flash && !(now >= flash.until)) return { word: flash.word, tone: flash.tone, step: flash.step || '', bar: null, esc: false, count };
     return { word, tone, step: '', bar: null, esc: false, count };

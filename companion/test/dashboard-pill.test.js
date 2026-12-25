@@ -150,28 +150,28 @@ test('the menu opens where the brief says, and Esc and the mouse leaving close i
 const running = (over) => Object.assign({ id: 'b', state: 'running', executor: 'hands', goal: 'To-do list in Notepad', progress: { n: 4, total: null, line: 'Typing into "Untitled - Notepad"' } }, over);
 
 test('during a Hands task: the word, the step, Esc to stop, and no invented bar', () => {
-  const v = Pill.dress({ word: 'Hands is working', tone: 'hands', hands: { active: true }, tasks: [running()], now: 0 });
-  assert.deepEqual(v, { word: 'Hands is working', tone: 'hands', step: 'Typing into "Untitled - Notepad"', bar: null, esc: true, count: '' });
+  const v = Pill.dress({ word: 'Pip is working', tone: 'hands', hands: { active: true }, tasks: [running()], now: 0 });
+  assert.deepEqual(v, { word: 'Pip is working', tone: 'hands', step: 'Typing into "Untitled - Notepad"', bar: null, esc: true, count: '' });
 });
 
 test('a bar only when the steps are really known', () => {
   const v = Pill.dress({ word: '', tone: 'idle', hands: {}, tasks: [running({ executor: 'code', progress: { n: 3, total: 4, line: 'Pulling the methods' } })], now: 0 });
-  assert.equal(v.word, 'Working');
+  assert.equal(v.word, 'Step 3 of 4');
   assert.equal(v.bar, 0.75);
   assert.equal(v.esc, false, 'Esc stops Hands; another executor has not said it can');
 });
 
 test('with the task list off, Hands still shows its word and Esc, with no step', () => {
-  const v = Pill.dress({ word: 'Hands is working', tone: 'hands', hands: { active: true }, tasks: [], now: 0 });
+  const v = Pill.dress({ word: 'Pip is working', tone: 'hands', hands: { active: true }, tasks: [], now: 0 });
   assert.equal(v.step, '');
   assert.equal(v.esc, true);
 });
 
 test('needs you: the white ring, the task\'s name on the pill, the question on the card', () => {
   const needs = running({ state: 'needs_input', question: { text: 'Close Notepad without saving?', options: [] } });
-  const v = Pill.dress({ word: 'Hands is waiting for you', tone: 'hands', hands: { active: true, waiting: true }, tasks: [needs], now: 0 });
+  const v = Pill.dress({ word: 'Pip needs a yes', tone: 'hands', hands: { active: true, waiting: true }, tasks: [needs], now: 0 });
   assert.equal(v.tone, 'needs');
-  assert.equal(v.word, 'Hands is waiting for you');
+  assert.equal(v.word, 'Pip needs a yes');
   assert.equal(v.step, 'To-do list in Notepad', 'the words never appear twice');
   assert.equal(v.esc, false);
   // Out of steps, the mouse already given back: still a card that waits.
@@ -180,8 +180,8 @@ test('needs you: the white ring, the task\'s name on the pill, the question on t
 });
 
 test('your own key outranks a task', () => {
-  const v = Pill.dress({ word: 'Listening, release to send', tone: 'listening', hands: { active: true }, tasks: [running()], now: 0 });
-  assert.equal(v.word, 'Listening, release to send');
+  const v = Pill.dress({ word: 'Listening', tone: 'listening', hands: { active: true }, tasks: [running()], now: 0 });
+  assert.equal(v.word, 'Listening');
   assert.equal(v.step, '');
 });
 
@@ -357,8 +357,8 @@ test('the home view follows the task events and the pill\'s word as they come', 
   assert.equal(r.$('#d-now').children[0].dataset.id, 'b');
   r.h.onTask({ type: 'step', task: running({ createdAt: '1', progress: { n: 5, line: 'Pressing Enter' } }) });
   assert.match(r.$('#d-now').children[0].textContent, /Pressing Enter/);
-  r.h.onKnot({ word: 'Hands is working', tone: 'hands', step: 'Pressing Enter', bar: null, esc: true, accent: '1,2,3' });
-  assert.equal(r.$('#d-word').textContent, 'Hands is working');
+  r.h.onKnot({ word: 'Pip is working', tone: 'hands', step: 'Pressing Enter', bar: null, esc: true, accent: '1,2,3' });
+  assert.equal(r.$('#d-word').textContent, 'Pip is working');
   assert.equal(r.$('#d-pill').dataset.state, 'hands');
   assert.equal(r.$('#d-pill').style['--isl-acc'], '1,2,3');
   assert.equal(r.$('#d-esc').hidden, false);

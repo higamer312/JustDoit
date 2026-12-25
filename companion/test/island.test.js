@@ -42,7 +42,7 @@ test('docked, Pip rides the right end of a pill at the top centre and never wand
 test('words go into the pill, cards drop below it, and the pill is masked out of screenshots', () => {
   const r = read('companion/renderer/renderer.js');
   assert.match(r, /if \(islandOn\) \{ islandLine\(p\.text, Number\(p\.ms\) \|\| 7000\);/, 'the live You: line and the first sentence land in the pill');
-  assert.match(r, /else if \(handsState\.active\) \{ word = handsState\.waiting \? 'Hands is waiting for you' : 'Hands is working'; tone = 'hands'; \}/, 'Hands at work reads Hands is working, or waiting for you on a card');
+  assert.match(r, /else if \(handsState\.active\) \{ word = handsState\.waiting \? 'Pip needs a yes' : 'Pip is working'; tone = 'hands'; \}/, 'Hands at work reads Pip is working, or waiting for you on a card');
   assert.match(r, /function placeSlot\(el\) \{\s*if \(islandOn\) \{/, 'cards by Pip drop below the pill');
   assert.match(r, /el\.style\.top = \(b\.bottom \+ ISLAND\.drop\) \+ 'px';/);
   assert.match(r, /el\.style\.left = Math\.max\(8, Math\.round\(\(W - bw\) \/ 2\)\) \+ 'px';/, 'the card sits on the screen\'s centre line, under the pill');
@@ -71,7 +71,7 @@ test('the state word sits at the left with one accent, Pip at the right, on Clic
   assert.ok(html.indexOf('isl-dot') < html.indexOf('isl-word'), 'the accent dot sits before the word');
   assert.match(html, /isl-esc[^<]*<kbd>Esc<\/kbd>to stop/, 'Esc to stop lives in the pill');
   assert.match(css, /#island\.hands-live \.isl-esc \{ display: flex; \}/, 'shown only while Hands has the mouse');
-  assert.match(r, /listening: 'Listening, release to send', transcribing: 'Thinking'/, 'the four words from the picks');
+  assert.match(r, /listening: 'Listening', transcribing: 'Thinking'/, 'the four words from the picks');
   assert.match(r, /else if \(speakingNow\) \{ word = 'Speaking'; tone = 'speaking'; \}/);
   assert.match(r, /if \(pttHeld \|\| guideState === 'listening' \|\| state === 'listening'\) \{ word = ISLAND_WORDS\.listening; tone = 'listening'; \}/, 'the held key outranks everything');
   assert.match(spec, /open: \{ over: 1\.07, snap: \.017, settle: \.07 \}/, '70 ms open with one frame past the target');

@@ -1,23 +1,20 @@
 /* What the pill wears during a task, and the options menu. The base pill is in
-   styles.css. No accent is named here but the needs-you white, which is the task
-   panel's own: every other ring and dot reads --isl-acc, which comes from the
+   styles.css. No accent is named here but progress orange and the needs-you ivory, which is the task
+   panel's own: every dot reads --isl-acc, which comes from the
    spec or, until the spec names one, from the rules in styles.css. */
 #island.live { pointer-events: auto; }
-#island[data-state]:not([data-state='idle']):not([data-state='needs']) {
-  box-shadow: 0 8px 26px rgba(0,0,0,.42), 0 0 0 1px rgba(var(--isl-acc, 214,219,234), .55), 0 0 18px rgba(var(--isl-acc, 214,219,234), .25);
-}
-#island[data-state='needs'] { --isl-acc: 250,238,218; box-shadow: 0 8px 26px rgba(0,0,0,.42), 0 0 0 1.5px #FAEEDA, 0 0 18px rgba(250,238,218,.2); }
+#island[data-state='needs'] { --isl-acc: 250,238,218; box-shadow: 0 8px 26px rgba(0,0,0,.42), 0 0 0 1.5px #FAEEDA; }
 #island.has-step { align-items: center; }
 #island.can-unfold .isl-text { cursor: pointer; }
 
 /* The second line: what Hands is doing right now. */
-#island .isl-step { display: none; padding-left: 14px; max-width: 360px; font-size: 12px; line-height: 16px; color: #DCD1C0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#island .isl-step { display: none; padding-left: 14px; max-width: 360px; font-size: 13px; line-height: 17px; color: var(--jc-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #island.has-step .isl-step { display: block; }
 #island.has-step .isl-text { padding-top: 6px; padding-bottom: 7px; }
 #island.has-bar .isl-text { padding-top: 5px; padding-bottom: 10px; }
 #island .isl-bar { display: none; position: absolute; left: 28px; right: 52px; bottom: 3px; height: 2px; border-radius: 1px; background: rgba(250,238,218,.16); overflow: hidden; }
 #island.has-bar .isl-bar { display: block; }
-#island .isl-bar i { display: block; height: 100%; border-radius: 1px; background: rgb(var(--isl-acc, 214,219,234)); }
+#island .isl-bar i { display: block; height: 100%; border-radius: 1px; background: var(--jc-orange); }
 #island .isl-count { display: none; flex: none; align-self: center; margin: 0 8px 0 0; padding: 2px 7px; border: 1px solid rgba(250,238,218,.3); border-radius: 10px; font-size: 11.5px; font-weight: 600; line-height: 15px; color: #FAEEDA; white-space: nowrap; }
 #island.has-count .isl-count { display: block; }
 /* Unfolded, the cards carry all of this. */
