@@ -65,19 +65,23 @@
     function down(e) {
       if (!drawing || e.button !== 0 || held != null) return;
       e.preventDefault();
-      clearTimeout(idle);
+      wait();   // held still for that long, the release was lost: the screen comes back
       held = e.pointerId;
       try { el.setPointerCapture(held); } catch (_) { /* a pointer already gone */ }
       draw([[e.clientX, e.clientY]]);
     }
     function move(e) {
       if (held !== e.pointerId) return;
+      // The button is already up and nothing said so: that was the end of the stroke.
+      if (e.buttons === 0) { up(e); return; }
+      wait();
       const last = pts[pts.length - 1];
       if (Math.hypot(e.clientX - last[0], e.clientY - last[1]) < 2) return;
       draw(pts.concat([[e.clientX, e.clientY]]));
     }
     function up(e) {
       if (held !== e.pointerId) return;
+      clearTimeout(idle);
       held = null;
       const tap = isTap(pts);
       rest();
