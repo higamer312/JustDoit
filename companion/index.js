@@ -6114,10 +6114,9 @@ function tourStart(from) {
   // The screen works: what was remembered about asking for it is over.
   if (IS_MAC && macPermStatus().screen === 'granted') for (const k of ['perms_screen_asked', 'perms_auto_restarted']) if (saved[k]) hooks.tourPrefs.set(k, false);
   // Mac, a tour started from Home (or picked up after a restart): what is still off comes first.
-  // Picked up after the screen's restart, the card also comes back for the one it had not reached.
-  const resumed = from === 'resume';
+  // Accessibility alone never brings the card back: it is optional, and asked for when a click needs it.
   if (saved.tour_resume) hooks.tourPrefs.set('tour_resume', false);
-  if (IS_MAC && (macPermsNeeded() || (resumed && macPermStatus().accessibility === 'denied'))) { tourPermsCard(true); return; }
+  if (macPermsNeeded()) { tourPermsCard(true); return; }
   tourCardOut();
 }
 // The first-run hello (companion/src/hello.js): the note typed live into a Notepad window the
