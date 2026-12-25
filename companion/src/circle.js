@@ -89,9 +89,16 @@ function aim({ points, tap, ocr, aspect = 1.6 }) {
   // A line under the words, a scribble over them or an open hook goes round nothing: then it is
   // what the stroke's own box covers, and for a flat stroke the words standing on it.
   if (!hits.length) {
-    const reach = drawn.h * 3 < drawn.w / aspect ? grow({ x: drawn.x, y: drawn.y - 0.03, w: drawn.w, h: drawn.h + 0.03 }, 0.004, 0.004) : drawn;
+    // Flat by the eye: it rises less than a third of its length (a hand's underline is never level).
+    const flat = drawn.h * 3 < drawn.w * aspect;
+    const reach = flat ? grow({ x: drawn.x, y: drawn.y - 0.03, w: drawn.w, h: drawn.h + 0.03 }, 0.004, 0.004) : drawn;
     inside = (w) => holds(reach, w.x + w.w / 2, w.y + w.h / 2);
     hits = pick(lines, inside);
+    // An underline is under one line: the one with most words over it, and of two, the nearer.
+    if (flat && hits.length > 1) {
+      const mid = drawn.y + drawn.h / 2, off = (h) => Math.abs(h.line.box.y + h.line.box.h - mid);
+      hits = hits.sort((a, b) => b.words.length - a.words.length || off(a) - off(b)).slice(0, 1);
+    }
   }
   if (!hits.length) return { box: grow(drawn, 0.004, 0.004), text: '', label: NO_WORDS, choices: [], words: false };
   return found(hits.map((h) => h.line), hits.map((h) => h.words), union([drawn, ...hits.map((h) => union(h.words))]));
@@ -103,7 +110,9 @@ function found(lines, words, box) {
   const order = lines.map((l, i) => ({ l, ws: words[i], text: words[i].map((w) => w.t).join(' ') })).sort((a, b) => a.l.box.y - b.l.box.y || a.l.box.x - b.l.box.x);
   const text = order.map((o) => o.text).join('\n').slice(0, TEXT_CHARS);
   const out = { box: grow(box, 0, 0), text, label: clip(order[0].text, LABEL_CHARS), choices: [], words: true };
-  const starts = order.filter((o) => problemNumber(o.l.text) != null);
+  // A numbered line counts when its number is inside the circle, or most of the line is. Two ends of
+  // lines are only the words that were circled.
+  const starts = order.filter((o) => problemNumber(o.l.text) != null && (o.ws[0] === o.l.words[0] || o.ws.length >= o.l.words.length * 0.6));
   if (starts.length >= 2 && starts.length <= MAX_CHOICES) {
     out.choices = starts.map((s) => {
       // Its own lines: from its number down to the next one, in its own column.
@@ -114,10 +123,33 @@ function found(lines, words, box) {
       // A graph under a problem has no words of its own: the box runs on to the next problem, or to the end of the circle.
       const foot = next ? next.l.box.y - 0.004 : Math.max(own.y + own.h, box.y + box.h);
       const right = side ? side.l.box.x - 0.01 : Math.max(own.x + own.w, box.x + box.w);
-      return { label: clip('Number ' + problemNumber(s.l.text) + ': ' + s.l.text.replace(/^\s*(?:(?:problem|question|exercise)\s+\d{1,3}[.:)]?|\(?\d{1,3}[.)])\s*/i, ''), LABEL_CHARS).replace(/: ?$/, ''), text: mine.map((o) => o.l.text).join('\n').slice(0, TEXT_CHARS), box: { x: own.x, y: own.y, w: Math.max(0.01, right - own.x), h: Math.max(0.01, foot - own.y) } };
+      return { number: Number(problemNumber(s.l.text)), label: clip('Number ' + problemNumber(s.l.text) + ': ' + s.l.text.replace(/^\s*(?:(?:problem|question|exercise)\s+\d{1,3}[.:)]?|\(?\d{1,3}[.)])\s*/i, ''), LABEL_CHARS).replace(/: ?$/, ''), text: mine.map((o) => o.l.text).join('\n').slice(0, TEXT_CHARS), box: { x: own.x, y: own.y, w: Math.max(0.01, right - own.x), h: Math.max(0.01, foot - own.y) } };
     });
   }
   return out;
+}
+
+// "Which one do you mean?" answered aloud. -> { index, rest } or null. rest: the words are a question
+// of their own as well ("how do I start number four"), or '' when they only say which.
+const COUNT = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
+const ORDER = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth'];
+const NUMBER = '(\\d{1,3}|' + COUNT.join('|') + ')';
+const toNumber = (w) => (/^\d/.test(w) ? Number(w) : COUNT.indexOf(w) + 1);
+function spokenChoice(text, choices) {
+  const said = String(text || '').trim();
+  const t = said.toLowerCase().replace(/[^\p{L}\p{N}' ]+/gu, ' ').replace(/\s+/g, ' ').trim()
+    .replace(/^(?:(?:um|uh|ok|okay|i mean|i meant|it's|it is|just|the) )+/, '').replace(/ please$/, '');
+  const at = (test) => { const i = choices.findIndex(test); return i < 0 ? null : i; };
+  const only = (index) => (index == null ? null : { index, rest: '' });
+  if (/^(?:all|both|everything|all of (?:it|them)|both of them|whole thing)$/.test(t)) return only(at((c) => c.all));
+  const numbered = choices.filter((c) => !c.all);
+  let m = new RegExp('^(?:number |problem |question |exercise )?' + NUMBER + '(?: one)?$').exec(t);
+  if (m) return only(at((c) => c.number === toNumber(m[1])));
+  m = new RegExp('^(' + ORDER.join('|') + '|last)(?: one| problem| question)?$').exec(t);
+  if (m) { const i = m[1] === 'last' ? numbered.length - 1 : ORDER.indexOf(m[1]); return numbered[i] ? only(choices.indexOf(numbered[i])) : null; }
+  const named = new Set();
+  for (const hit of t.matchAll(new RegExp('\\b(?:number|problem|question|exercise) ' + NUMBER + '\\b', 'g'))) { const i = at((c) => c.number === toNumber(hit[1])); if (i != null) named.add(i); }
+  return named.size === 1 ? { index: [...named][0], rest: said } : null;
 }
 
 // Anything there at all? Counts the dots that differ from the background, so a thin graph on white
@@ -199,4 +231,4 @@ function askText(sel, question) {
     'Question: ' + String(question).slice(0, 500);
 }
 
-module.exports = { aim, cleanPoints, hasInk, layout, compose, wordsNear, pixels, problemNumber, askText, SYSTEM, NO_WORDS, BAR };
+module.exports = { aim, spokenChoice, cleanPoints, hasInk, layout, compose, wordsNear, pixels, problemNumber, askText, SYSTEM, NO_WORDS, BAR };
