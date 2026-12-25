@@ -263,6 +263,13 @@ func key(_ code: CGKeyCode, down: Bool, flags: CGEventFlags) {
   e.flags = flags
   e.post(tap: .cghidEventTap)
 }
+// A key posted with a modifier flag leaves macOS believing that modifier is held, for the person's
+// next click too, until something lets it go (seen on a real Mac, 2026-12-25).
+func letGo(_ codes: [CGKeyCode]) {
+  sleepMs(8)
+  for c in codes { key(c, down: false, flags: CGEventFlags()) }
+  sleepMs(8)
+}
 func chord(_ vks: [Int]) {
   var flags = CGEventFlags()
   for v in vks { if let f = MOD_FLAGS[v] { flags.insert(f) } }
@@ -278,6 +285,7 @@ func chord(_ vks: [Int]) {
     sleepMs(8)
     key(k, down: false, flags: flags)
   }
+  letGo(vks.compactMap { MOD_KEYS[$0] })
 }
 // One character (all its UTF-16 units, up to 20) as a key down and up carrying that text.
 func typeCharacter(_ ch: Character) {
@@ -310,6 +318,7 @@ func paste(_ text: String) -> Bool {
   key(0x09, down: true, flags: .maskCommand)
   sleepMs(8)
   key(0x09, down: false, flags: .maskCommand)
+  letGo([0x37])
   // The app reads the clipboard a moment after the key (a browser later than an editor).
   pump(450)
   pb.clearContents()

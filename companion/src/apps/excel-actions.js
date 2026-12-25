@@ -12,18 +12,26 @@ const REACHES_OUT = /^[=+@-].*\b(?:WEBSERVICE|IMAGE|HYPERLINK|CALL|REGISTER(?:\.
 const STOPPED = { ok: false, report: 'stopped' };
 const clean = (v) => String(v == null ? '' : v).replace(/[\t\r\n]+/g, ' ').trim();
 const clip = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
-const NO_EXCEL = 'Excel did not answer (it may be in the middle of editing a cell, or macOS may not allow Just Click to control it). Nothing was typed. Press escape once and try again, or click and type instead';
+const NO_EXCEL = 'Excel did not answer (a window may be open in it, or macOS may not allow Just Click to control it). Nothing was typed. Look at the screen, or click and type instead';
 
 function sheetActions({ excel, hands, keyTarget, wrongWindow, sleep }) {
   // Stop is asked again after every wait (AGENTS.md).
   const stopped = (ctx) => Boolean(ctx && ctx.stopped && ctx.stopped());
   const elsewhere = (ctx) => (isExcel(ctx && ctx.fg) ? wrongWindow(ctx) : 'Excel is not in front; use open_app for it first');
+  // Excel answers while a cell is being typed in, as if it were empty. The focus tells: a text area
+  // then, the grid otherwise. Someone's half-typed cell is left alone.
+  const EDITING = { ok: false, report: 'a cell is being edited right now, so nothing was typed. Look at the screen; the user may be typing in it' };
+  async function editing() {
+    try { const r = await hands.request('ax.focused', {}, 900); return Boolean(r && r.element && /^AXText(?:Area|Field)$/.test(String(r.element.role || ''))); } catch (_) { return false; }
+  }
   return {
     async cell(args, ctx) {
       const at = parseRef(args.ref);
       if (!at) return { ok: false, report: '"' + clip(clean(args.ref), 30) + '" is not a cell address like B2 or B2:C9' };
       const wrong = elsewhere(ctx);
       if (wrong) return { ok: false, refused: 'window', report: wrong };
+      if (await editing()) return EDITING;
+      if (stopped(ctx)) return STOPPED;
       const got = await excel.select(at.ref);
       if (stopped(ctx)) return STOPPED;
       if (!got) return { ok: false, report: NO_EXCEL };
@@ -45,6 +53,8 @@ function sheetActions({ excel, hands, keyTarget, wrongWindow, sleep }) {
       const wrong = elsewhere(ctx);
       if (wrong) return { ok: false, refused: 'window', report: wrong };
       const to = span(start.c0, start.r0, start.c0 + wide - 1, start.r0 + rows.length - 1);
+      if (await editing()) return EDITING;
+      if (stopped(ctx)) return STOPPED;
       const before = await excel.cells(to.ref);
       if (stopped(ctx)) return STOPPED;
       if (!before) return { ok: false, report: NO_EXCEL };
