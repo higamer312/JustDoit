@@ -21,6 +21,12 @@
   nothing may start while `isOn()` is false.
 - Start every helper process through `track()` in `src/children.js`, so Quit ends it. Never end a process by its name:
   the person may run their own OpenCode, Claude Code or Codex. To restart, call `hooks.restartApp()` (`src/leave.js`).
+- Updates are `src/update/`. A download counts only if the update file beside it is signed by a key in `key.js` and the hash matches. The new
+  copy goes in after the app and all its helpers have closed, never while one runs, and never by ending a process. Never put the private key in
+  the repository, a chat or a GitHub setting.
+- Every public version needs a higher number in `package.json`: the updater compares only that, not the release's tag. After building the dmg
+  run `npm run update:file` on the Mac that holds the key, and put both files on the release. Without the second file nobody is offered it.
+  Mark a bad version "DO NOT download" in its title and the updater skips it.
 - Colours come from the Just Click palette: gold `#FEC63A` for the one main action, charcoal text on gold.
   State colours live in `companion/renderer/knot-spec.js`; a test keeps the CSS equal to them.
 - Keep `LICENSE`, `THIRD-PARTY.md` and the credit to the original in the README and in Settings.

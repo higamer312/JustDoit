@@ -2405,6 +2405,13 @@ function notifyDesktopState() {
 // -------- tray --------
 // Island mode: the setting, or NUS_ISLAND=1 for a session that starts in it.
 function islandOn() { return store.getSettings().knotIsland === true || process.env.NUS_ISLAND === '1'; }
+// One line in the menu when a new version is out or waiting (src/update).
+function updateMenu() {
+  const u = hooks.updateState ? hooks.updateState() : null;
+  if (u && u.phase === 'ready') return [{ label: 'Restart and update to ' + u.version, click: () => { Promise.resolve(hooks.installUpdate()).catch((e) => console.log('[update] ' + e.message)); } }];
+  if (u && u.phase === 'available') return [{ label: 'Version ' + u.version + ' is out', click: () => { if (hooks.showSettings) hooks.showSettings('updates'); } }];
+  return [];
+}
 function updateTrayMenu() {
   if (!tray) return;
   if (IS_MAC) tray.setImage(menuBarIcon(isOn()));
@@ -2417,6 +2424,7 @@ function updateTrayMenu() {
       ...(back ? [{ label: 'Turn off until I turn it on', click: disableCompanion }] : []),
       { type: 'separator' },
       { label: 'Open the dashboard', click: () => { if (hooks.showDesktop) hooks.showDesktop(); } },
+      ...updateMenu(),
       { label: 'Restart Just Click', click: () => hooks.restartApp() },
       { label: 'Quit Just Click', click: () => app.quit() },
     ]));
@@ -2449,6 +2457,7 @@ function updateTrayMenu() {
     { label: 'Open the dashboard', click: () => { if (hooks.showDesktop) hooks.showDesktop(); } },
     { label: 'My week' + trayStreakWords(' (', ')'), click: () => { if (typeof hooks.showMyNus === 'function') hooks.showMyNus(); } },
     { type: 'separator' },
+    ...updateMenu(),
     { label: 'Restart Just Click', click: () => hooks.restartApp() },
     { label: 'Quit Just Click', click: () => app.quit() },
   ]));
@@ -7825,6 +7834,8 @@ function initCompanion(providedHooks = {}) {
       permsOpen();
     },
     permsAfterUpdate: macPermsAfterUpdate,
+    updateChanged: () => updateTrayMenu(),
+    updateWord: (version) => { if (!isOn() || !nothingGoingOn()) return false; flash('Just Click ' + version + ' is out. You can get it in Settings, Updates.', 6000); return true; },
     beforeRestart: () => tourArmResume(),
     // Quitting: Pip and the menu bar icon go first, whatever else takes longer.
     leaveScreen: () => {

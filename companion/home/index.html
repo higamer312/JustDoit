@@ -113,6 +113,12 @@
           <div class="row"><div class="row-text">Restart Just Click<small>Closes everything and opens it again. It helps after you change a Mac permission.</small></div><button type="button" id="power-restart">Restart</button></div>
           <div class="row"><div class="row-text">Quit Just Click<small>Closes Pip, this window and everything Just Click started.</small></div><button type="button" id="power-quit">Quit</button></div>
         </section>
+        <section class="set" id="updates-card" aria-labelledby="updates-card-title">
+          <h3 class="set-title" id="updates-card-title">Updates</h3>
+          <div class="row"><div class="row-text"><span id="update-title"></span><small id="update-line" role="status"></small></div><button type="button" id="update-page" class="quiet" hidden>Download page</button><button type="button" id="update-go" hidden></button></div>
+          <progress id="update-bar" class="update-bar" max="100" aria-label="Update download" hidden></progress>
+          <label class="check" id="update-auto-row"><input id="update-checks" type="checkbox">Look for new versions <small>Once a day, Just Click asks GitHub whether a new version is out. Nothing about you is sent, and nothing downloads until you say so.</small></label>
+        </section>
         <section class="set" id="plan-card" aria-labelledby="plan-card-title">
           <h3 class="set-title" id="plan-card-title">What Pip runs on</h3>
           <p class="muted">Connect your Claude or ChatGPT plan.</p>
@@ -211,6 +217,6 @@
   </main>
   <script src="../renderer/knot-spec.js"></script><script src="../renderer/knot-engine.js"></script>
   <script src="../renderer/mac-words.js"></script><script src="../renderer/talk-key.js"></script><script src="../renderer/task-panel.js"></script><script src="../renderer/quick-options.js"></script><script src="../renderer/mic-devices.js"></script><script src="now.js"></script>
-  <script src="share.js"></script><script src="map.js"></script><script src="plans.js"></script><script src="schoolwork.js"></script><script src="notes-list.js"></script><script src="home.js"></script>
+  <script src="share.js"></script><script src="map.js"></script><script src="plans.js"></script><script src="schoolwork.js"></script><script src="updates.js"></script><script src="notes-list.js"></script><script src="home.js"></script>
 </body>
 </html>
