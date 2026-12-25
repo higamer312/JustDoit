@@ -95,7 +95,8 @@ app.on('before-quit', () => assignmentCapturer.close());
 app.whenReady().then(() => assignmentCapturer.start());
 const { grayCells } = require('./src/guide/solve');
 const { createProblemGate } = require('./src/guide/problemgate');
-const { ocrJpeg, ocrWords } = require('./src/win/ocr');
+const { ocrJpeg, ocrWords, sweep: sweepReads } = require('./src/win/ocr');
+const Eyes = require('./src/eyes/mac');
 const { URL, pathToFileURL } = require('url');
 
 const DEBUG = false;
@@ -2401,7 +2402,7 @@ function updateTrayMenu() {
     ...(IS_MAC && anyNotch() && islandOn() && notchOn() ? [{ label: 'Show Pip at rest', type: 'checkbox', checked: notchRest() === 'knot', click: () => applySettingsPatch({ knotNotchRest: notchRest() === 'knot' ? 'none' : 'knot' }) }] : []),
     ...(IS_MAC && anyNotch() && islandOn() && notchOn() ? [{ label: 'Thread round the notch at rest', type: 'checkbox', checked: notchThread(), click: () => applySettingsPatch({ knotNotchThread: !notchThread() }) }] : []),
     // Mac: the permissions card again, any time (the tour asks once, right after the hello).
-    ...(IS_MAC ? [{ label: 'Screen and microphone access', click: () => permsOpen() }] : []),
+    ...(IS_MAC ? [{ label: 'Mac permissions', click: () => permsOpen() }] : []),
     { label: 'Hidden from screen sharing', type: 'checkbox', checked: captureHidden(), enabled: !(process.env.JARVIS_NO_PROTECT || process.env.NUS_NO_PROTECT), click: () => applySettingsPatch({ hideFromCapture: !captureHidden() }) },
     { label: 'Open the dashboard', click: () => { if (hooks.showDesktop) hooks.showDesktop(); } },
     { label: 'My week' + trayStreakWords(' (', ')'), click: () => { if (typeof hooks.showMyNus === 'function') hooks.showMyNus(); } },
@@ -2826,7 +2827,7 @@ let probe = null;
 function startProbe() {
   // A Mac has no probe; its quick commands start with the helper (the app list is read now, so
   // the first "open TextEdit" does not wait for it).
-  if (IS_MAC) { setTimeout(() => { try { if (macReflexReady()) { getReflex(); routeLog('quick commands: on (Mac helper), Accessibility ' + (macTrusted(true) ? 'on' : 'off')); } else routeLog('quick commands: off, no helper in this build'); } catch (e) { routeLog('quick commands: ' + e.message); } }, 1200); return; }
+  if (IS_MAC) { startEyes(); setTimeout(() => { try { if (macReflexReady()) { getReflex(); routeLog('quick commands: on (Mac helper), Accessibility ' + (macTrusted(true) ? 'on' : 'off')); } else routeLog('quick commands: off, no helper in this build'); } catch (e) { routeLog('quick commands: ' + e.message); } }, 1200); return; }
   if (process.platform !== 'win32') return;
   if (!probe) {
     probe = createProbe({ resourcesPath: process.resourcesPath, log: (m) => console.log('[probe]', m) });
@@ -2841,7 +2842,32 @@ function startProbe() {
   // No sidecar at all (script missing): the talk key falls back to the old hotkey now.
   if (probe.status().lastError && !ptt.accelerator) registerPttShortcut();
 }
-function stopProbe() { if (focusGuard && focusGuard.active()) focusGuard.stop('probe stopped'); if (probe) probe.stop(); if (hands) { hands.stop(); hands = null; } }
+// -------- Pip's eyes on a Mac --------
+// The words on the screen and the window in front, from a helper that only reads
+// (src/mac/nus-eyes, src/eyes/mac.js). Started with the Companion and ended by Off, Pause and Quit
+// (stopProbe): while Just Click is off there is no process that could read the screen.
+let eyes = null;
+function startEyes() {
+  if (!IS_MAC || !isOn()) return;
+  sweepReads(capturesDir()).catch(() => {});
+  if (!eyes) {
+    const bin = Eyes.eyesPath({ resourcesPath: process.resourcesPath, appRoot: path.join(__dirname, '..') });
+    if (!bin) { routeLog('eyes: no helper in this build, so no homework watching and no drawing'); return; }
+    eyes = Eyes.createEyes({
+      exe: MacHands.runnableHelper(bin, app.getPath('userData'), { name: Eyes.HELPER, log: (m) => console.log('[eyes]', m) }),
+      displays: () => screen.getAllDisplays(), selfPid: process.pid, log: (m) => console.log('[eyes]', m),
+    });
+    eyes.on('availability', (up) => routeLog('eyes: ' + (up ? 'up' : 'down (' + String(eyes.status().lastError || 'exited').slice(0, 80) + ')')));
+    const poke = (why) => { if (ASSIGNMENT_WATCH === 'events' && assignment && assignment.isOn()) assignment.poke(why); };
+    eyes.on('click', () => poke('click'));
+    eyes.on('scroll', () => poke('scroll'));
+  }
+  eyes.start();
+}
+function eyesReady() { return Boolean(eyes && eyes.available && isOn()); }
+// What reads the words off a picture: the Windows probe, or the Mac's eyes.
+function textReader() { return IS_MAC ? (eyesReady() ? eyes : null) : probe; }
+function stopProbe() { if (eyes) eyes.stop(); if (focusGuard && focusGuard.active()) focusGuard.stop('probe stopped'); if (probe) probe.stop(); if (hands) { hands.stop(); hands = null; } }
 function probeReady() { return Boolean(probe && probe.available); }
 
 // -------- the reflex layer (Jev) --------
@@ -4055,11 +4081,14 @@ function getProblemGate() {
 }
 function getAssignment() {
   if (assignment) return assignment;
+  // The display the homework is on: where the last window in front was, else Pip's own.
+  let workDisplayId = null;
+  const front = async () => { const fg = await getGuide().foreground(); if (fg && fg.displayId != null) workDisplayId = fg.displayId; return fg; };
   assignment = new Assignment({
-    foreground: () => getGuide().foreground(),
+    foreground: front,
     frame: async () => {
       const settings = store.getSettings();
-      const cap = await captureAssignmentDisplay(settings.knotDisplayId, { maxSide: 240, dataUrl: false, thumb: true });
+      const cap = await captureAssignmentDisplay(workDisplayId ?? settings.knotDisplayId, { maxSide: 240, dataUrl: false, thumb: true });
       if (!cap || !cap.image) return null;
       const buf = cap.image.resize({ width: FRAME_W, height: FRAME_H, quality: 'good' }).toBitmap();
       if (buf.length < FRAME_W * FRAME_H * 4) return null;
@@ -4072,6 +4101,7 @@ function getAssignment() {
       // The Knot's own corner is not the screen: with protection off it is in
       // the capture, and its animation kept the frame "moving" forever, so an
       // unsure look never got its settled follow-up (2026-09-21). Masked out.
+      if (IS_MAC && win && !win.isDestroyed() && cap.display.id !== screen.getDisplayMatching(win.getBounds()).id) return { cells };
       const f = knotFraction();
       const mw = Math.round(FRAME_W * 0.3), mh = Math.round(FRAME_H * 0.45);
       const x0 = Math.max(0, Math.min(FRAME_W - mw, Math.round(f.fx * FRAME_W - mw / 2)));
@@ -4079,10 +4109,10 @@ function getAssignment() {
       for (let y = y0; y < y0 + mh; y++) for (let x = x0; x < x0 + mw; x++) cells[y * FRAME_W + x] = 0;
       return { cells };
     },
-    capture: (opts = {}) => captureAssignment({ foreground: () => getGuide().foreground(), bubbleRect: assignmentBubbleRect, model: !!opts.model, captureDisplay: captureAssignmentDisplay, electron: { screen, nativeImage } }),
+    capture: (opts = {}) => captureAssignment({ foreground: front, bubbleRect: assignmentBubbleRect, model: !!opts.model, captureDisplay: captureAssignmentDisplay, electron: { screen, nativeImage } }),
     warm: () => getReflex().warm(),
     observeLook: reason => observeLook(m => console.log('[assignment] ' + m), reason),
-    ocr: (cap) => ocrJpeg(cap.jpeg, capturesDir(), probe),
+    ocr: (cap) => ocrJpeg(cap.jpeg, capturesDir(), textReader()),
     // Jev: same problem / different / nothing, from the OCR words, before a
     // model call. Opt-in with NUS_ASSIGNMENT_JEV=1 (and a TYPESAFE_API_KEY):
     // Pranav 2026-09-28, a full homework set ran best on the local OCR checks
@@ -4138,6 +4168,8 @@ function assignmentPulse() {
   if (ASSIGNMENT_WATCH === 'events' && probe && probe.available && probe.status && !probe.status().watching && !(guide && guide.active())) {
     probe.watch({ keys: ASSIGNMENT_KEYS, click: true, fg: true }).catch((e) => console.log('[assignment] watch failed: ' + e.message));
   }
+  // On a Mac the eyes say that something was clicked or scrolled; the pulse sees a new window or title.
+  if (eyesReady() && ASSIGNMENT_WATCH === 'events') eyes.watch();
   a.pulse().catch((e) => console.log('[assignment] ' + e.message));
 }
 function assignmentOn(source, opts) {
@@ -4155,6 +4187,7 @@ function assignmentOff() {
   if (assignmentTimer) { clearInterval(assignmentTimer); assignmentTimer = null; }
   if (assignmentPulseTimer) { clearInterval(assignmentPulseTimer); assignmentPulseTimer = null; }
   if (probe && probe.status && probe.status().watching && !(guide && guide.active())) probe.unwatch().catch(() => {});
+  if (eyes) eyes.unwatch();
   if (!assignment || (!assignment.isOn() && !assignment.view)) { flash('Assignment mode is already off.', 2500); return; }
   assignment.stop();
 }
@@ -4258,7 +4291,9 @@ function getWalkthroughs() {
 // In-process grab only when the worker is unavailable.
 const KNOT_MASK_DIP = 100;
 function overlayMasks() {
-  if (captureHidden() || !win || win.isDestroyed()) return [];
+  // From macOS 15.4 a window that asks to be left out of captures is captured all the same
+  // (Apple, developer.apple.com/forums/thread/792152), so on a Mac our own words are always painted out.
+  if ((captureHidden() && !IS_MAC) || !win || win.isDestroyed()) return [];
   const masks = [];
   const rect = (x0, y0, x1, y1) => {
     const p = screenPoints().dipToScreen({ x: Math.round(x0), y: Math.round(y0) });
@@ -4303,7 +4338,7 @@ async function guideWords(cap) {
   } catch (e) { console.log('[guide] marks: sharp capture failed, reading the model picture:', e.message); }
   if (!jpeg) throw new Error('no picture to read');
   const t0 = Date.now();
-  const words = await ocrWords(jpeg, capturesDir(), probe);
+  const words = await ocrWords(jpeg, capturesDir(), textReader());
   console.log('[guide] marks: ' + words.lines.length + ' lines of words read in ' + (Date.now() - t0) + 'ms (' + words.width + 'x' + words.height + ')');
   // The picture these boxes are in, for a second read of what this one left out.
   Object.defineProperty(words, 'picture', { value: jpeg, enumerable: false });
@@ -4328,7 +4363,7 @@ async function guideReread(words) {
   const findMs = Date.now() - t0;
   if (!sheet) { console.log('[guide] marks: second read: no missed lines (' + findMs + ' ms)'); return null; }
   const png = nativeImage.createFromBitmap(sheet.buf, { width: sheet.width, height: sheet.height }).toPNG();
-  const read = await ocrWords(png, capturesDir(), probe, '.png');
+  const read = await ocrWords(png, capturesDir(), textReader(), '.png');
   const back = readSheet(read, sheet);
   const merged = mergeReread(words, sheet, back);
   console.log('[guide] marks: second read of ' + sheet.rows.length + ' missed line(s): ' + merged.lines + ' put in (' + merged.words + ' words), ' + findMs + ' ms to find them, ' + (Date.now() - t0) + ' ms in all');
@@ -4368,7 +4403,7 @@ async function findOnScreen(text, source, heardAt) {
   if ((agent && agent.active()) || (assignment && assignment.isOn())) return false;
   // A walkthrough in progress keeps its ask; an answer that is only being read gives way.
   if (g.active() && g.status().state !== 'explaining') return false;
-  const t0 = Date.now();
+  const t0 = Date.now(), seq = stopSeq;
   let cap = null, words = null;
   try {
     // Our own window in front would be read instead of the app: step back first.
@@ -4376,6 +4411,8 @@ async function findOnScreen(text, source, heardAt) {
     cap = await guideCapture();
     words = cap ? await guideWords(cap) : null;
   } catch (e) { routeLog('find: could not read the screen (' + String(e.message || e).slice(0, 80) + '), routing on'); return false; }
+  // Stop, Pause or Off came while the screen was being read: nothing is drawn, and the ask ends here.
+  if (seq !== stopSeq || !isOn()) return true;
   if (!cap || !words || !cap.display) return false;
   let hits = locate(ask, words);
   if (ask.act) hits = actHits(ask, hits);
@@ -4385,7 +4422,7 @@ async function findOnScreen(text, source, heardAt) {
   if (handsClicks && hits.length > 1) { routeLog('find: "' + ask.phrase.slice(0, 60) + '" is in ' + hits.length + ' places, Hands takes it (' + (Date.now() - t0) + ' ms)'); return false; }
   // Three rings at most, as for a find (an act is handed more places than that so none is missed).
   if (hits.length > 3) hits = hits.slice(0, 3);
-  const origin = screen.dipToScreenPoint({ x: cap.display.bounds.x, y: cap.display.bounds.y });
+  const origin = screenPoints().dipToScreen({ x: cap.display.bounds.x, y: cap.display.bounds.y });
   const fx = cap.pxWidth / words.width, fy = cap.pxHeight / words.height;
   const toPhys = (r) => ({ x: Math.round(origin.x + r.x * fx), y: Math.round(origin.y + r.y * fy), w: Math.max(1, Math.round(r.w * fx)), h: Math.max(1, Math.round(r.h * fy)) });
   // Asked for by its kind ("the Mourinho video"): the whole thing is framed,
@@ -4463,7 +4500,7 @@ function captureBrightness(cap, rect) {
     const img = cap && (cap.image || (cap.dataUrl ? nativeImage.createFromDataURL(cap.dataUrl) : null));
     if (!img || !rect || !cap.display) return null;
     const size = img.getSize();
-    const origin = screen.dipToScreenPoint({ x: cap.display.bounds.x, y: cap.display.bounds.y });
+    const origin = screenPoints().dipToScreen({ x: cap.display.bounds.x, y: cap.display.bounds.y });
     const fx = size.width / cap.pxWidth, fy = size.height / cap.pxHeight;
     const x = Math.max(0, Math.floor((rect.x - origin.x) * fx) - 3), y = Math.max(0, Math.floor((rect.y - origin.y) * fy) - 3);
     const width = Math.min(size.width - x, Math.ceil(rect.w * fx) + 6), height = Math.min(size.height - y, Math.ceil(rect.h * fy) + 6);
@@ -4486,7 +4523,7 @@ function guideDebugLog(file, rec) {
 let guideSnapshot = null;
 function getGuideSnapshot() {
   if (process.env.NUS_GUIDE_PREFETCH === '0') return null;
-  if (!guideSnapshot) guideSnapshot = createSnapshotter({ probe: () => probe, capture: guideCapture, selfPid: process.pid, log: (m) => console.log('[guide]', m) });
+  if (!guideSnapshot) guideSnapshot = createSnapshotter({ probe: () => probe, front: IS_MAC ? () => eyesFront() : null, capture: guideCapture, selfPid: process.pid, log: (m) => console.log('[guide]', m) });
   return guideSnapshot;
 }
 let guideFastPoint = null;
@@ -4494,6 +4531,8 @@ function getGuideFastPoint() {
   if (!guideFastPoint) guideFastPoint = createFastPointer({ mode: () => process.env.NUS_GUIDE_FASTPOINT || '0', log: (m) => console.log('[guide]', m) });
   return guideFastPoint;
 }
+
+function eyesFront() { return eyesReady() ? eyes.foreground() : Promise.resolve(null); }
 
 function getGuide() {
   if (guide) return guide;
@@ -4520,10 +4559,10 @@ function getGuide() {
     watcher: getGuideWatcher(),
     // Drawing on the screen (src/guide/marks.js): an answer about the screen
     // marks what it talks about. Settings, Draw on the screen; NUS_DRAW=0 is
-    // the switch for a bench run. Windows only for now: the words and their
-    // places come from Windows OCR, and a Mac answer would pay for the rules
-    // and draw almost nothing.
-    drawOn: () => process.platform === 'win32' && process.env.NUS_DRAW !== '0' && store.getSettings().drawOnScreen !== false,
+    // the switch for a bench run. Only where something can read the words and
+    // their places: Windows, or a Mac with its eyes up. Without them an answer
+    // would pay for the rules and draw almost nothing.
+    drawOn: () => (process.platform === 'win32' || eyesReady()) && process.env.NUS_DRAW !== '0' && store.getSettings().drawOnScreen !== false,
     readWords: guideWords,
     rereadWords: guideReread,
     brightness: captureBrightness,
@@ -4546,9 +4585,11 @@ function getGuide() {
       getLedger().record({ feature: 'draw', provider: rec.provider, outcome: rec.drawn ? 'ok' : 'none', ms: 0, note: rec.drawn + ' of ' + rec.asked + ' marks' + (rec.sources.length ? ' (' + rec.sources.join(', ') + ')' : '') + ' in ' + (rec.app || '') });
     },
     get probe() { return probe; },
+    front: IS_MAC ? () => eyesFront() : null,
     llm: () => drawFakeBrain() || guideLlm(),
     send,
-    screenToDip: (pt) => screenPoints().screenToDip(pt),
+    // On a Mac with two displays the pixel ranges overlap; what the guide marks is on Pip's own display.
+    screenToDip: (pt) => screenPoints().screenToDip(pt, IS_MAC && win && !win.isDestroyed() ? screen.getDisplayMatching(win.getBounds()) : null),
     dipToScreen: (pt) => screenPoints().dipToScreen(pt),
     // A Mac has no click watcher: the guide sees a click as the cursor on the target, then the screen changing.
     guessClicks: IS_MAC,
@@ -5441,12 +5482,15 @@ function tourDictateCard() {
 const PERM_PANES = {
   screen: 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture',
   microphone: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone',
+  accessibility: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility',
 };
 function macPermStatus() {
   const st = { screen: 'unknown', microphone: 'unknown' };
   if (!IS_MAC) return st;
   const { systemPreferences } = require('electron');
   for (const k of Object.keys(st)) { try { st[k] = systemPreferences.getMediaAccessStatus(k); } catch (_) { /* older Electron */ } }
+  // Clicking and typing goes through the helper: without it in the build there is nothing to allow.
+  st.accessibility = !macHelperPath() ? 'unavailable' : macTrusted(true) ? 'granted' : 'denied';
   return st;
 }
 function macPermsNeeded() { if (!IS_MAC) return false; const s = macPermStatus(); return s.screen !== 'granted' || s.microphone !== 'granted'; }
@@ -5474,7 +5518,7 @@ function macScreenReset() {
 }
 function tourPermsView(T) {
   const st = macPermStatus(), at = T.permsAtStart || {};
-  return Tour.permsCard({ status: st, asked: T.permsAsked, askedBefore: T.permsBefore || {}, grantedNow: { screen: at.screen !== 'granted' && st.screen === 'granted' } });
+  return Tour.permsCard({ status: st, asked: T.permsAsked, last: T.permsLast, askedBefore: T.permsBefore || {}, grantedNow: { screen: at.screen !== 'granted' && st.screen === 'granted' } });
 }
 // same: after the card, the card the tour was on comes back (a start from Home, or from the tray mid-tour).
 function tourPermsCard(same) {
@@ -5532,8 +5576,10 @@ async function tourPermAsk(which) {
     // Electron can reject with a bare string rather than an Error, so the words are kept either way.
     try { await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1, height: 1 } }); } catch (e) { routeLog('tour: screen ask failed: ' + ((e && e.message) || String(e))); }
   }
+  // Asking puts Just Click in the Accessibility list, so the person only has to flip its switch.
+  else if (which === 'accessibility' && before !== 'granted') { try { require('electron').systemPreferences.isTrustedAccessibilityClient(true); } catch (_) { /* older Electron */ } }
   T.permsBusy[which] = false;
-  T.permsAsked[which] = true;
+  T.permsAsked[which] = true; T.permsLast = which;
   if (tour !== T || !T.perms) return;   // Continue was pressed while macOS asked: that card is gone
   if (macPermStatus()[which] !== 'granted') shell.openExternal(PERM_PANES[which]).catch(() => {});
   const c = tourPermsView(T);
@@ -5546,7 +5592,7 @@ function tourPermsRestart() {
   app.relaunch();
   app.quit();
 }
-// The tray's "Screen and microphone access": the same card on its own, the tour left as it was.
+// The tray's "Mac permissions": the same card on its own, the tour left as it was.
 function permsOpen() {
   if (!IS_MAC) return;
   forceShow();
@@ -5606,8 +5652,10 @@ function tourStart(from) {
   tourAskAi();
   if (from === 'hello') { tourHello(tour).catch((e) => { routeLog('hello: ' + e.message); if (tour) { tour.caps.helloTyped = false; tourCardOut(); } }); return; }
   // Mac, a tour started from Home (or picked up after a restart): what is still off comes first.
-  if (hooks.tourPrefs && (hooks.tourPrefs.get() || {}).tour_resume) hooks.tourPrefs.set('tour_resume', false);
-  if (IS_MAC && macPermsNeeded()) { tourPermsCard(true); return; }
+  // Picked up after the screen's restart, the card also comes back for the one it had not reached.
+  const resumed = !!hooks.tourPrefs && (hooks.tourPrefs.get() || {}).tour_resume === true;
+  if (resumed) hooks.tourPrefs.set('tour_resume', false);
+  if (IS_MAC && (macPermsNeeded() || (resumed && macPermStatus().accessibility === 'denied'))) { tourPermsCard(true); return; }
   tourCardOut();
 }
 // The first-run hello (companion/src/hello.js): the note typed live into a Notepad window the
@@ -5788,6 +5836,7 @@ function tourAction(action, text) {
   // The permissions card (Mac): Allow, Restart, and its close button when it was opened from the tray.
   if (action === 'tour-perm-screen' && tour.perms) { tourPermAsk('screen').catch((e) => routeLog('tour: ' + e.message)); return; }
   if (action === 'tour-perm-microphone' && tour.perms) { tourPermAsk('microphone').catch((e) => routeLog('tour: ' + e.message)); return; }
+  if (action === 'tour-perm-accessibility' && tour.perms) { tourPermAsk('accessibility').catch((e) => routeLog('tour: ' + e.message)); return; }
   if (action === 'tour-perm-restart' && tour.perms) { tourPermsRestart(); return; }
   if ((action === 'tour-skip' || action === 'tour-finish') && tour.permsOnly) { tourPermsClose(); return; }
   if (action === 'tour-skip') { tourEnd('skipped'); return; }

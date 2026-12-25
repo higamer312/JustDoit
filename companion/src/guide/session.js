@@ -18,6 +18,7 @@
 // Pure JS with injected dependencies so it can be tested without Electron:
 //   capture()                  -> { dataUrl, width, height, pxWidth, pxHeight, display }
 //   probe                      -> the Windows probe (or null), request/watch/unwatch/available
+//   front()                    -> the window in front where there is no probe (a Mac), or null
 //   llm()                      -> createLLM(settings): { ready, complete({system, turns, imageDataUrl, json}) }
 //   send(channel, payload)     -> to the overlay renderer
 //   screenToDip / dipToScreen  -> Electron screen conversions
@@ -183,7 +184,8 @@ class GuideSession {
     s.app = fg ? { title: fg.title || '', process: fg.process || '', hwnd: fg.hwnd } : null;
     s.frame = fg && fg.rect && fg.rect.w > 0 ? fg.rect : null;
     if (s.answer) { await this.answerScreen(gen, { fg, snap }); return; }
-    const wt = fg && this.d.walkthroughs ? this.d.walkthroughs.find({ process: fg.process, title: fg.title, task: s.task }) : null;
+    // A kept walkthrough is replayed by control name, which only the probe can find.
+    const wt = fg && this.d.probe && this.d.probe.available && this.d.walkthroughs ? this.d.walkthroughs.find({ process: fg.process, title: fg.title, task: s.task }) : null;
     if (wt && wt.steps && wt.steps.length) {
       s.replay = { key: wt.key, steps: wt.steps, index: 0 };
       this.d.log('replay: ' + wt.key + ' (' + wt.steps.length + ' steps)');
@@ -195,10 +197,10 @@ class GuideSession {
 
   async foreground() {
     const probe = this.d.probe && this.d.probe.available ? this.d.probe : null;
-    if (!probe) return null;
+    if (!probe && !this.d.front) return null;
     let fg = null;
     // Our own window is never "the app": the probe walks past it.
-    try { fg = await probe.request('fg', { ignorePid: this.d.selfPid }, 2500); } catch (e) { this.d.log('fg failed: ' + e.message); }
+    try { fg = probe ? await probe.request('fg', { ignorePid: this.d.selfPid }, 2500) : await this.d.front(); } catch (e) { this.d.log('fg failed: ' + e.message); }
     if (fg && fg.pid === this.d.selfPid) fg = null;
     return fg && fg.hwnd ? fg : null;
   }

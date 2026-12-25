@@ -231,11 +231,11 @@ function card(step, info = {}) {
 }
 
 // The Mac's permissions card (2026-12-01): the permissions Nus needs, asked and turned on during
-// onboarding. The two macOS switches the Companion needs, asked together right
-// after the hello instead of one at a time in the middle of things. It sits on the microphone card's
+// onboarding. The macOS switches the Companion needs, together right after the
+// hello instead of one at a time in the middle of things. It sits on the microphone card's
 // number, which the Mac skips, so the dots and "of 10" do not move. status: what macOS says for each
 // ('granted', 'denied', 'not-determined' or 'unknown'); asked: the Allow buttons already pressed this
-// run; grantedNow: switches turned on while this run was up; askedBefore: the screen was asked in an
+// run; last: the latest of them; grantedNow: switches turned on while this run was up; askedBefore: the screen was asked in an
 // earlier run and is still off.
 // macOS lets an app see the screen only after a restart, and when the screen switch goes on it offers
 // that restart itself (Quit & Reopen), so the card leaves the restart to macOS: a Restart button only
@@ -243,34 +243,46 @@ function card(step, info = {}) {
 // (2026-12-01): a Restart offered right after Allow, before the switch was on, went round in a loop.
 // While a switch is still off after Allow, its button opens System Settings again. Still off after a
 // restart, it says so and Try again starts it fresh (companion/index.js macScreenReset).
+// The third row, Accessibility, is what lets Pip click and type. It is optional: the card says so, and
+// Continue lights without it. A build with no click helper leaves the row out.
+// Each row has the steps macOS makes a person take. They show on one row at a time: the one whose Allow
+// was pressed last and is still off.
 const PERMS = [
-  { id: 'screen', label: 'See your screen', why: 'So I can point at things and answer about what is in front of you.' },
-  { id: 'microphone', label: 'Hear you', why: 'Only while you hold the talk keys.' },
+  { id: 'screen', label: 'Screen Recording', why: "So Pip can see the problem you're asking about.",
+    steps: ['In the list that opened, find Just Click and turn its switch on.', 'macOS offers Quit & Reopen. Press it, and I carry on from here.'] },
+  { id: 'microphone', label: 'Microphone', why: 'So you can talk instead of type. Listens only while you hold the keys.',
+    steps: ['In the list that opened, find Just Click and turn its switch on.'] },
+  { id: 'accessibility', label: 'Accessibility', why: 'Optional. So Pip can click and type when you say yes.', optional: true,
+    steps: ['In the list that opened, find Just Click and turn its switch on. macOS may ask for your Mac password.', 'Already on from an earlier copy? Turn it off, then on again.'] },
 ];
-const PERMS_SPOKEN = 'Two switches on your Mac, so I can see what you see and hear you.';
-const PERMS_SCREEN_STEPS = 'In System Settings, turn on Just Click. macOS then offers Quit & Reopen: choose it and I carry on from here.';
+const PERMS_SPOKEN = 'Your Mac asks you to allow each of these. I only look when you ask me to.';
 const PERMS_SCREEN_AGAIN = 'Still off after the restart. Try again: I clear the old switch so macOS asks fresh.';
 function permsCard(info = {}) {
   const st = info.status || {}, asked = info.asked || {}, now = info.grantedNow || {}, before = info.askedBefore || {};
-  const rows = PERMS.map((p) => {
-    const on = st[p.id] === 'granted';
-    let word = 'Not yet', action = { id: 'tour-perm-' + p.id, label: 'Allow' };
+  const list = PERMS.filter((p) => p.id !== 'accessibility' || (st.accessibility && st.accessibility !== 'unavailable'));
+  const isOn = (p) => st[p.id] === 'granted';
+  // The row to do next: the last one asked for and still off, else the first that is off.
+  const doing = list.find((p) => p.id === info.last && asked[p.id] && !isOn(p)) || list.find((p) => !isOn(p) && !p.optional) || list.find((p) => !isOn(p));
+  const rows = list.map((p) => {
+    const on = isOn(p), next = !!doing && doing.id === p.id;
+    let word = '', action = { id: 'tour-perm-' + p.id, label: 'Allow' };
     if (on && p.id === 'screen' && now.screen) { word = 'Allowed. Restart me to use it'; action = { id: 'tour-perm-restart', label: 'Restart Just Click' }; }
     else if (on) { word = 'Allowed'; action = null; }
-    else if (asked[p.id]) { word = 'Turn it on in System Settings'; action = { id: 'tour-perm-' + p.id, label: 'Open Settings' }; }
+    else if (asked[p.id]) action = { id: 'tour-perm-' + p.id, label: 'Open Settings' };
     else if (before[p.id]) { word = 'Still off'; action = { id: 'tour-perm-' + p.id, label: 'Try again' }; }
-    return { id: p.id, label: p.label, why: p.why, on, word, action };
+    if (action) action.primary = next || action.id === 'tour-perm-restart';
+    return { id: p.id, label: p.label, why: p.why, on, next, word, steps: !on && next && asked[p.id] ? p.steps : [], action };
   });
-  const all = rows.every((r) => r.on), restartWanted = rows.some((r) => r.action && r.action.id === 'tour-perm-restart');
-  const screenOff = !rows[0].on;
+  const count = rows.filter((r) => r.on).length, all = count === rows.length;
+  const enough = list.every((p) => p.optional || isOn(p)), restartWanted = rows.some((r) => r.action && r.action.id === 'tour-perm-restart');
   return { step: STEP.mic, of: OF, kind: 'perms', skip: true, note: '', progress: null,
-    title: 'Two switches on your Mac',
-    body: 'macOS asks before any app can see your screen or hear you. Turn these on and I can help with whatever is in front of you. You can also do it later.',
+    title: 'Let Pip see and hear',
+    body: 'macOS asks you to allow each one. You can turn any of them off later in System Settings.',
     spoken: PERMS_SPOKEN,
     rows,
-    status: all && restartWanted ? 'One restart and I can see your screen.' : all ? 'All set.'
-      : screenOff && asked.screen ? PERMS_SCREEN_STEPS : screenOff && before.screen ? PERMS_SCREEN_AGAIN : '',
-    actions: [{ id: 'tour-next', label: all ? 'Continue' : 'Skip for now', primary: all }] };
+    status: enough && restartWanted ? 'One restart and I can see your screen.' : all ? 'All set.'
+      : !rows[0].on && before.screen && !asked.screen ? PERMS_SCREEN_AGAIN : count ? count + ' of ' + rows.length + ' allowed' : '',
+    actions: [{ id: 'tour-next', label: enough ? 'Continue' : 'Skip for now', primary: enough && !restartWanted }] };
 }
 
 // The dictation card (0.1.37 test, half of installs): right after the talk key's
@@ -319,4 +331,4 @@ function cachedLines(mac = process.platform === 'darwin') {
 
 module.exports = { aiFirst, HELLO_LINE, HELLO_UNTYPED_LINE, HELLO_ACTIONS, STEP, OF, QUESTIONS, HANDS_LINES, TRY_CHIPS, FIRST_WINS, firstWins, GUIDE_DEMO_LINE, guideChip, HANDS_CARD, HANDS_DONE_LINE, HANDS_UNSURE_LINE, NOT_ENGLISH_LINE, VOICE_MB, VOICE_LANDED_LINE, VOICE_FAILED_LINE, DASHBOARD_STOPS, DASHBOARD_DONE_LINE, DASHBOARD_TUCK, DASHBOARD_FAILED_LINE, HOME_CHANGED_LINE, AI_OK_LINE,
   shouldShow, onFirstWindow, englishLocale, nameFrom, typedName, hearFor, UNSTICK_MS, stuck, unstuck, keycaps, skipStep, continueActions, qaRows, homeChoices, sharingToggle, progressOf, card, tuckLine, spokenLines, cachedLines,
-  DICTATE_PRACTICE, DICTATE_DONE_LINE, DICTATE_MISSED_LINE, dictateCard, PERMS, PERMS_SPOKEN, PERMS_SCREEN_STEPS, PERMS_SCREEN_AGAIN, permsCard };
+  DICTATE_PRACTICE, DICTATE_DONE_LINE, DICTATE_MISSED_LINE, dictateCard, PERMS, PERMS_SPOKEN, PERMS_SCREEN_AGAIN, permsCard };

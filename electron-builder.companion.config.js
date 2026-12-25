@@ -48,7 +48,7 @@ module.exports = {
     '!**/*.test.js', '!**/*.bak-*', '!companion/test/**', '!docs/**', '!scripts/**', '!supabase/**',
     // Developer-only checks and the unused 3D Knot stay out of the asar.
     '!companion/verify-focus-guard.cjs', '!companion/renderer/knot3d.js', '!companion/installer/**',
-    // The Mac's Hands helper ships compiled (Resources/hands), never as source.
+    // The Mac's helpers ship compiled (Resources/hands and Resources/eyes), never as source.
     '!companion/src/mac/**',
     '!renderer/**', '!src/config.js', '!electron-builder*.config.js',
     // Local embeddings (companion/src/recall/embed.js): this host's runtime only (Windows x64, or Mac arm64).
@@ -82,6 +82,8 @@ module.exports = {
       // ad-hoc signed by the workflow into vendor/hands-mac. A build whose compile failed has an empty
       // folder there, and Hands then says it is not in this build.
       { from: 'vendor/hands-mac', to: 'hands', filter: ['nus-hands'] },
+      // Pip's eyes: the Swift helper that reads the words on the screen (companion/src/mac/nus-eyes).
+      { from: 'vendor/eyes-mac', to: 'eyes', filter: ['nus-eyes'] },
       BUNDLED_VOICE],
     extendInfo: {
       // The words in macOS's microphone question, asked on the first press of the talk key.

@@ -12,27 +12,39 @@ const T = require('../src/tour');
 
 const words = (c) => c.rows.map((r) => r.id + ':' + r.word + (r.action ? ' [' + r.action.id + ']' : ''));
 
-test('the card: the two switches, what each is for, and Allow beside each one still off', () => {
-  const c = T.permsCard({ status: { screen: 'denied', microphone: 'not-determined' } });
+test('the card: a switch each, what it is for, and Allow beside each one still off', () => {
+  const c = T.permsCard({ status: { screen: 'denied', microphone: 'not-determined', accessibility: 'denied' } });
   assert.equal(c.kind, 'perms');
   assert.equal(c.step, T.STEP.mic, 'on the microphone card\'s number, which the Mac skips: the dots do not move');
   assert.equal(c.of, T.OF);
-  assert.deepEqual(c.rows.map((r) => r.id), ['screen', 'microphone']);
-  assert.deepEqual(words(c), ['screen:Not yet [tour-perm-screen]', 'microphone:Not yet [tour-perm-microphone]']);
-  assert.match(c.rows[0].why, /point at things/);
-  assert.match(c.rows[1].why, /only while you hold the talk keys/i, 'the microphone is for the talk key, never a room mic');
+  assert.deepEqual(words(c), ['screen: [tour-perm-screen]', 'microphone: [tour-perm-microphone]', 'accessibility: [tour-perm-accessibility]']);
+  assert.match(c.rows[1].why, /only while you hold the keys/i, 'the microphone is for the talk key, never a room mic');
+  assert.match(c.rows[2].why, /^Optional\./);
+  assert.deepEqual(c.rows.map((r) => r.next), [true, false, false], 'one at a time, the screen first');
+  assert.ok(c.rows.every((r) => !r.steps.length), 'no steps before macOS has been asked');
   assert.deepEqual(c.actions, [{ id: 'tour-next', label: 'Skip for now', primary: false }], 'never a wall: it can always be skipped');
   assert.equal(c.skip, true);
   assert.equal(c.spoken, T.PERMS_SPOKEN);
-  for (const s of [c.title, c.body, c.spoken].concat(c.rows.map((r) => r.why))) assert.doesNotMatch(s, /—/, 'no em dashes');
+  for (const s of [c.title, c.body, c.spoken, T.PERMS_SCREEN_AGAIN].concat(...T.PERMS.map((p) => [p.why, ...p.steps]))) assert.doesNotMatch(s, /—/, 'no em dashes');
 });
 
-test('after Allow, a switch still off opens System Settings again, never a Restart (fresh install, 2026-12-01)', () => {
-  const asked = T.permsCard({ status: { screen: 'denied', microphone: 'denied' }, asked: { screen: true, microphone: true } });
-  assert.deepEqual(words(asked), ['screen:Turn it on in System Settings [tour-perm-screen]', 'microphone:Turn it on in System Settings [tour-perm-microphone]']);
-  assert.deepEqual(asked.rows.map((r) => r.action.label), ['Open Settings', 'Open Settings']);
-  assert.equal(asked.status, T.PERMS_SCREEN_STEPS);
-  assert.match(asked.status, /Quit & Reopen/, 'macOS restarts it: the card says to say yes to that');
+test('a build that cannot click leaves Accessibility out, and Continue never waits for it', () => {
+  const none = T.permsCard({ status: { screen: 'granted', microphone: 'granted', accessibility: 'unavailable' } });
+  assert.deepEqual(words(none), ['screen:Allowed', 'microphone:Allowed']);
+  assert.equal(none.status, 'All set.');
+  const two = T.permsCard({ status: { screen: 'granted', microphone: 'granted', accessibility: 'denied' } });
+  assert.equal(two.status, '2 of 3 allowed');
+  assert.deepEqual(two.actions, [{ id: 'tour-next', label: 'Continue', primary: true }]);
+  assert.equal(two.rows[2].next, true);
+});
+
+test('after Allow, a switch still off shows its steps and opens System Settings again, never a Restart (fresh install, 2026-12-01)', () => {
+  const status = { screen: 'denied', microphone: 'denied', accessibility: 'denied' };
+  const asked = T.permsCard({ status, asked: { screen: true, microphone: true }, last: 'microphone' });
+  assert.deepEqual(asked.rows.map((r) => r.action.label), ['Open Settings', 'Open Settings', 'Allow']);
+  assert.deepEqual(asked.rows.map((r) => r.steps.length), [0, 1, 0], 'steps on the row asked last, and only there');
+  const screen = T.permsCard({ status, asked: { screen: true }, last: 'screen' });
+  assert.match(screen.rows[0].steps.join(' '), /find Just Click[\s\S]*Quit & Reopen/, 'macOS restarts it: the steps say to say yes to that');
   // Every way the screen can be off: no Restart button anywhere.
   for (const info of [{}, { asked: { screen: true } }, { askedBefore: { screen: true } }, { asked: { screen: true }, askedBefore: { screen: true } }]) {
     const c = T.permsCard(Object.assign({ status: { screen: 'denied', microphone: 'granted' } }, info));
@@ -46,16 +58,15 @@ test('still off after a restart: the card says so and Try again starts it fresh,
   assert.equal(again.rows[0].action.label, 'Try again');
   assert.equal(again.status, T.PERMS_SCREEN_AGAIN);
   assert.deepEqual(again.actions, [{ id: 'tour-next', label: 'Skip for now', primary: false }], 'still never a wall');
-  const thenAsked = T.permsCard({ status: { screen: 'denied', microphone: 'granted' }, asked: { screen: true }, askedBefore: { screen: true } });
-  assert.equal(thenAsked.rows[0].word, 'Turn it on in System Settings', 'pressed again in this run: the steps');
-  for (const s of [T.PERMS_SCREEN_STEPS, T.PERMS_SCREEN_AGAIN]) assert.doesNotMatch(s, /—/, 'no em dashes');
+  const thenAsked = T.permsCard({ status: { screen: 'denied', microphone: 'granted' }, asked: { screen: true }, last: 'screen', askedBefore: { screen: true } });
+  assert.equal(thenAsked.rows[0].steps.length, 2, 'pressed again in this run: the steps');
 });
 
 test('the screen needs a restart only once it is seen on while running (the person chose Later)', () => {
   const now = T.permsCard({ status: { screen: 'granted', microphone: 'granted' }, grantedNow: { screen: true } });
   assert.deepEqual(words(now), ['screen:Allowed. Restart me to use it [tour-perm-restart]', 'microphone:Allowed']);
   assert.equal(now.status, 'One restart and I can see your screen.');
-  assert.deepEqual(now.actions, [{ id: 'tour-next', label: 'Continue', primary: true }]);
+  assert.deepEqual(now.actions, [{ id: 'tour-next', label: 'Continue', primary: false }], 'the restart is the main button');
   const done = T.permsCard({ status: { screen: 'granted', microphone: 'granted' } });
   assert.deepEqual(words(done), ['screen:Allowed', 'microphone:Allowed']);
   assert.equal(done.status, 'All set.');
@@ -73,7 +84,7 @@ test('main: macOS\'s own answers, asked once right after the hello, and only whe
   assert.match(main, /st\[k\] = systemPreferences\.getMediaAccessStatus\(k\);/);
   assert.match(main, /function macPermsNeeded\(\) \{ if \(!IS_MAC\) return false; const s = macPermStatus\(\); return s\.screen !== 'granted' \|\| s\.microphone !== 'granted'; \}/);
   assert.match(main, /\} else if \(IS_MAC && !tour\.permsShown && tour\.step === Tour\.STEP\.hello && macPermsNeeded\(\)\) \{ tourPermsCard\(false\); return; \}/, 'after the hello');
-  assert.match(main, /if \(IS_MAC && macPermsNeeded\(\)\) \{ tourPermsCard\(true\); return; \}\n  tourCardOut\(\);/, 'first on a tour started from Home, then the card it was on');
+  assert.match(main, /if \(IS_MAC && \(macPermsNeeded\(\) \|\| \(resumed && macPermStatus\(\)\.accessibility === 'denied'\)\)\) \{ tourPermsCard\(true\); return; \}\n  tourCardOut\(\);/, 'first on a tour started from Home, then the card it was on');
   assert.match(main, /if \(tour\.permsSame\) \{ tour\.permsSame = false; tour\.hear = Tour\.hearFor\(tour\.step\); tourCardOut\(\); return; \}/, 'back on its card, the tour hears again (review, 2026-12-01)');
   assert.match(main, /while \(tour\.step >= 1 && tour\.step < Tour\.OF && Tour\.skipStep\(tour\.step, tour\.caps\)\) tour\.step \+= 1;\n[^\n]*\n  tour\.hear = Tour\.hearFor\(tour\.step\);/, 'a tour started from Home or after a restart hears the name on the talk key card');
   const next = main.slice(main.indexOf('function tourNext()'), main.indexOf('function tourNext()') + 900);
@@ -91,6 +102,10 @@ test('main: Allow asks macOS, or opens the right pane of System Settings; the ca
   assert.match(main, /\}, 1000\);/);
   assert.match(main, /if \(action === 'tour-perm-screen' && tour\.perms\)/);
   assert.match(main, /if \(action === 'tour-perm-microphone' && tour\.perms\)/);
+  assert.match(main, /if \(action === 'tour-perm-accessibility' && tour\.perms\)/);
+  assert.match(ask, /which === 'accessibility' && before !== 'granted'\) \{ try \{ require\('electron'\)\.systemPreferences\.isTrustedAccessibilityClient\(true\);/, 'asking puts Just Click in the list');
+  assert.match(main, /accessibility: 'x-apple\.systempreferences:com\.apple\.preference\.security\?Privacy_Accessibility'/);
+  assert.match(main, /st\.accessibility = !macHelperPath\(\) \? 'unavailable'/);
   assert.match(main, /if \(action === 'tour-perm-restart' && tour\.perms\) \{ tourPermsRestart\(\); return; \}/);
   assert.match(main, /function tourEnd\(reason\) \{\s*if \(!tour\) return;\s*if \(tour\.perms\) tourPermsStop\(\);/, 'a skipped tour leaves no timer');
 });
@@ -101,7 +116,7 @@ test('restart: the tour carries on at the next launch, and the tray opens the ca
   assert.match(main, /if \(hooks\.tourPrefs && !T\.permsOnly\) hooks\.tourPrefs\.set\('tour_resume', true\);/, 'macOS\'s own Quit and Reopen picks it up too');
   assert.match(main, /function tourPermsStop\(\) \{[\s\S]*?hooks\.tourPrefs\.set\('tour_resume', false\);/);
   assert.match(host, /if \(process\.platform === 'darwin' && !SMOKE && !firstRun && companion\.isEnabled\(\) && api\.getPreferences\(\)\.tour_resume === true && api\.getPreferences\(\)\.tour_done !== true\) setTimeout\(\(\) => \{ try \{ companion\.startTour\('home'\); \}/);
-  assert.match(main, /\.\.\.\(IS_MAC \? \[\{ label: 'Screen and microphone access', click: \(\) => permsOpen\(\) \}\] : \[\]\),/);
+  assert.match(main, /\.\.\.\(IS_MAC \? \[\{ label: 'Mac permissions', click: \(\) => permsOpen\(\) \}\] : \[\]\),/);
   assert.match(main, /if \(\(action === 'tour-skip' \|\| action === 'tour-finish'\) && tour\.permsOnly\) \{ tourPermsClose\(\); return; \}/, 'from the tray, closing it never ends the tour');
 });
 

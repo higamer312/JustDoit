@@ -432,9 +432,11 @@ test('Accessibility: asked only when Hands is turned on, with a plain card that 
   assert.equal(Mac.ACCESS_URL, 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility');
   for (const s of [card.text, card.hint, Mac.ACCESS_LINES.ready, Mac.ACCESS_LINES.noHelper]) assert.ok(!/—/.test(s), 'no em dashes');
   const main = read('companion/index.js');
-  // The only call that makes macOS ask is behind the card's button.
+  // The only calls that make macOS ask are behind a button: this card's, and Allow on the permissions card.
   const asks = [...main.matchAll(/isTrustedAccessibilityClient\(true\)/g)];
-  assert.equal(asks.length, 1);
+  assert.equal(asks.length, 2);
+  const allow = main.slice(main.indexOf('async function tourPermAsk(which)'), main.indexOf('function tourPermsRestart()'));
+  assert.match(allow, /isTrustedAccessibilityClient\(true\)/);
   const open = main.slice(main.indexOf('function openMacAccessibility()'), main.indexOf('function openMacAccessibility()') + 400);
   assert.match(open, /isTrustedAccessibilityClient\(true\)/);
   assert.match(main, /p\.action === 'hands-access-open' && IS_MAC\) \{ openMacAccessibility\(\)/);
