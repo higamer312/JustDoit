@@ -3,7 +3,7 @@
 // phrases into what the Mac build actually does, in three places from this one list:
 //   - the dashboard and the Knot's overlay (as text appears: a <script> in each page), which also
 //     hides the Settings rows a Mac cannot use (Start with Windows, the task list, the focus
-//     guard), and shows the Mac's note under Hands (it needs Accessibility there);
+//     guard with its feed titles), and shows the Mac's note under Hands (it needs Accessibility there);
 //   - the main process (require), for the bubbles, hints, tour cards and spoken lines it sends
 //     (companion/index.js send), and the app guide the model reads.
 // On Windows it does nothing at all.
@@ -88,6 +88,9 @@
     document.documentElement.classList.add('mac');
     fixTree(document.body);
     for (const id of ['start-with-windows', 'tasks', 'focus-guard']) hideRow(id);
+    // The feed titles belong to the focus guard: the field, and the line under it.
+    const feeds = document.getElementById('focus-feeds'), feedsRow = feeds && feeds.closest('label');
+    if (feedsRow) for (const el of [feedsRow, feedsRow.nextElementSibling]) if (el) { el.hidden = true; el.style.display = 'none'; }
     const handsNote = document.getElementById('hands-mac-note'); if (handsNote) { handsNote.hidden = false; handsNote.style.display = ''; }
     new MutationObserver((list) => {
       for (const m of list) {

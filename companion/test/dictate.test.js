@@ -155,7 +155,7 @@ test('the words: tidied, nothing when there are none, a space when they follow t
 
 test('the window the words go to: the front one, or the one behind Just Click', () => {
   const self = 100;
-  assert.deepEqual(Dictate.pickTarget({ hwnd: 5, pid: 9, process: 'notepad' }, { hwnd: 6, pid: 8 }, self), { hwnd: 5, process: 'notepad', title: '', behindSelf: false });
+  assert.deepEqual(Dictate.pickTarget({ hwnd: 5, pid: 9, process: 'notepad' }, { hwnd: 6, pid: 8 }, self), { hwnd: 5, pid: 9, process: 'notepad', title: '', behindSelf: false });
   assert.equal(Dictate.pickTarget({ hwnd: 5, pid: self }, { hwnd: 6, pid: 8, process: 'firefox' }, self).hwnd, 6, 'a Just Click card in front: the window behind it');
   assert.equal(Dictate.pickTarget({ hwnd: 5, pid: self }, null, self), null);
   assert.equal(Dictate.pickTarget(null, null, self), null);
@@ -240,7 +240,7 @@ test('the tour card: once, after the talk key card, on its step number, practice
   assert.ok(Tour.stuck(c.actions), 'Continue waits for a try, and lights by itself after UNSTICK_MS like every card');
   assert.ok(Tour.cachedLines().includes(c.spoken), 'its line is made ahead, like every tour line');
   assert.ok(Tour.cachedLines().includes(Tour.DICTATE_DONE_LINE));
-  assert.match(src, /if \(tour\.step === Tour\.STEP\.key && !tour\.dictateShown && dictationOn\(\)\) \{ tourDictateCard\(\); return; \}/);
+  assert.match(src, /if \(tour\.step === Tour\.STEP\.key && !tour\.dictateShown && !IS_MAC && dictationOn\(\)\) \{ tourDictateCard\(\); return; \}/);
 });
 
 test('the dashboard has the switch and paints it from the effective state', () => {
@@ -248,7 +248,8 @@ test('the dashboard has the switch and paints it from the effective state', () =
   const js = fs.readFileSync(path.join(__dirname, '..', 'home', 'home.js'), 'utf8');
   assert.match(html, /<input id="dictation" type="checkbox">Dictation/);
   assert.match(js, /'dictation':\['dictation',e=>e\.checked\]/);
-  assert.match(js, /\$\('#dictation'\)\.checked=!!\(s\._dictation&&s\._dictation\.on\)/);
+  assert.match(js, /paintDictation\(s\._dictation,/);
+  assert.match(js, /box\.checked = !!\(d && d\.on\)/);
 });
 
 test('the transcript check script scores a log against the sentences', () => {

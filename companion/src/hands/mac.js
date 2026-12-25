@@ -251,11 +251,12 @@ const ACCESS_LINES = {
   hint: 'In System Settings, Privacy & Security, Accessibility, switch on Just Click. Then quit Just Click from its menu bar icon and open it again. If it is already on from an earlier copy, switch it off and on again.',
   noHelper: 'Hands is not in this Mac build yet.',
   ready: 'Hands is on. Ask me to do something in an app, like "open TextEdit and write my to-do list". Press Esc to stop me.',
+  dictationTitle: 'Typing what you say needs one more permission on a Mac',
   keysTitle: 'Typing and pressing keys for you needs one more permission on a Mac',
 };
 // keys: asked by a quick command ("type hello", "new tab"), not by the Hands switch.
-function accessCard(state, { keys = false } = {}) {
-  if (state === 'needs-access') return { text: keys ? ACCESS_LINES.keysTitle : ACCESS_LINES.title, hint: ACCESS_LINES.hint, kicker: 'one more step', anchor: 'knot', task: 'hands', sessionId: 'hands-access', actions: [{ id: 'hands-access-open', label: 'Open System Settings', primary: true }, { id: 'dismiss', label: 'Not now' }] };
+function accessCard(state, { keys = false, dictation = false } = {}) {
+  if (state === 'needs-access') return { text: dictation ? ACCESS_LINES.dictationTitle : keys ? ACCESS_LINES.keysTitle : ACCESS_LINES.title, hint: ACCESS_LINES.hint, kicker: 'one more step', anchor: 'knot', task: 'hands', sessionId: 'hands-access', actions: [{ id: 'hands-access-open', label: 'Open System Settings', primary: true }, { id: 'dismiss', label: 'Not now' }] };
   if (state === 'no-helper') return { text: ACCESS_LINES.noHelper, hint: '', anchor: 'knot', task: 'hands', sessionId: 'hands-access', actions: [{ id: 'dismiss', label: 'OK' }] };
   return null;
 }

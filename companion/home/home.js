@@ -99,9 +99,10 @@
     }
     box.disabled = false; prog.hidden = true;
     const mem = 'It uses about 800 MB of memory while loaded and lets go after ' + v.idleMinutes + ' quiet minutes.';
-    note.textContent = !v.installed && v.on ? 'Parakeet by NVIDIA (CC-BY-4.0) writes down what you say: it hears you better than the built-in model. It downloads by itself in the background, once (about ' + Math.round(v.modelBytes / 1048576) + ' MB, about 640 MB on disk); until then the built-in Whisper model does it. ' + mem + ' Nothing leaves your machine. Turn this off to keep Whisper and skip the download.'
-      : !v.installed ? 'Parakeet by NVIDIA (CC-BY-4.0), a larger model that runs on this computer and writes down each finished sentence. One download of about ' + Math.round(v.modelBytes / 1048576) + ' MB the first time, about 640 MB on disk. ' + mem + ' Nothing leaves your machine. Off, the built-in Whisper model does it.'
-      : !v.on ? 'Parakeet is installed and off. The built-in Whisper model writes down what you say.'
+    const size = 'about ' + Math.round(v.modelBytes / 1048576) + ' MB';
+    note.textContent = !v.installed && v.on ? 'You turned this on, but its files are not here. Just Click fetches them again (' + size + ') a little after it starts. Until then Pip hears you with the small Whisper model that came with the app. Turn this off to skip the download.'
+      : !v.installed ? 'Pip already hears you with the small Whisper model that came with the app. This larger one, Parakeet by NVIDIA (CC-BY-4.0), usually gets more words right. It is one download of ' + size + ', takes about 640 MB on disk, and uses about 800 MB of memory while loaded; it lets go after ' + v.idleMinutes + ' quiet minutes. Both run on this computer, so your voice never leaves it.'
+      : !v.on ? 'Already downloaded, and off. Pip hears you with the small Whisper model that came with the app. This larger one (Parakeet) usually gets more words right. ' + mem
       : v.failed ? 'Parakeet did not load, so the built-in Whisper model is writing down what you say. Turn this off and on to try again.'
       : v.ready ? 'Parakeet is loaded and listening. ' + mem : 'Parakeet is installed. It loads when you press the talk key. ' + mem;
   }
@@ -114,6 +115,19 @@
     paintSpeech(await api.speechStatus());
   });
   api.on('home:speech', v => paintSpeech(v));
+  // Dictation: the keys it really has, and what it still needs. Hidden where it cannot work.
+  function paintDictation(d, talk) {
+    const box = $('#dictation'), row = box && box.closest('label'), problem = $('#dictation-problem');
+    if (!row) return;
+    const off = !d || d.available === false;
+    row.hidden = off; row.style.display = off ? 'none' : '';
+    box.checked = !!(d && d.on);
+    const talkKeys = talk && window.NusTalkKey ? window.NusTalkKey.words(talk, MAC_KEYS) : '';
+    if (!off) $('#dictation-note').textContent = 'Pip types exactly what you say, like a keyboard for your voice. Click into any text box, hold ' + d.keys + ', speak, and let go. It works offline and does not use your AI plan.' + (talkKeys ? ' To ask Pip a question instead, hold ' + talkKeys + '.' : '');
+    const text = off ? '' : d.problem === 'access' ? 'One more step: Pip may not type in other apps yet. Open System Settings, Privacy & Security, Accessibility, and switch on Just Click.'
+      : d.problem === 'keys' ? 'Another app is already using the Dictation keys, so they do nothing here. Close that app, then turn this off and on.' : '';
+    problem.textContent = text; problem.hidden = !text;
+  }
   async function setView(next) {
     if(next==='map'){savedMode('map');next='saved';}
     view = next;
@@ -198,7 +212,7 @@
     if (schoolwork) schoolwork.paint(s);
     paintStatus(status);
     paintPlan(status);
-    $('#voice-status').textContent='Whisper engine: '+(status.voice.whisper?'found':'missing')+' · Speech model: '+(status.voice.model?'found':'missing');
+    $('#voice-status').textContent=status.voice.whisper&&status.voice.model?'Pip can hear you. The speech model came with the app and runs on this computer.':'Pip cannot hear you: the speech model is missing from this copy of Just Click. You can still click Pip and type.';
     $('#ptt-live').textContent=chord(status.ptt.accelerator);
     $('#open-mic').checked=!!s.openMic;
     fillMics(s);
@@ -210,8 +224,8 @@
     $('#hide-from-capture').checked=!!status.contentProtection;$('#hide-from-capture').disabled=!!status.captureForcedOff;
     $('#protection-state').textContent=status.captureForcedOff?'Forced off for this launch by the environment.':status.contentProtection?'On. Pip says "hidden from shares".':'Off. Pip says "visible in shares".';
     $('#speak-replies-home').checked=!!s.speakReplies;$('#sounds').checked=s.sounds!==false;if($('#draw-on-screen'))$('#draw-on-screen').checked=s.drawOnScreen!==false;$('#exam-shutoff').checked=s.examShutoff!==false;$('#start-with-windows').checked=s.startWithWindows===true;$('#morning-greeting').checked=s.morningGreeting!==false;$('#greeting-spoken').checked=s.greetingSpoken!==false;$('#greeting-delay').value=String([120,180].includes(Number(s.greetingDelay))?Number(s.greetingDelay):0);
-    $('#focus-guard').checked=s.focusGuard===true;$('#hands').checked=s.hands===true;if($('#dictation'))$('#dictation').checked=!!(s._dictation&&s._dictation.on);$('#tasks').checked=s.tasks===true;$('#knot-island').checked=s.knotIsland===true;if(document.activeElement!==$('#focus-feeds'))$('#focus-feeds').value=(Array.isArray(s.focusGuardFeeds)?s.focusGuardFeeds:[]).join(', ');
-    const keys=[['Talk',status.ptt.accelerator],['Select and ask','Ctrl+Shift+T'],['Show or hide','Ctrl+Shift+Space'],['Hide now','Ctrl+Shift+X']];
+    $('#focus-guard').checked=s.focusGuard===true;$('#hands').checked=s.hands===true;paintDictation(s._dictation,status.ptt.accelerator);$('#tasks').checked=s.tasks===true;$('#knot-island').checked=s.knotIsland===true;if(document.activeElement!==$('#focus-feeds'))$('#focus-feeds').value=(Array.isArray(s.focusGuardFeeds)?s.focusGuardFeeds:[]).join(', ');
+    const keys=[['Talk',status.ptt.accelerator],...(s._dictation&&s._dictation.on&&s._dictation.accelerator?[['Dictate',s._dictation.accelerator]]:[]),['Select and ask','Ctrl+Shift+T'],['Show or hide','Ctrl+Shift+Space'],['Hide now','Ctrl+Shift+X']];
     $('#hotkeys').innerHTML=keys.map(([label,key])=>'<dt>'+esc(label)+'</dt><dd>'+esc(chord(key))+'</dd>').join('');
     $('#intent-list').innerHTML=Object.entries(intents).filter(([key])=>key!=='none').map(([key,label])=>'<dt>'+esc(key.replaceAll('_',' '))+'</dt><dd>'+esc(label)+'</dd>').join('');
     await renderMemory();
@@ -652,7 +666,7 @@
     openSettings:section=>run(async()=>{await setView('settings');if(section==='voice'){await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));const box=$('#own-voice');if(box){box.closest('.set').scrollIntoView({block:'start'});box.focus({preventScroll:true});notice('Pip\'s voice needs one download first. Turn it on here.');}}}),
     onError:e=>notice(e.message||String(e),true)});
   // A switch flipped anywhere: the home row and the Settings page both follow.
-  function mirrorSettings(s){homeView.onSettings(s);if(view!=='settings')return;if(schoolwork)schoolwork.paint(s);for(const [id,on] of [['open-mic',!!s.openMic],['sounds',s.sounds!==false],['draw-on-screen',s.drawOnScreen!==false],['exam-shutoff',s.examShutoff!==false],['start-with-windows',s.startWithWindows===true],['morning-greeting',s.morningGreeting!==false],['greeting-spoken',s.greetingSpoken!==false],['hands',s.hands===true],['tasks',s.tasks===true],['knot-island',s.knotIsland===true],['hide-from-capture',s.hideFromCapture!==false],['speak-replies-home',!!s.speakReplies]]){const box=$('#'+id);if(box&&box!==document.activeElement)box.checked=on;}}
+  function mirrorSettings(s){homeView.onSettings(s);if(view!=='settings')return;if(schoolwork)schoolwork.paint(s);if(s._dictation)paintDictation(s._dictation,currentStatus&&currentStatus.ptt&&currentStatus.ptt.accelerator);for(const [id,on] of [['open-mic',!!s.openMic],['sounds',s.sounds!==false],['draw-on-screen',s.drawOnScreen!==false],['exam-shutoff',s.examShutoff!==false],['start-with-windows',s.startWithWindows===true],['morning-greeting',s.morningGreeting!==false],['greeting-spoken',s.greetingSpoken!==false],['hands',s.hands===true],['tasks',s.tasks===true],['knot-island',s.knotIsland===true],['hide-from-capture',s.hideFromCapture!==false],['speak-replies-home',!!s.speakReplies]]){const box=$('#'+id);if(box&&box!==document.activeElement)box.checked=on;}}
   api.on('home:settings',mirrorSettings);
   api.on('home:tasks',p=>homeView.onTask(p));
   api.on('home:knot',w=>homeView.onKnot(w));

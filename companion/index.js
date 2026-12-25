@@ -2283,7 +2283,7 @@ function disableCompanion() {
   clearInterval(pauseTimer); pauseTimer = null;
   try { globalShortcut.unregisterAll(); } catch {}
   registeredAssistShortcut = null;
-  ptt.accelerator = null;
+  ptt.accelerator = null; dict.accelerator = null;
   harness.esc = false; escBusy = false; homeKeyRecording = false;
   if (tour) { const T = tour; tour = null; if (T.perms) { try { tourPermsStop(); } catch (_) { /* no card */ } } }
   if (focusGuard && focusGuard.active()) focusGuard.stop('off');
@@ -2468,6 +2468,7 @@ function registerShortcuts() {
   else if (STANDALONE) chord('CommandOrControl+Shift+T', selectAtCursor);
   else chord('CommandOrControl+Shift+T', FOUNDER ? harnessStep : selectAtCursor);
   registerPttShortcut();
+  registerMacDictation();
 
   // "What should I do?" needs a plan source, which only the desktop has. The
   // standalone Companion leaves Ctrl+Enter alone rather than answer with nothing.
@@ -2514,7 +2515,7 @@ function applySettingsPatch(patch) {
   // Schoolwork: the card on screen follows a new rule, text size or voice at once.
   if (tutor && patch && Object.prototype.hasOwnProperty.call(patch, 'tutor')) tutor.refresh();
   // The dictation switch: the probe starts or stops watching the Win keys at once.
-  if (patch && Object.prototype.hasOwnProperty.call(patch, 'dictation')) { applyProbeBase(); routeLog('dictation ' + (dictationOn() ? 'on' : 'off') + ' (' + dictWhy() + ')'); }
+  if (patch && Object.prototype.hasOwnProperty.call(patch, 'dictation')) { applyProbeBase(); macDictationSwitched(); routeLog('dictation ' + (dictationOn() ? 'on' : 'off') + ' (' + dictWhy() + ')'); }
   if (STANDALONE) {
     const nextOpenMic = s.openMic ?? (process.env.NUS_REFLEX_OPENMIC === '1');
     if (nextOpenMic !== OPEN_MIC && ptt.held) pttStop('settings');
@@ -2551,6 +2552,7 @@ function setPttShortcut(accelerator) {
   if (!mods && (!/^(?:(?:CommandOrControl|Control|Alt|Shift)\+)+(?:Space|[A-Z0-9]|F(?:[1-9]|1[0-9]|2[0-4]))$/i.test(next) || next.length > 80)) return { ok: false, error: IS_MAC ? 'Use modifiers with a letter, number, Space, or function key, like Option+Shift+Space.' : 'Use two modifiers on their own (Ctrl+Alt), or modifiers with a letter, number, Space, or function key.' };
   if (mods && !probeReady()) return { ok: false, error: IS_MAC ? 'On a Mac the talk key needs a letter or Space with the modifiers, like Option+Shift+Space.' : 'Holding modifiers on their own needs the Windows probe, which is not running. Pick a key with a letter or Space.' };
   if (RESERVED_SHORTCUTS.has(next.toLowerCase()) && next.toLowerCase() !== LEGACY_PTT_SHORTCUT.toLowerCase() || next.toLowerCase() === String(registeredAssistShortcut).toLowerCase()) return { ok: false, error: 'That shortcut is reserved.' };
+  if (dict.accelerator && next.toLowerCase() === dict.accelerator.toLowerCase()) return { ok: false, error: 'Those are the Dictation keys. Try others.' };
   if (ptt.held) pttStop('rebind');
   const previous = ptt.chord ? null : ptt.accelerator;
   if (previous) globalShortcut.unregister(previous);
@@ -3416,8 +3418,8 @@ function getVoice() {
   }
   return voice;
 }
-// Parakeet (src/voice/parakeet.js): the engine for finished sentences, the
-// default from 0.1.31. Creating this starts nothing; off or not installed there
+// Parakeet (src/voice/parakeet.js): an optional engine for finished
+// sentences, off until the person turns it on. Creating this starts nothing; off or not installed there
 // is no worker, and Whisper answers.
 const PARAKEET_AUTO_INSTALL_MS = 45000;
 let parakeet = null;
@@ -5008,7 +5010,7 @@ function macSpeechReady() {
 }
 // The microphone on a Mac: macOS asks the person the first time, here, on the first press of the
 // talk key (never at launch). The words it shows are NSMicrophoneUsageDescription in the build config.
-async function macMicAllowed() {
+async function macMicAllowed(okLine = macMicOn) {
   const { systemPreferences } = require('electron');
   let st = 'unknown';
   try { st = systemPreferences.getMediaAccessStatus('microphone'); } catch (_) { st = 'unknown'; }
@@ -5020,7 +5022,7 @@ async function macMicAllowed() {
     routeLog('ptt: microphone ' + (ok ? 'allowed' : 'not allowed'));
     // Just allowed: the press that raised the question does not also start listening; the person
     // was reading a dialog, not talking. The next press does.
-    if (ok) { flash(macMicOn(), 7000); return false; }
+    if (ok) { flash(okLine(), 7000); return false; }
   } else routeLog('ptt: microphone is ' + st + ' for this app');
   flash(MAC_MIC_OFF, 10000);
   return false;
@@ -5061,6 +5063,7 @@ async function pttPressMac() {
   // Choosing other keys (the intro, or Settings): pressing the present ones keeps them, and never listens.
   if (keyRecording()) { if (tour && tour.keyRecording) tourKeyDone(''); return; }
   if (ptt.held) { pttStart(); return; }
+  if (dict.held || dict.gate) return;   // one microphone, one use at a time
   if (!macSpeechReady()) {
     if (Date.now() - (ptt.macNoteAt || 0) > 1500) { ptt.macNoteAt = Date.now(); routeLog('ptt: no speech engine on this Mac, typed only'); flash(MAC_NO_SPEECH, 6000); }
     return;
@@ -5215,15 +5218,18 @@ async function pttStop(reason) {
 // puts the old clipboard back. No AI is asked, no allowance is touched, and a
 // dictation is never routed as an ask: "open YouTube" said here is typed, not done.
 // Half of installs have it (by install id); Settings turns it on or off for anyone.
-const dict = { held: false, busy: false, chunks: [], startedAt: 0, timer: null, n: 0, target: null, prev: null, tracker: null, gate: null, gateNote: '', nudges: 0 };
+const dict = { held: false, busy: false, chunks: [], startedAt: 0, timer: null, n: 0, target: null, prev: null, tracker: null, accelerator: null, macWatch: null, gate: null, gateNote: '', nudges: 0 };
 // Parakeet loads in about 3.5 s (measured 2026-11-23) and starts loading as the
 // keys go down; past this after the keys come up, whisper writes the words instead.
 const DICT_LOAD_WAIT_MS = 6000;
 const DICT_DECODE_MS = 8000;
 function dictWhy() { return process.env.NUS_DICTATION === '1' || process.env.NUS_DICTATION === '0' ? 'env' : Dictate.why(store.getSettings(), ''); }
+// Windows, or a Mac whose build has the helper that types.
+function dictationCan() { return STANDALONE && (process.platform === 'win32' || (IS_MAC && Boolean(macHelperPath()))); }
+function dictKeyWords() { return IS_MAC ? TalkKey.words(dict.accelerator || Dictate.MAC_DICTATE_KEYS[0], true) : 'Ctrl and Win'; }
 // NUS_DICTATION=1 or 0 overrides both the half and the switch (testing a build).
 function dictationOn() {
-  if (!STANDALONE || process.platform !== 'win32') return false;
+  if (!dictationCan()) return false;
   if (process.env.NUS_DICTATION === '1' || process.env.NUS_DICTATION === '0') return process.env.NUS_DICTATION === '1';
   return Dictate.enabled(store.getSettings(), '');
 }
@@ -5286,9 +5292,81 @@ function dictRelease(reason) {
   dict.gate = null;
   if (g && g.blocked && reason === 'release' && Date.now() - g.at >= DICT_NUDGE_MS && (dict.nudges || 0) < DICT_NUDGE_MAX) {
     dict.nudges = (dict.nudges || 0) + 1;
-    flash(g.verdict && g.verdict.why === 'password' ? 'I do not type into password fields.' : 'Click into a text box first, then hold Ctrl and Win.', 3500);
+    flash(g.verdict && g.verdict.why === 'password' ? 'I do not type into password fields.' : 'Click into a text box first, then hold ' + dictKeyWords() + '.', 3500);
   }
   if (dict.held) dictStop(reason);
+}
+
+// -------- dictation on a Mac: hold Option, Shift and D --------
+// A global shortcut starts it (registered only while dictation is on, so the keys stay the front
+// app's otherwise), and the talk key's release watch ends it. A quick tap keeps listening until the
+// next press, as the talk key does. The words are typed by the Swift helper, which needs the
+// Accessibility permission.
+function registerMacDictation() {
+  if (!IS_MAC) return;
+  if (dict.accelerator) { try { globalShortcut.unregister(dict.accelerator); } catch (_) { /* not registered */ } }
+  dict.accelerator = null;
+  if (!isOn() || !dictationOn()) return;
+  for (const accel of Dictate.MAC_DICTATE_KEYS) {
+    if (accel === ptt.accelerator) continue;
+    let ok = false;
+    try { ok = globalShortcut.register(accel, dictPressMac); } catch (_) { ok = false; }
+    if (ok) { dict.accelerator = accel; break; }
+  }
+  routeLog('dictation keys: ' + (dict.accelerator || 'none free'));
+}
+function macDictationSwitched() {
+  if (!IS_MAC) return;
+  if (!dictationOn()) dictRelease('cancel');
+  registerMacDictation();
+  if (!isOn() || !dictationOn()) return;
+  if (!macTrusted(true)) send('guide:bubble', MacHands.accessCard('needs-access', { dictation: true }));
+  else if (dict.accelerator) flash('Dictation is on. Click into a text box, hold ' + dictKeyWords() + ', speak, and let go.', 6000);
+}
+function stopDictWatch() { if (dict.macWatch) { dict.macWatch.stop(); dict.macWatch = null; } }
+function startDictWatch() {
+  stopDictWatch();
+  const mods = macChordMods(dict.accelerator), n = dict.n;
+  let sawHeld = false;
+  const watch = watchChordRelease({
+    mods, maxS: Math.ceil(Dictate.MAX_MS / 1000) + 5,
+    onChange: (held) => {
+      if (!dict.held || dict.n !== n || dict.macWatch !== watch) return;
+      if (held) { sawHeld = true; return; }
+      if (sawHeld && Date.now() - dict.startedAt >= MAC_TAP_MS) { dictStop('release'); return; }
+      stopDictWatch();
+      send('guide:hint', { text: 'Dictating. Press ' + dictKeyWords() + ' again and I type it in.', ms: Dictate.MAX_MS, live: true });
+    },
+    onError: (m) => {
+      routeLog('dictate: release watch unavailable (' + m + '), press again to finish');
+      if (dict.held && dict.n === n) send('guide:hint', { text: 'Dictating. Press ' + dictKeyWords() + ' again and I type it in.', ms: Dictate.MAX_MS, live: true });
+    },
+  });
+  dict.macWatch = watch;
+}
+async function dictPressMac() {
+  if (keyRecording()) { tourKeyProblem('Pip already uses those for something else. Try others.'); return; }
+  if (dict.held) { if (Date.now() - dict.startedAt > 700) dictStop('toggle'); return; }
+  if (ptt.held || dict.busy || dict.gate || macMicAsking || !dictationOn()) return;
+  if (!macTrusted(true)) { send('guide:bubble', MacHands.accessCard('needs-access', { dictation: true })); return; }
+  if (!macSpeechReady()) { flash('Talking is not set up on this Mac, so I cannot type what you say.', 6000); return; }
+  const g = dict.gate = { at: Date.now(), verdict: null, blocked: false }, seq = stopSeq;
+  try {
+    macMicAsking = true;
+    let mic = false;
+    try { mic = await macMicAllowed(() => 'Thanks. Now hold ' + dictKeyWords() + ', speak, and let go. I type it in.'); } finally { macMicAsking = false; }
+    if (!mic) return;
+    g.verdict = Dictate.macFocusTakesText(await getHands().request('ax.focused', {}, DICT_GATE_MS).catch(() => null), process.pid);
+    g.ms = Date.now() - g.at;
+  } finally { if (dict.gate === g) dict.gate = null; }
+  if (seq !== stopSeq || !isOn() || ptt.held) return;
+  if (!Dictate.gateOpens(g.verdict, false)) {
+    routeLog('dictate: not started, ' + g.verdict.why + ' (' + g.ms + 'ms)');
+    flash(g.verdict.why === 'password' ? 'I do not type into password fields.' : g.verdict.text === 'ours' ? 'Click into a text box in another app first. I do not type into my own window.' : 'Click into a text box first, then hold ' + dictKeyWords() + '.', 3500);
+    return;
+  }
+  dictStart(g);
+  if (dict.held) startDictWatch();
 }
 
 function dictStart(gate) {
@@ -5305,8 +5383,9 @@ function dictStart(gate) {
   dict.gateNote = gate && gate.verdict ? gate.verdict.text + ' (' + gate.verdict.why + ', ' + gate.ms + 'ms)' : '';
   dict.target = null;
   // Where the words will go: the window in front now, or the one behind Nūs.
-  if (probeReady()) {
-    Promise.all([probe.request('fg', {}, 800).catch(() => null), probe.request('fg', { ignorePid: process.pid }, 800).catch(() => null)])
+  const eye = IS_MAC ? getHands() : probeReady() ? probe : null;
+  if (eye) {
+    Promise.all([eye.request('fg', {}, 800).catch(() => null), eye.request('fg', { ignorePid: process.pid }, 800).catch(() => null)])
       .then(([front, behind]) => { if (dict.n === n) dict.target = Dictate.pickTarget(front, behind, process.pid); }).catch(() => {});
   }
   // The paste helper and the speech model start while the person talks.
@@ -5352,6 +5431,7 @@ async function dictTranscribe(pcm) {
 }
 
 async function dictStop(reason) {
+  stopDictWatch();
   if (!dict.held) return;
   const keyUpAt = Date.now();
   const n = dict.n;
@@ -5363,12 +5443,12 @@ async function dictStop(reason) {
   dict.chunks = [];
   const heldMs = keyUpAt - dict.startedAt;
   if (reason === 'cancel' || (reason === 'release' && heldMs < Dictate.TAP_MS)) {
-    routeLog('dictate: ' + (reason === 'cancel' ? 'cancelled, another key joined Ctrl+Win' : 'tap ' + heldMs + 'ms, dropped'));
+    routeLog('dictate: ' + (reason === 'cancel' ? 'cancelled, stopped or another key joined' : 'tap ' + heldMs + 'ms, dropped'));
     send('guide:hint', { text: ' ', ms: 60, live: true });
     restoreKnotState();
     return;
   }
-  if (pcm.length < PTT_MIN_BYTES || rms16(pcm) < RMS_GATE) { flash('I did not hear anything. Hold Ctrl and Win, and speak.', 3000); restoreKnotState(); return; }
+  if (pcm.length < PTT_MIN_BYTES || rms16(pcm) < RMS_GATE) { flash('I did not hear anything. Hold ' + dictKeyWords() + ', and speak.', 3000); restoreKnotState(); return; }
   dict.busy = true;
   send('guide:state', { state: 'transcribing', task: 'guide' });
   let heard = { text: '', engine: 'none', decodeMs: 0, loadMs: 0 }, text = '', paste = null, target = dict.target;
@@ -5378,7 +5458,10 @@ async function dictStop(reason) {
     if (!target && probeReady()) target = Dictate.pickTarget(null, await probe.request('fg', { ignorePid: process.pid }, 800).catch(() => null), process.pid);
     text = Dictate.textToPaste(heard.text, target, dict.prev, Date.now());
     // retype: false, a paste the field read cannot confirm is not typed again (hands.ps1 keys.text).
-    if (text) paste = await getHands().request('keys.text', { text, hwnd: target ? target.hwnd : undefined, selfPid: process.pid, max: 5000, retype: false }, 10000).catch((e) => ({ ok: false, error: e.message }));
+    // pid: the Mac's helper finds the app by it, where Windows goes by the window.
+    const putIn = () => getHands().request('keys.text', { text, pid: target ? target.pid : undefined, hwnd: target ? target.hwnd : undefined, selfPid: process.pid, max: 5000, retype: false }, 10000).catch((e) => ({ ok: false, error: e.message }));
+    if (text) paste = await (IS_MAC ? Dictate.pasteWhenLetGo(putIn, { stillOn: () => dict.n === n }) : putIn());
+    if (dict.n !== n) return;
     const outcome = Dictate.outcomeOf({ text, paste });
     routeLog('dictate: ' + outcome + ', ' + Math.round(pcm.length / 32) + 'ms audio, ' + heard.engine + ' ' + heard.decodeMs + 'ms' + (heard.loadMs ? ' (load ' + heard.loadMs + 'ms)' : '') + ', key up to words ' + (Date.now() - keyUpAt) + 'ms' + (paste ? ', ' + (paste.how || paste.error || paste.refused || '?') : '') + (target ? ' in ' + (target.process || '?') : ', no window') + (dict.gateNote ? ', focus ' + dict.gateNote : ''));
     noteDictation(outcome);
@@ -5386,7 +5469,7 @@ async function dictStop(reason) {
       try { getRetention().dictationKnown(); } catch (_) { /* the news line may show once more, no harm */ }
       dict.prev = { hwnd: target && target.hwnd, at: Date.now() };
       send('guide:hint', { text: 'Typed.', ms: 1200, live: true });
-    } else if (!text) flash('I did not catch any words. Hold Ctrl and Win, and try again.', 3500);
+    } else if (!text) flash('I did not catch any words. Hold ' + dictKeyWords() + ', and try again.', 3500);
     else if (paste && paste.refused === 'password') send('guide:bubble', { text: 'I do not type into password fields.', anchor: 'knot', task: 'ask', actions: [{ id: 'dismiss', label: 'OK' }], sessionId: null });
     else {
       lastRewrite = text.trim();
@@ -6063,7 +6146,7 @@ function tourNext() {
     if (tour.permsSame) { tour.permsSame = false; tour.hear = Tour.hearFor(tour.step); tourCardOut(); return; }
   } else if (IS_MAC && !tour.permsShown && tour.step === Tour.STEP.hello && macPermsNeeded()) { tourPermsCard(false); return; }
   // Dictation's card (0.1.37, its half of installs) comes once, after the talk key's.
-  if (tour.step === Tour.STEP.key && !tour.dictateShown && dictationOn()) { tourDictateCard(); return; }
+  if (tour.step === Tour.STEP.key && !tour.dictateShown && !IS_MAC && dictationOn()) { tourDictateCard(); return; }
   tour.dictating = false;
   if (tour.step === Tour.STEP.done) { tourEnd('done'); return; }
   // A demo's thread winds back as the next card comes; the sheet is already up.
@@ -7212,9 +7295,8 @@ function initCompanion(providedHooks = {}) {
   // Companion the user turned off stays off across launches until they turn it
   // back on from the desktop Knot pane.
   registerIpc();
-  // Parakeet is the default speech engine: fetch it in the background a little
-  // after start. Whisper answers until it is in. Skipped when the person turned
-  // it off in Settings (speechModel 'whisper') or NUS_PARAKEET=0.
+  // Parakeet is fetched by itself only for someone who turned it on in Settings and whose files
+  // are gone. Whisper, which comes with the app, answers until then, and for everyone else.
   { const t = setTimeout(() => { if (isOn()) getParakeet().autoInstall().catch(() => {}); }, PARAKEET_AUTO_INSTALL_MS); if (t.unref) t.unref(); }
   // A pause that ran out while the app was closed is over.
   const pausedUntil = Number(settings.pausedUntil) || 0;
@@ -7258,7 +7340,8 @@ function initCompanion(providedHooks = {}) {
     status: companionStatus,
     setSettings: applySettingsPatch,
     // Dictation (src/dictate.js): on for this install, and why (a setting, or its half of the test).
-    dictation: () => ({ on: dictationOn(), why: dictWhy(), keys: Dictate.DICTATE_KEYCAPS.join(' + ') }),
+    dictation: () => ({ on: dictationOn(), why: dictWhy(), available: dictationCan(), keys: dictKeyWords(), accelerator: dict.accelerator,
+      problem: !IS_MAC || !dictationOn() ? '' : !macTrusted(true) ? 'access' : isOn() && !dict.accelerator ? 'keys' : '' }),
     setPttShortcut,
     recordPtt: (on) => { homeKeyRecording = on === true; },
     keeps: () => getWalkthroughs().list(),
