@@ -46,7 +46,24 @@ function renderMap() {
     }
     state.map.viewportLoaded=true;
   }
-  nodes.forEach((node,index)=>{if(!state.map.positions[node.id]){const ring=node.type==='core'?0:node.type==='folder'?180:330;const siblings=nodes.filter((item)=>item.type===node.type);const at=siblings.findIndex((item)=>item.id===node.id);const offsets={folder:-.8,source:1.9,routine:4.3,app:2.7,session:5,core:0};const angle=(at/Math.max(1,siblings.length))*Math.PI*2+offsets[node.type];state.map.positions[node.id]={x:stage.clientWidth/2+(ring?Math.cos(angle)*ring:0)-85,y:stage.clientHeight/2+(ring?Math.sin(angle)*ring*0.5:0)-41};}});
+  // First places: Pip in the middle, folders on an inner ring, the rest on an outer one, and never on top
+  // of a card that is already there (one the person dragged, or one from before).
+  const taken=Object.entries(state.map.positions).filter(([id])=>nodes.some(n=>n.id===id)).map(([,p])=>p);
+  const free=p=>taken.every(q=>Math.abs(p.x-q.x)>=NODE_W+14||Math.abs(p.y-q.y)>=NODE_H+14);
+  const put=(id,p)=>{state.map.positions[id]=p;taken.push(p);};
+  const midX=stage.clientWidth/2-NODE_W/2,midY=stage.clientHeight/2-NODE_H/2;
+  for(const node of nodes){
+    if(state.map.positions[node.id])continue;
+    if(node.type==='core'){put(node.id,{x:midX,y:midY});continue;}
+    const inner=node.type==='folder',ring=nodes.filter(n=>n.type!=='core'&&(n.type==='folder')===inner),first=inner?-.5:-1.1;
+    let spot=null;
+    for(let grow=1;!spot;grow+=.2)for(let turn=0;turn<ring.length+8&&!spot;turn++){
+      const angle=first+((ring.indexOf(node)+turn)/Math.max(2,ring.length))*Math.PI*2+(turn>=ring.length?.4*turn:0);
+      const p={x:Math.round(midX+Math.cos(angle)*(inner?270:430)*grow),y:Math.round(midY+Math.sin(angle)*(inner?130:230)*grow)};
+      if(free(p))spot=p;
+    }
+    put(node.id,spot);
+  }
   $('#map-nodes').innerHTML=nodes.map((node)=>{
     const pos=state.map.positions[node.id],at=`data-node="${node.id}" style="left:${pos.x}px;top:${pos.y}px"`;
     if(node.type==='core')return `<article class="map-node core" role="button" tabindex="0" aria-label="Pip. Opens Settings" ${at}><img src="pip-avatar.png" alt="" draggable="false"><strong>Pip</strong>${nodes.length===1?'<span>Add a folder in Files and it joins the map.</span>':''}</article>`;
