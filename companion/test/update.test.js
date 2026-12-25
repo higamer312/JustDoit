@@ -195,6 +195,28 @@ test('installer: two waiting at once make one change, and a quit opens nothing',
   assert.equal(r.result(), 'done'); assert.equal(r.version(), '0.2.0'); assert.equal(mac.identity(r.place.previous).version, '0.1.1'); assert.equal(r.opened(), null);
 });
 
+// Everything with macOS's own tools, on a tiny app in a scratch folder. Only GitHub is played. It opens nothing.
+test('on a real Mac: a dmg is opened, checked, and swapped in after the app closes', { skip: process.platform !== 'darwin' }, async (t) => {
+  const root = temp(t), run = (f, ...a) => { const r = spawnSync(f, a, { encoding: 'utf8' }); assert.equal(r.status, 0, f + ': ' + r.stderr); return r.stdout; };
+  const app = (dir, version) => { appAt(dir, version); const f = path.join(dir, 'Contents/MacOS/Just Click'); fs.writeFileSync(f, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    const p = path.join(dir, 'Contents/Info.plist'); fs.writeFileSync(p, fs.readFileSync(p, 'utf8').replace('<dict>', '<dict><key>CFBundleExecutable</key><string>Just Click</string>')); run('/usr/bin/codesign', '--force', '--deep', '--sign', '-', dir); return dir; };
+  const bundle = app(path.join(root, 'Applications', 'Just Click.app'), '0.1.1'), out = path.join(root, 'out');
+  app(path.join(out, 'Just Click.app'), '0.2.0');
+  const dmg = path.join(root, 'Just-Click-mac-arm64.dmg'); run('/usr/bin/hdiutil', 'create', '-quiet', '-srcfolder', out, '-volname', 'Just Click', dmg);
+  const body = fs.readFileSync(await makeUpdateFile({ dmg, version: '0.2.0', minSystem: '13.0', privateKey: ours.pem, keys: [ours.pub] }), 'utf8');
+  const h = hub([{ tag: 'v0.2.0', body }], { dmg: fs.readFileSync(dmg) }), logs = [];
+  const old = spawn('sleep', ['30']), dir = path.join(root, 'data');
+  const u = createUpdates({ version: '0.1.1', dir, keys: [ours.pub], fetch: h.fetch, arch: 'arm64', execPath: path.join(bundle, 'Contents/MacOS/Just Click'), argv: ['x'], pid: old.pid, osVersion: '99', log: (m) => logs.push(m) });
+  await u.look(); const s = await u.get();
+  assert.equal(s.phase, 'ready', logs.join('\n')); assert.equal(s.permissions, 'each', 'ad hoc: every version is a new app');
+  assert.equal(u.install(), true);
+  await new Promise((d) => setTimeout(d, 1200)); assert.equal(mac.identity(bundle).version, '0.1.1');
+  old.kill();
+  await until(() => fs.existsSync(path.join(dir, 'result')), 15000);
+  assert.equal(fs.readFileSync(path.join(dir, 'result'), 'utf8'), 'done'); assert.equal(mac.identity(bundle).version, '0.2.0');
+  run('/usr/bin/codesign', '--verify', '--deep', '--strict', bundle);
+});
+
 function leaving(installs) {
   const did = [];
   const leave = createLeave({ app: { isPackaged: true, quit: () => did.push('quit'), exit() {}, relaunch: () => did.push('relaunch') }, platform: 'darwin', argv: ['/A/Just Click.app/Contents/MacOS/Just Click'], execPath: '/A/Just Click.app/Contents/MacOS/Just Click',
