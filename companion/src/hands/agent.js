@@ -226,7 +226,7 @@ class HandsAgent {
       let raw;
       const ac = typeof AbortController === 'function' ? new AbortController() : null;
       this.abort = ac;
-      try { raw = await withTimeout(llm.complete({ system: this.d.system || SYSTEM, turns: [{ role: 'user', text: prompt }], imageDataUrl: screen.cap ? screen.cap.dataUrl : undefined, json: false, maxTokens: 700, onDelta, signal: ac ? ac.signal : undefined }), MODEL_TIMEOUT_MS, 'model'); }
+      try { raw = await withTimeout(llm.complete({ system: this.d.system || SYSTEM, ask: T.request || T.goal, turns: [{ role: 'user', text: prompt }], imageDataUrl: screen.cap ? screen.cap.dataUrl : undefined, json: false, maxTokens: 700, onDelta, signal: ac ? ac.signal : undefined }), MODEL_TIMEOUT_MS, 'model'); }
       catch (e) { if (gen !== this.gen) return; this.d.log('model failed: ' + clip(e.message, 400)); this.finish('error', plainAskError(e)); return; }
       finally { if (this.abort === ac) this.abort = null; }
       if (gen !== this.gen) return;
