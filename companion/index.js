@@ -5438,7 +5438,7 @@ function tourDictateCard() {
 const PERM_PANES = {
   screen: 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture',
   microphone: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone',
-  accessibility: MacHands.ACCESS_URL,
+  accessibility: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility',
 };
 function macPermStatus() {
   const st = { screen: 'unknown', microphone: 'unknown' };

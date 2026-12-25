@@ -104,7 +104,7 @@ test('main: Allow asks macOS, or opens the right pane of System Settings; the ca
   assert.match(main, /if \(action === 'tour-perm-microphone' && tour\.perms\)/);
   assert.match(main, /if \(action === 'tour-perm-accessibility' && tour\.perms\)/);
   assert.match(ask, /which === 'accessibility' && before !== 'granted'\) \{ try \{ require\('electron'\)\.systemPreferences\.isTrustedAccessibilityClient\(true\);/, 'asking puts Just Click in the list');
-  assert.match(main, /accessibility: MacHands\.ACCESS_URL/);
+  assert.match(main, /accessibility: 'x-apple\.systempreferences:com\.apple\.preference\.security\?Privacy_Accessibility'/);
   assert.match(main, /st\.accessibility = !macHelperPath\(\) \? 'unavailable'/);
   assert.match(main, /if \(action === 'tour-perm-restart' && tour\.perms\) \{ tourPermsRestart\(\); return; \}/);
   assert.match(main, /function tourEnd\(reason\) \{\s*if \(!tour\) return;\s*if \(tour\.perms\) tourPermsStop\(\);/, 'a skipped tour leaves no timer');
