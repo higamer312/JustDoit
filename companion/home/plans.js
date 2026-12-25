@@ -29,7 +29,7 @@
       // Their own OpenCode can be too old, too new or broken; the app's own copy is one that works.
       // A download never helps with a used-up limit or a lost connection.
       const download = !p.private && !(using && (limit || (wrong && !helpedByCopy(p))));
-      const get = download ? ' I’ll download a copy of OpenCode just for Just Click (65 MB) and test it.' : '';
+      const get = download ? ' I’ll download a copy of OpenCode just for Just Click (114 MB) and test it.' : '';
       const text = limit ? 'The free models are used up for now. Try again later.' + get
         : wrong ? (reason(p) || (p.private ? 'OpenCode is installed, but it did not start. Try again.' : 'The OpenCode on this computer did not start.')) + get.replace('I’ll', 'Press the button and I’ll')
           : (p.state === 'installed' ? 'OpenCode is installed. I’ll check the connection.' : 'Recommended if you want a free option without an account.' + get + ' Free models change and have limits.') + ' ' + sentTo(p);

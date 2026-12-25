@@ -114,11 +114,11 @@ test('only a successful fixed text probe replaces the old plan', unix, async t =
   assert.equal(r.ok, true);
   assert.equal(await ai.currentPlan(), 'opencode');
   const calls = fs.readFileSync(log, 'utf8').trim().split('\n').map(JSON.parse);
-  const sent = calls.find(c => /prompt_async/.test(c.call)).body;
-  assert.deepEqual(sent.parts, [{ type: 'text', text: 'Reply with exactly the word OK and nothing else.' }]);
+  const sent = calls.find(c => /\/prompt$/.test(c.call)).body;
+  assert.deepEqual(sent, { text: 'Reply with exactly the word OK and nothing else.' });
 });
 test('free quota, no eligible model and an invalid answer preserve the previous plan', unix, async t => {
-  for (const [how, code] of [[{ retry: 'Free usage exceeded' }, 'cli_spend_limit'], [{ models: {} }, 'no_free_model'], [{ reply: 'no' }, 'unexpected_reply']]) {
+  for (const [how, code] of [[{ retry: 'Free usage exceeded' }, 'cli_spend_limit'], [{ models: [] }, 'no_free_model'], [{ reply: 'no' }, 'unexpected_reply']]) {
     const { ai } = harness(t, how);
     const r = await ai.setupOpenCode(() => {}, ai.setPlan);
     assert.equal(r.error, code);

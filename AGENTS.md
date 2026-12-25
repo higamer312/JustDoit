@@ -10,7 +10,7 @@
 - Adding a tool: a file in `src/plans/`, its entry in `catalog.js`, its line in `src/ai.js`, and a stand-in in
   `companion/test/plans-contract.test.js`, which runs every feature's prompt and reply through it.
 - That AI can be wrong is said once, on the setup tour's plan card (`tour.js`). Do not repeat it by answers or say it aloud.
-- OpenCode 1 and 2 are spoken to in different ways (`src/plans/opencode-api.js`). Try a change with a real copy of each: npm has them as `opencode-ai` and `@opencode/cli`.
+- OpenCode offers the model its tools, and the app says no to each request (`src/plans/opencode-api.js` says why). Never answer one with yes. A new OpenCode version is used only after `node scripts/check-opencode-lock.js <opencode>` passes; `node scripts/check-opencode.js` asks a real free model.
 - OpenCode's free models: only the ones in `ALLOWED_MODELS`. Read https://opencode.ai/docs/zen before adding one.
 - Anything that acts, speaks or asks must stop: `stopEverything()` in `companion/index.js` is the one stop, and
   nothing may start while `isOn()` is false.
