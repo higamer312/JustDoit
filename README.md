@@ -10,9 +10,9 @@ use free models through OpenCode. There is no Just Click account to make, no API
 
 ## What you need
 
-- A Mac with Apple Silicon (M1 or newer) and macOS 12 or newer
+- A Mac with Apple Silicon (M1 or newer) and macOS 13 or newer
 - One of these. Just Click helps you install it and sign in, under Settings, **What Pip runs on**:
-  - [Claude Code](https://code.claude.com/docs/en/setup), with a paid Claude plan (needs macOS 13 or newer)
+  - [Claude Code](https://code.claude.com/docs/en/setup), with a paid Claude plan
   - [ChatGPT Codex](https://learn.chatgpt.com/docs/cli), with a ChatGPT plan
   - [OpenCode](https://opencode.ai/docs), free. Its free models change and have limits
 
