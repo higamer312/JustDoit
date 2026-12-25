@@ -112,9 +112,7 @@ article p { font-size: 1rem; }
 .row, footer { border-top: 1px solid var(--line); padding: 56px 0; }
 .row { align-items: start; gap: 24px; }
 strong, dt, kbd { color: var(--ink); font-weight: 600; }
-.providers ul { padding-left: 1.2em; margin: 12px 0 20px; color: var(--muted); }
-.providers li::marker { color: var(--accent); }
-.providers li + li, dd + dd { margin-top: 6px; }
+dd + dd { margin-top: 6px; }
 .providers p + p, .stop + p { margin-top: 12px; }
 .keys, .steps strong span { color: var(--muted); }
 .keys { gap: 9px; margin-bottom: 16px; }
@@ -122,17 +120,16 @@ kbd { font: 550 .95rem Geist, system-ui, sans-serif; padding: 6px 12px; border-b
 .stop, dd + dt { margin-top: 24px; }
 dt span { font-weight: 400; }
 footer { font-size: .9rem; text-align: center; }
-footer p { font-size: 1.15rem; color: var(--ink); }
-footer address {
+footer a {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 6px 20px;
-  margin: 8px 0 20px;
-  font: inherit;
-  font-size: 1rem;
+  align-items: center;
+  width: fit-content;
+  min-height: 44px;
+  margin: 0 auto 8px;
+  color: var(--ink);
+  text-decoration: underline var(--accent);
+  text-underline-offset: 4px;
 }
-footer a { color: var(--ink); text-decoration: underline var(--accent); text-underline-offset: 4px; }
 footer a:hover { color: var(--accent); }
 
 @media (max-width: 380px) {
@@ -187,7 +184,7 @@ footer a:hover { color: var(--accent); }
 .steps li:last-child { padding-bottom: 0; }
 .steps p { font-size: 1.05rem; margin-top: 6px; }
 .guide :is(.steps, .reference, aside) + * { margin-top: 26px; }
-.guide p + .reference { margin-top: 20px; }
+.guide p + aside, .guide p + .steps, .guide p + .reference { margin-top: 20px; }
 .reference, aside, details {
   background: var(--panel);
   border: 1px solid var(--line);
