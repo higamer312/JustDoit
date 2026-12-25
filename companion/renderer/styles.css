@@ -1102,6 +1102,7 @@ html:not(.standalone) [data-standalone-only]{display:none!important}
 .tr-perm-why, .tr-perm-state { font-size: 13px; line-height: 1.4; color: var(--jc-text-muted); }
 .tr-perm-state { font-weight: 600; color: var(--jc-text); }
 .tr-perm.on .tr-perm-state { color: rgb(101,214,161); }
+.tr-perm.warn .tr-perm-state { color: #FEC63A; }
 .tr-perm-steps { flex: 1 0 100%; box-sizing: border-box; margin: 4px 0 0; text-align: left; padding-left: 20px; font-size: 14px; line-height: 1.45; color: var(--jc-text); }
 .tr-perm-steps li + li { margin-top: 4px; }
 .tr-perm button { flex: none; min-height: 44px; padding: 0 18px; border-radius: 22px; border: 0; background: var(--jc-raised); color: var(--jc-text); font: 500 14px var(--font); cursor: pointer; }

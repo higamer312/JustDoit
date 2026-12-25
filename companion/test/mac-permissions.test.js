@@ -100,7 +100,7 @@ test('main: Allow asks macOS, or opens the right pane of System Settings; the ca
   const main = read('companion/index.js');
   assert.match(main, /screen: 'x-apple\.systempreferences:com\.apple\.preference\.security\?Privacy_ScreenCapture',\s*microphone: 'x-apple\.systempreferences:com\.apple\.preference\.security\?Privacy_Microphone',/);
   const ask = main.slice(main.indexOf('async function tourPermAsk(which)'), main.indexOf('function tourPermsRestart()'));
-  assert.match(ask, /if \(which === 'microphone' && before === 'not-determined'\) \{\s*try \{ await require\('electron'\)\.systemPreferences\.askForMediaAccess\('microphone'\);/);
+  assert.match(ask, /if \(which === 'microphone' && before !== 'granted'\) \{[^{]*?if \(before !== 'not-determined'\) await macClearOld\('microphone'\);\s*try \{ await require\('electron'\)\.systemPreferences\.askForMediaAccess\('microphone'\);/, 'a No, or an older build\'s switch, is cleared so macOS asks again');
   assert.match(ask, /desktopCapturer\.getSources\(\{ types: \['screen'\], thumbnailSize: \{ width: 1, height: 1 \} \}\)/, 'looking once puts Just Click in the Screen Recording list');
   assert.match(ask, /if \(tourPermStatus\(T\)\[which\] !== 'granted'\) shell\.openExternal\(PERM_PANES\[which\]\)/);
   assert.match(main, /T\.permsTimer = setInterval\(\(\) => \{\s*if \(tour !== T \|\| !T\.perms\) \{ clearInterval\(T\.permsTimer\); return; \}/, 'live, and only while the card is up');
@@ -108,7 +108,7 @@ test('main: Allow asks macOS, or opens the right pane of System Settings; the ca
   assert.match(main, /if \(action === 'tour-perm-screen' && tour\.perms\)/);
   assert.match(main, /if \(action === 'tour-perm-microphone' && tour\.perms\)/);
   assert.match(main, /if \(action === 'tour-perm-accessibility' && tour\.perms\)/);
-  assert.match(ask, /which === 'accessibility' && before !== 'granted'\) \{ try \{ require\('electron'\)\.systemPreferences\.isTrustedAccessibilityClient\(true\);/, 'asking puts Just Click in the list');
+  assert.match(ask, /which === 'accessibility' && before !== 'granted'\) \{ await macClearOld\('accessibility'\); try \{ require\('electron'\)\.systemPreferences\.isTrustedAccessibilityClient\(true\);/, 'asking puts Just Click in the list');
   assert.match(main, /accessibility: 'x-apple\.systempreferences:com\.apple\.preference\.security\?Privacy_Accessibility'/);
   assert.match(main, /st\.accessibility = !macHelperPath\(\) \? 'unavailable'/);
   assert.match(main, /if \(action === 'tour-perm-restart' && tour\.perms\) \{ tourPermsRestart\(\); return; \}/);
@@ -147,16 +147,10 @@ test('restart: the tour carries on at the next launch, and the tray opens the ca
 
 test('main: the first screen Allow of a run clears Just Click\'s own old switch, then asks; the ask outlives the restart', () => {
   const main = read('companion/index.js');
-  const reset = main.slice(main.indexOf('function macScreenReset()'), main.indexOf('function tourPermsView(T)'));
-  assert.ok(reset.length > 0);
-  assert.match(reset, /if \(!IS_MAC \|\| !app\.isPackaged \|\| macScreenResetTried\) return Promise\.resolve\(false\);\s*macScreenResetTried = true;/, 'the Mac app only, never a dev run, once a run');
-  assert.match(reset, /path\.join\(path\.dirname\(path\.dirname\(process\.execPath\)\), 'Info\.plist'\)/, 'its own app id, read from its own Info.plist');
-  assert.match(reset, /CFBundleIdentifier/);
-  assert.match(reset, /if \(!\/\^\[A-Za-z0-9\.-\]\+\$\/\.test\(id\)\)/, 'nothing odd ever reaches the command');
-  assert.match(reset, /execFile\('\/usr\/bin\/tccutil', \['reset', 'ScreenCapture', id\]/, 'only the Screen Recording entry, only for this app');
+  assert.match(main, /function macClearOld\(which\) \{\s*if \(!IS_MAC \|\| !app\.isPackaged\) return Promise\.resolve\(false\);/, 'the Mac app only, never a dev run');
   const ask = main.slice(main.indexOf('async function tourPermAsk(which)'), main.indexOf('function tourPermsRestart()'));
-  assert.match(ask, /\} else if \(which === 'screen' && before !== 'granted'\) \{\s*if \(hooks\.tourPrefs\) hooks\.tourPrefs\.set\('perms_screen_asked', true\);[\s\S]*?await macScreenLook\(T, true\)[^\n]*\n\s*if \(!T\.screenOn\) await macScreenReset\(\);/, 'only while the screen is off, before macOS is asked');
-  assert.ok(ask.indexOf('await macScreenReset()') < ask.indexOf('desktopCapturer.getSources'));
+  assert.match(ask, /\} else if \(which === 'screen' && before !== 'granted'\) \{\s*if \(hooks\.tourPrefs\) hooks\.tourPrefs\.set\('perms_screen_asked', true\);[\s\S]*?await macScreenLook\(T, true\)[^\n]*\n\s*if \(!T\.screenOn\) await macClearOld\('screen'\);/, 'only while the screen is off, before macOS is asked');
+  assert.ok(ask.indexOf("await macClearOld('screen')") < ask.indexOf('desktopCapturer.getSources'));
   assert.match(ask, /routeLog\('tour: screen ask failed: ' \+ \(\(e && e\.message\) \|\| String\(e\)\)\)/, 'Electron\'s bare string is logged, not "undefined"');
   assert.match(ask, /if \(T\.permsBusy\[which\]\) return;/, 'a second click while macOS asks does nothing');
   assert.ok(ask.indexOf('T.permsAsked[which] = true') > ask.indexOf('desktopCapturer.getSources'), 'the row moves on once macOS has answered');
@@ -179,6 +173,64 @@ test('a Mac with the screen off is never looked at, so macOS is asked only by Al
   const main = read('companion/index.js');
   assert.equal((main.match(/desktopCapturer\.getSources/g) || []).length, 2, 'the Allow button, and meeting audio, which checks too');
   assert.match(main, /if \(!screenAllowed\(\)\) \{ callback\(\); return; \}[^\n]*\n    desktopCapturer/);
+});
+
+test('clearing an older build\'s switch: one entry, this app only, once a run', async () => {
+  const P = require('../src/mac-perms');
+  const calls = [], logs = [];
+  const execFile = (cmd, args, o, cb) => { calls.push([cmd].concat(args).join(' ')); cb(args[1] === 'Microphone' ? new Error('no') : null, '', ''); };
+  const reset = P.createReset({ id: 'com.example.app', execFile, log: (m) => logs.push(m) });
+  assert.equal(await reset('screen'), true);
+  assert.equal(await reset('screen'), false, 'a switch turned on after the first Allow is never cleared');
+  assert.equal(await reset('accessibility'), true);
+  assert.equal(await reset('microphone'), false);
+  assert.equal(await reset('camera'), false, 'nothing Just Click does not use');
+  assert.deepEqual(calls, ['ScreenCapture', 'Accessibility', 'Microphone'].map((s) => '/usr/bin/tccutil reset ' + s + ' com.example.app'));
+  assert.match(logs[2], /not cleared: no/);
+  calls.length = 0;
+  assert.equal(await P.createReset({ id: '', execFile })('screen'), false);
+  assert.equal(calls.length, 0, 'without its own id it would clear every app: never run');
+  const plist = (id) => ({ fsImpl: { readFileSync: (f) => { assert.equal(f, path.join('/A.app/Contents', 'Info.plist')); return '<key>CFBundleIdentifier</key>\n<string>' + id + '</string>'; } } });
+  assert.equal(P.appId('/A.app/Contents/MacOS/A', plist('com.example.app')), 'com.example.app');
+  assert.equal(P.appId('/A.app/Contents/MacOS/A', plist('x; rm')), '');
+});
+
+test('after an update: only what the last build had and this one lost, once per build', () => {
+  const { lostInUpdate } = require('../src/mac-perms');
+  const now = { screen: 'denied', microphone: 'granted', accessibility: 'denied' }, wanted = ['screen', 'microphone', 'accessibility'];
+  assert.deepEqual(lostInUpdate({ build: 'b', saved: { build: 'a', had: ['screen', 'microphone'] }, now, wanted }), ['screen'], 'Accessibility was never on: not mentioned');
+  assert.deepEqual(lostInUpdate({ build: 'b', saved: { build: 'b', had: ['screen'] }, now, wanted }), [], 'the same build: turned off by hand');
+  assert.deepEqual(lostInUpdate({ build: 'b', saved: undefined, now, wanted }), ['screen', 'accessibility'], 'an older version kept no record');
+  assert.deepEqual(lostInUpdate({ build: '', saved: undefined, now, wanted }), []);
+  assert.deepEqual(lostInUpdate({ build: 'b', saved: { build: 'a', had: wanted }, now: { ...now, accessibility: 'unavailable' }, wanted }), ['screen']);
+  const main = read('companion/index.js'), host = read('src/main-companion.js');
+  assert.match(main, /if \(prefs\.tour_done !== true \|\| !lost\.length \|\| tour \|\| !isOn\(\)\) return;/, 'never over the setup, never while Pip is off');
+  assert.match(host, /tour_resume\) setTimeout[^\n]*\n[^\n]*\n  else if \(process\.platform === 'darwin' && !SMOKE && !firstRun\)[^\n]*permsAfterUpdate/);
+  const c = T.permsCard({ status: { screen: 'denied', microphone: 'not-determined', accessibility: 'denied' }, updated: true });
+  assert.match(c.body, /switches can look on and still belong to the old version/);
+  assert.deepEqual(words(c), ['screen:Off for this version [tour-perm-screen]', 'microphone:Off for this version [tour-perm-microphone]', 'accessibility: [tour-perm-accessibility]']);
+});
+
+test('each permission is tried, not only read: Works, or what to do', () => {
+  const status = { screen: 'granted', microphone: 'granted', accessibility: 'granted' };
+  assert.deepEqual(words(T.permsCard({ status, works: { screen: 'yes', accessibility: 'yes' } })), ['screen:Works', 'microphone:Allowed [tour-perm-hear]', 'accessibility:Works']);
+  assert.deepEqual(words(T.permsCard({ status, works: { screen: 'checking', microphone: 'heard' } })), ['screen:Allowed', 'microphone:Works. I heard you.', 'accessibility:Allowed']);
+  const no = T.permsCard({ status, works: { screen: 'no' } });
+  assert.deepEqual(words(no)[0], 'screen:On, but it does not work yet [tour-perm-restart]');
+  assert.equal(no.status, 'One restart should fix that.');
+  assert.equal(no.rows[0].warn, true, 'never in the green of a thing that works');
+  const alone = T.permsCard({ status, works: {}, alone: true });
+  assert.equal(alone.skip, false, 'opened by itself there is no tour to skip'); assert.equal(alone.actions[0].label, 'Done');
+  const mic = (m) => T.permsCard({ status, works: { microphone: m } }).rows[1];
+  assert.equal(mic('checking').action.disabled, true);
+  assert.match(mic('silent').word, /heard nothing/); assert.equal(mic('silent').action.label, 'Test again');
+  assert.match(mic('failed').word, /did not open/);
+  const main = read('companion/index.js'), r = read('companion/renderer/renderer.js');
+  const hear = r.slice(r.indexOf('async function permHear()'), r.indexOf('function renderTourMid(card)'));
+  assert.match(hear, /getTracks\(\)\.forEach\(\(t\) => t\.stop\(\)\)/); assert.match(hear, /> 6000\) end\('silent'\)/);
+  assert.match(r, /if \(a\.id === 'tour-perm-hear'\) permHear\(\);/, 'only its button opens the microphone');
+  assert.equal((r.match(/permHear\(\)/g) || []).length, 2);
+  assert.match(main, /if \(tour && tour\.perms\) send\('tour:update', \{ stopHearing: true \}\);/, 'Stop ends it');
 });
 
 test('renderer: the rows drawn as text, and kept up to date', () => {
