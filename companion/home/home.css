@@ -13,8 +13,8 @@
 /* What Nus knows: the facts list and the import controls. */
 .memory-form, .memory-import { display: flex; gap: 8px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
 .memory-form input { flex: 1; min-width: 180px; }
-.memory-row p { margin: 0; }
-#memory-paste { width: 100%; margin-top: 8px; font: inherit; }
+#memory-paste { width: 100%; margin-top: 8px; font: inherit; background: var(--jc-bg); border: 1px solid var(--jc-control); color: var(--tx-1); border-radius: var(--jc-r-row); padding: 12px 14px; }
+#memory-paste:focus-visible { outline: 2px solid var(--jc-highlight); outline-offset: 3px; }
 .recall { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--bd-hair); }
 .recall h4 { margin: 0 0 6px; }
 .recall-counts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 10px 0 0; }

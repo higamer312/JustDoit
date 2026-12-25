@@ -14,6 +14,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { GROUPS, placeFact } = require('./memory-groups');
 
 const KEYS = {
   'name.full': 'Name', 'name.first': 'First name', 'name.last': 'Last name', email: 'Email', phone: 'Phone',
@@ -115,8 +116,9 @@ function parseAiMemory(text) {
 
 const MEMORY_PROMPT = 'I am setting up Just Click, my study assistant on my computer, and want it to know what you know about me. '
   + 'List everything you have saved in memory or learned about me, one fact per line, as `key: value`. '
-  + 'Include my name, email, school, major, year, the courses I am taking, important people (as `person: name, relationship`), '
-  + 'how I like to study and be helped, tools I use, ongoing projects, and anything else useful. Plain text only: no intro, no commentary, no markdown.';
+  + 'Use these keys where they fit: name, email, school, major, year, course, person (as `person: name, relationship`), '
+  + 'study preference, communication preference, project, goal, tool, interest. Use a short key of your own for anything else useful. '
+  + 'Give each fact its own line, and do not repeat one. Plain text only: no intro, no commentary, no markdown.';
 
 // The words of a correction -> { words, marked, said }, or null.
 function parseCorrection(said) {
@@ -287,12 +289,19 @@ function createMemory({ file, now = () => Date.now(), log = () => {} } = {}) {
     return text.length <= limit ? text : text.slice(0, limit - 1) + '…';
   }
 
+  // Where the Settings list shows a fact. A private one names only its kind.
+  function place(f) {
+    if (!f.sensitive) return placeFact(f.key, f.value, KEYS[f.key]);
+    const label = f.key === 'note' ? privateLabel(f.value) : KEYS[f.key] || f.key;
+    return { group: 'private', label: label.charAt(0).toUpperCase() + label.slice(1), text: mask(f.value) };
+  }
   function panel() {
     const index = Object.keys(KEYS);
     return {
       profile: profile(),
       facts: facts.slice().sort((a, b) => (index.indexOf(a.key) < 0 ? 99 : index.indexOf(a.key)) - (index.indexOf(b.key) < 0 ? 99 : index.indexOf(b.key)) || order(a, b))
-        .map((f) => ({ id: f.id, key: f.key, label: KEYS[f.key] || f.key, value: f.sensitive ? mask(f.value) : f.value, sensitive: f.sensitive, sources: f.sources.map((s) => SOURCE_LABELS[s] || s) })),
+        .map((f) => ({ id: f.id, key: f.key, value: f.sensitive ? mask(f.value) : f.value, sensitive: f.sensitive, sources: f.sources.map((s) => SOURCE_LABELS[s] || s), ...place(f) })),
+      groups: GROUPS,
       imports,
     };
   }
