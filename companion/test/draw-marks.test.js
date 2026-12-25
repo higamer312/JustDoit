@@ -268,7 +268,7 @@ test('a mark on a bright page is sent as light, so the overlay draws a dark line
   await flush();
   assert.ok(dark.sent.filter(([c]) => c === 'guide:marks').every(([, p]) => !p.marks[0].light));
   // The overlay turns the thread over for it.
-  assert.ok(read('renderer/styles.css').includes('.mark-on-light .mark-core { stroke: rgb(30,30,30); }'));
+  assert.ok(read('renderer/styles.css').includes('.mark-on-light .mark-core { stroke: #D96516; }'));
   assert.ok(read('renderer/marks.js').includes("mark.light ? ' mark-on-light' : ''"));
 });
 

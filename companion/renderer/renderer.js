@@ -449,6 +449,22 @@
   });
   nus.on('guide:marks:clear', () => clearMarks(false));
 
+  // ---- circle something and ask (circle.js; main: circleStart) ------------
+  // Main says start, where a click landed (ring), asked (the question is in) and end.
+  const circle = window.JcCircle ? window.JcCircle.createLayer(document, {
+    done: ({ id, points, tap }) => { const z = zoomFactor(); nus.guideAsk({ action: 'circle-done', id, tap, points: points.map(([x, y]) => [x * z, y * z]) }); },
+    cancel: (id) => nus.guideAsk({ action: 'circle-cancel', id }),
+  }) : null;
+  let circleAsking = false;   // the ask line is open about a circle: closing it unasked lets the circle go
+  function circleLineClosed() { circleAsking = false; if (quickOpen) closeQuickAsk(); }
+  nus.on('circle', (p) => {
+    if (!circle || !p) return;
+    if (p.type === 'start') { clearMarks(true); circleLineClosed(); circle.start(p); setIgnoreSafe(false); }
+    else if (p.type === 'ring' && p.rect) circle.ring(p.id, markRect(p.rect));
+    else if (p.type === 'asked') circleLineClosed();
+    else if (p.type === 'end') { const was = circle.id != null; circle.end(); circleLineClosed(); if (was) releaseKeys(); }
+  });
+
   // Main waits for a tour line to end before the next (companion/index.js tourSay), so it is told how
   // the line it sent ended: 'said' to its end, 'cut', or 'silent' when it was never spoken.
   let tourLineId = null;
@@ -1281,6 +1297,7 @@
     if (e.key === 'Escape' && knotMenu && knotMenu.open) { knotMenu.close(); return; }
     if (e.key === 'Escape' && knotPanel && knotPanelBack()) return;
     if (e.key === 'Escape' && taskPanel && taskPanel.back()) return;
+    if (e.key === 'Escape' && circle && circle.id != null) { nus.guideAsk({ action: 'circle-cancel', id: circle.id }); return; }
     if (e.key === 'Escape' && guideActive()) { dismissGuide('esc'); return; }
     if (e.key === 'Escape' && quickOpen) { closeQuickAsk(); return; }
     if (isCmdOrCtrl(e)) {
@@ -1305,6 +1322,8 @@
     if (modalOpen() || dragging || fileDragActive) return true;
     // The game on: the whole screen is the court (play.js).
     if (play && play.active) return true;
+    // Circling: no click may reach the page (circle.js gives up by itself).
+    if (circle && circle.drawing) return true;
     const el = document.elementFromPoint(cssX, cssY);
     return !!(el && el.closest && el.closest('#knot-shell, #island .tp, #panel-wrap, #settings-scrim, #onboard-scrim, #daily-line, #guide-bubble, #keep-chip, #quick-ask, #knot-hint, #lesson-card, #tour, #tour-tuck, #notch-panel') || overPillAt(cssX, cssY));
   }
@@ -2747,6 +2766,7 @@
   }
   function closeQuickAsk() {
     quickOpen = false;
+    if (circleAsking) { circleAsking = false; nus.guideAsk({ action: 'circle-cancel', id: circle.id }); }
     if (knotMenu && knotMenu.source === 'knot') knotMenu.close();
     quickAbout = null;
     quickInput.placeholder = QUICK_PLACEHOLDER;
@@ -2767,6 +2787,7 @@
     if (!text) { closeQuickAsk(); if (!about && !standalone) runMode('guide', ''); return; }
     // The acknowledgement comes first, inside the frame of the keypress; the
     // line closes alongside it.
+    circleAsking = false;
     ack();
     closeQuickAsk();
     if (nus.guideAsk) nus.guideAsk({ text, source: 'typed', about: !!about });
@@ -2774,6 +2795,7 @@
   // Ctrl+Shift+T (main): the thread is already on the control under the
   // cursor; the composer opens for a question about it.
   nus.on('quick:open', (p) => openQuickAsk(p && p.context ? String(p.context) : null));
+  nus.on('quick:open', (p) => { circleAsking = !!(p && p.circle); });
   nus.on('assignment:takeover', () => {
     closeQuickAsk();
     pendingBubble = null;

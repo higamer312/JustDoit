@@ -25,7 +25,7 @@ const { createReflex, opensLikeGuideAsk } = require('./src/reflex');
 const { createFocusGuard, parseFocusCommand, COPY: FOCUS_COPY } = require('./src/reflex/focus-guard');
 const jev = require('./src/reflex/jev');
 const { createListener, findWhisper } = require('./src/reflex/listen');
-const { GuideSession } = require('./src/guide/session');
+const { GuideSession, CAPTURE_FAILED_LINE } = require('./src/guide/session');
 const { createWalkthroughs } = require('./src/guide/walkthroughs');
 const { createSnapshotter } = require('./src/guide/snapshot');
 const { createFastPointer } = require('./src/guide/fastpoint');
@@ -39,6 +39,7 @@ const { Tutor } = require('./src/tutor/session');
 const { tutorWords, wantsAnswer } = require('./src/tutor/words');
 const { EVERYWHERE: SCHOOL_RULE } = require('./src/tutor/rules');
 const { resolveMark } = require('./src/guide/marks');
+const Circle = require('./src/circle');
 const { createAssignmentRouter, earlyVoiceCommand } = require('./src/guide/assignment-router');
 const { captureAssignment, imageRect } = require('./src/guide/assignment-capture');
 const { observeLook } = require('./src/guide/look-performance');
@@ -233,7 +234,7 @@ function appGuide() {
   const raw = ptt.accelerator || DEFAULT_PTT_SHORTCUT;
   const chord = IS_MAC ? raw.replace(/\bCommandOrControl\b/, 'Command').replace(/\bAlt\b/, 'Option') : raw;
   const guide = 'APP GUIDE: Just Click is a standalone voice command assistant. ' +
-    (IS_MAC ? 'This is the Mac version: hold ' + chord + ', talk, and let go to send (a quick tap starts listening until the next press), or click Pip and type. Quick commands work as on Windows ("type hello", "open Safari", "new tab", "close tab", "turn it up", "snap this left") once Just Click is switched on in System Settings, Privacy & Security, Accessibility. Hands (longer tasks, clicking and typing in apps) is a switch in Settings and needs the same permission. Ctrl+Shift+T selects what is under the cursor to ask about. '
+    (IS_MAC ? 'This is the Mac version: hold ' + chord + ', talk, and let go to send (a quick tap starts listening until the next press), or click Pip and type. Quick commands work as on Windows ("type hello", "open Safari", "new tab", "close tab", "turn it up", "snap this left") once Just Click is switched on in System Settings, Privacy & Security, Accessibility. Hands (longer tasks, clicking and typing in apps) is a switch in Settings and needs the same permission. Ctrl+Shift+T lets them draw a circle round one thing on the screen, or click it, and then ask about it by typing or talking; Esc clears the circle. '
       : 'Hold ' + chord + ' to talk, or press it to toggle when open mic is on. Ctrl+Shift+T selects what is under the cursor to ask about. ') +
     'Ctrl+Shift+Space shows or hides Pip, and Ctrl+Shift+X hides it at once. ' +
     'The dashboard has Home, Saved, Files, and Settings. Home shows what Pip is doing and opens My week. Saved holds kept walkthroughs, routines, and notes, as a list or a map. Files holds the folders Pip reads. ' +
@@ -441,6 +442,8 @@ function createOverlayWindow() {
     // title bar for its rounded corners), so the pill could never reach the notch. It changes nothing
     // while the overlay is the work area. Measured on a MacBook Air (2026-12-01).
     ...(IS_MAC ? { enableLargerThanScreen: true } : {}),
+    // The first press on Pip, or of a circle, counts: without it a Mac only wakes the window.
+    ...(IS_MAC ? { acceptFirstMouse: true } : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -2484,9 +2487,10 @@ function registerShortcuts() {
   chord('CommandOrControl+Shift+Space', toggleOverlay);
   }
   if (FOUNDER && !STANDALONE) chord('CommandOrControl+H', () => runFeature('leetcode', ''));
-  // Ctrl+Shift+T: point at what is under the cursor and ask about it. The
+  // Ctrl+Shift+T: point at what is under the cursor and ask about it (on a Mac,
+  // circle it: the pointer alone cannot say what it is over). The
   // founder build keeps the fake-step harness on the same chord.
-  if (IS_MAC) chord('Control+Shift+T', STANDALONE || !FOUNDER ? selectAtCursor : harnessStep);
+  if (IS_MAC) chord('Control+Shift+T', STANDALONE || !FOUNDER ? circleStart : harnessStep);
   else if (STANDALONE) chord('CommandOrControl+Shift+T', selectAtCursor);
   else chord('CommandOrControl+Shift+T', FOUNDER ? harnessStep : selectAtCursor);
   registerPttShortcut();
@@ -2690,6 +2694,7 @@ function registerIpc() {
   companionIpc.on('companion:guide:dismiss', (_e, p) => {
     fileContext = null;
     const reason = (p && p.reason) || 'renderer';
+    if (circleOpen()) { guideDismiss(reason); return; }
     if (activeNudge) { endNudge(reason); return; }
     if (agent && agent.active()) {
       // OK on the previous task's done bubble, clicked after the next task
@@ -2739,6 +2744,8 @@ function registerIpc() {
     if (p && p.action === 'knot-word') { noteKnotWord(p); return; }
     // Something is running that Stop would end, or no longer: Esc is Pip's only for that long.
     if (p && p.action === 'stoppable') { setEscBusy(p.on === true); return; }
+    // The circle layer, and the buttons that follow it.
+    if (p && /^circle-/.test(String(p.action || ''))) { circleAction(p); return; }
     // A tour line ended: heard to its end, cut, or never said (the voice is off).
     if (p && p.action === 'line-over') { tourLineOver(p.line, p.how); return; }
     // Island in the notch (Mac): the panel a hover opens asks for the person's list.
@@ -2764,6 +2771,8 @@ function registerIpc() {
     if (p && p.action === 'copy-rewrite') { if (lastRewrite) { clipboard.writeText(lastRewrite); flash('Copied.', 1800); } guideDismiss('copied'); return; }
     if (p && p.action) { if (guide) guide.onAction(String(p.action)); return; }
     if (p && p.text && p.text.trim()) {
+      // Typed in the line a circle opened: about the circle, whatever the words look like.
+      if (p.about && circleWaiting()) { answerCircle(p.text, 'typed'); return; }
       // "Move to the top left": the Knot itself is being sent somewhere.
       { const sc = selfCommands(p.text, splitClauses); if (sc && !sc.rest) { runSelfCommands(sc.cmds); return; } }
       // "Keep me off reels for 20 minutes": the focus guard, typed.
@@ -6401,6 +6410,14 @@ async function routeUtterance(text, source, heard, uttId, assignmentAlreadyCheck
   // "Good job", "thanks", "that was fast": one word back, no model. More words
   // after it ("thanks, now open Word") drop the small talk and route the rest.
   { const st = knotBusyWithSomething() ? null : smallTalk(text); if (st) { if (!st.rest) { sayShort(st.line, source, heardAt, 'small talk'); return; } routeLog('small talk dropped, rest "' + st.rest.slice(0, 80) + '"'); text = st.rest; } }
+  // Something is circled and waiting for its question: these words are it. "Stop" is still a stop,
+  // and once it is answered (or if nothing was drawn yet) the circle goes and the words go their usual way.
+  const sound = Boolean(earlyVoiceCommand(text));   // "voice mode off", "mute": not a question
+  if (circleWaiting() && !sound) {
+    if (saysStop(text)) stopEverything('voice'); else { routeLog('-> about the circle'); answerCircle(text, source || 'voice'); }
+    return;
+  }
+  if (circleOpen() && !state.busy && !sound) guideDismiss('new ask');
   // "Check my work", "give me a hint": the tutor and its lesson card.
   if (tutorFromWords(text, source || 'voice', heardAt)) return;
   // "Remember how I did that", "do my morning routine", "stop doing that every
@@ -7095,6 +7112,7 @@ function guideDismiss(reason) {
   selection = null;
   selectionGeneration++;   // a look that is still running opens nothing
   if (wasActive) console.log('[companion] guide dismissed:', reason);
+  send('circle', { type: 'end' });
   send('guide:done', { sessionId: null, offerKeep: false });
 }
 
@@ -7213,6 +7231,178 @@ async function answerSelection(text) {
   send('guide:bubble', { text: answer.replace(/[–—]/g, ',').slice(0, 600), anchor: 'tip', task: 'ask', kicker: failed ? 'could not answer' : sel.name ? sel.name.slice(0, 40) : 'selected', kind: failed ? 'error' : '', actions: [{ id: 'walk', label: 'Walk me through it', primary: walk }, { id: 'dismiss', label: 'OK' }, ...(failed ? [{ id: 'settings', label: 'Open Settings', primary: true }] : [])] });
 }
 
+// -------- circle something and ask (Control+Shift+T on a Mac) --------
+// A Mac has no way here to ask which control is under the pointer, so the person shows it: they
+// draw round one thing, or click it, and ask by typing or talking (Aarish, 2026-12-25). The page's
+// half is renderer/circle.js, the working out is src/circle.js. The picture is taken before the
+// screen dims, so it is clean, and nothing about the circle is kept.
+//   selection.stage: drawing -> aiming -> choosing? -> ready -> asked
+let circleKeyAt = 0;
+const CIRCLE_PRIVATE = /password|passcode|card number|cvv|ssn|social security/i;
+function circleOpen() { return Boolean(selection && selection.circle); }
+// A question is wanted: words said or typed now are about the circle.
+function circleWaiting() { return circleOpen() && ['aiming', 'choosing', 'ready'].includes(selection.stage); }
+async function circleStart() {
+  if (!isOn() || !win || win.isDestroyed() || !win.isVisible()) return;
+  const now = Date.now(), repeat = now - circleKeyAt < 700;
+  circleKeyAt = now;
+  if (repeat) return;
+  // The same keys again while drawing: never mind.
+  if (circleOpen() && selection.stage === 'drawing') { guideDismiss('circle keys'); return; }
+  if (state.busy || (agent && agent.active())) { send('status', { message: 'Still working on the last one.' }); return; }
+  if (tour && (tour.stopPractice || tour.handsRunning || tour.settingUp)) return;
+  if (guide && guide.active()) guide.dismiss('circle');
+  guideDismiss('circle');
+  const sel = { circle: true, id: ++selectionGeneration, stage: 'opening', question: '', name: '', text: '' };
+  selection = sel;
+  const stopped = stopCheck(), gone = () => stopped() || selection !== sel || !win || win.isDestroyed();
+  armEsc();
+  send('guide:state', { state: 'reading', task: 'ask' });
+  const cap = await circleCapture();
+  if (gone()) return;
+  if (!cap) { guideDismiss('no picture'); send('guide:bubble', { text: CAPTURE_FAILED_LINE, anchor: 'knot', task: 'ask', kind: 'error', actions: [{ id: 'dismiss', label: 'OK' }] }); return; }
+  sel.capture = cap;
+  // Read while they draw, so the wait afterwards is short. Without the reader the picture still goes.
+  sel.reading = textReader() ? ocrWords(cap.jpeg, capturesDir(), textReader()).catch((e) => { console.log('[circle] words not read: ' + e.message); return null; }) : Promise.resolve(null);
+  circleDraw(sel, false);
+  // In front, so the first press draws instead of only waking the window.
+  win.focus();
+  if (!win.isAlwaysOnTop()) await restoreTopmost('circle');
+}
+// One sharp picture for all of it: the words, the close-up and the whole screen.
+async function circleCapture() {
+  try {
+    const cap = await assignmentCapturer.captureModel(store.getSettings().knotDisplayId, { maxSide: DRAW_OCR_MAXSIDE, quality: 88, masks: overlayMasks() });
+    if (cap && cap.jpeg && cap.display) return cap;
+  } catch (e) { console.log('[circle] sharp capture failed: ' + e.message); }
+  try {
+    const cap = await guideCapture();
+    if (!cap || !cap.display) return null;
+    // Grabbed in this process it is a picture address only.
+    return cap.jpeg ? cap : { ...cap, image: undefined, jpeg: nativeImage.createFromDataURL(cap.dataUrl).toJPEG(88) };
+  } catch (e) { console.log('[circle] capture failed: ' + e.message); return null; }
+}
+function circleDraw(sel, missed) {
+  sel.stage = 'drawing';
+  send('guide:state', { state: null });
+  overlayMouse.set(false);
+  send('circle', { type: 'start', id: sel.id, missed });
+}
+// Fractions of the screen <-> the overlay window's own points.
+function circleFraction(sel, x, y) { const b = win.getBounds(), d = sel.capture.display.bounds; return { x: (b.x + x - d.x) / d.width, y: (b.y + y - d.y) / d.height }; }
+function circleWindowRect(sel, box) { const b = win.getBounds(), d = sel.capture.display.bounds; return { x: d.x + box.x * d.width - b.x, y: d.y + box.y * d.height - b.y, w: box.w * d.width, h: box.h * d.height }; }
+async function circleDone(p) {
+  const sel = selection;
+  if (!circleOpen() || sel.stage !== 'drawing' || p.id !== sel.id) return;
+  const points = Circle.cleanPoints(p.points, (x, y) => circleFraction(sel, x, y));
+  if (!points) { circleDraw(sel, true); return; }
+  sel.stage = 'aiming';
+  const stopped = stopCheck();
+  send('guide:state', { state: 'reading', task: 'ask' });
+  sel.ocr = await sel.reading;
+  if (stopped() || selection !== sel || !win || win.isDestroyed()) return;
+  const d = sel.capture.display.bounds;
+  const hit = Circle.aim({ points, tap: p.tap === true, ocr: sel.ocr, aspect: d.width / d.height });
+  if (!hit.words && !circleHasInk(sel, hit.box)) { console.log('[circle] nothing there'); sel.pending = null; circleDraw(sel, true); return; }
+  if (hit.text.split(/\s+/).length <= 5 && CIRCLE_PRIVATE.test(hit.text)) {
+    guideDismiss('private field');
+    send('guide:bubble', { text: 'I will not read a password or card field.', anchor: 'knot', task: 'ask', actions: [{ id: 'dismiss', label: 'OK' }] });
+    return;
+  }
+  if (p.tap === true) send('circle', { type: 'ring', id: sel.id, rect: circleWindowRect(sel, hit.box) });
+  console.log('[circle] ' + (p.tap === true ? 'click' : 'circle') + ', ' + (hit.words ? hit.text.length + ' characters inside' : 'no words inside') + (hit.choices.length ? ', ' + hit.choices.length + ' problems' : ''));
+  if (!hit.choices.length) { circleReady(sel, hit); return; }
+  sel.stage = 'choosing';
+  sel.choices = [...hit.choices, { label: 'All of it', text: hit.text, box: hit.box, all: true }];
+  send('guide:state', { state: 'explaining', task: 'ask' });
+  send('guide:bubble', { text: 'Which one do you mean?', anchor: 'knot', task: 'ask', kicker: 'you circled a few', actions: [...sel.choices.map((c, i) => ({ id: 'circle-pick:' + i, label: c.label })), { id: 'circle-again', label: 'Circle again' }] });
+}
+function circleHasInk(sel, box) {
+  try {
+    const img = sel.capture.image || nativeImage.createFromBuffer(sel.capture.jpeg);
+    const part = img.crop(Circle.pixels(box, img.getSize())), size = part.getSize();
+    return Circle.hasInk(part.toBitmap(), size.width, size.height);
+  } catch (e) { console.log('[circle] could not look for ink: ' + e.message); return true; }
+}
+// It is clear what they mean. A question already said is answered now; otherwise the line opens for one.
+async function circleReady(sel, hit) {
+  sel.stage = 'ready';
+  sel.box = hit.box; sel.text = hit.text; sel.name = hit.all ? 'all of it' : hit.label;
+  if (sel.pending) { const q = sel.pending; sel.pending = null; answerCircle(q.text, q.source); return; }
+  send('guide:state', { state: null });
+  overlayMouse.set(false);
+  win.focus();
+  if (!win.isAlwaysOnTop()) await restoreTopmost('circle');
+  if (selection !== sel || sel.stage !== 'ready' || !win || win.isDestroyed()) return;
+  send('quick:open', { context: sel.text ? sel.name : 'this part', circle: true });
+}
+function circleAction(p) {
+  const a = String(p.action), sel = selection;
+  if (a === 'circle-done') { circleDone(p).catch((e) => { console.log('[circle] ' + e.message); if (selection === sel) guideDismiss('circle failed'); }); return; }
+  if (a === 'circle-cancel') { if (circleOpen() && p.id === sel.id && sel.stage !== 'asked') guideDismiss('circle cancelled'); return; }
+  if (a === 'circle-again') { circleKeyAt = 0; circleStart(); return; }
+  const m = /^circle-pick:(\d+)$/.exec(a);
+  const c = m && circleOpen() && sel.stage === 'choosing' ? sel.choices[Number(m[1])] : null;
+  if (c) circleReady(sel, c);
+}
+// One picture: the whole screen with their place outlined, and a close-up under it.
+function circlePicture(sel) {
+  const img = sel.capture.image || nativeImage.createFromBuffer(sel.capture.jpeg);
+  const plan = Circle.layout(img.getSize(), sel.box);
+  const bitmap = (i) => { const s = i.getSize(); return { buf: i.toBitmap(), width: s.width, height: s.height }; };
+  const out = Circle.compose(bitmap(img.resize({ ...plan.full, quality: 'good' })), bitmap(img.crop(plan.crop).resize({ ...plan.close, quality: 'best' })), sel.box);
+  const jpeg = nativeImage.createFromBitmap(out.buf, { width: out.width, height: out.height }).toJPEG(82);
+  console.log('[circle] picture ' + out.width + 'x' + out.height + ', ' + Math.round(jpeg.length / 1024) + ' KB');
+  return 'data:image/jpeg;base64,' + jpeg.toString('base64');
+}
+async function answerCircle(text, source) {
+  const sel = selection, q = String(text || '').trim();
+  if (!circleOpen() || !q) return;
+  // Said before Pip knows which one: kept until he does.
+  if (sel.stage === 'aiming' || sel.stage === 'choosing') { sel.pending = { text: q, source }; return; }
+  if (sel.stage !== 'ready') return;
+  const llm = guideLlm();
+  if (!llm || !llm.ready) { guideDismiss('no AI'); send('guide:bubble', { text: NO_AI_COPY, anchor: 'knot', task: 'ask', kicker: 'no AI yet', kind: 'error', actions: [{ id: 'settings', label: 'Open Settings', primary: true }, { id: 'dismiss', label: 'OK' }] }); return; }
+  if (state.busy) { send('llm:busy', {}); return; }
+  sel.stage = 'asked'; sel.question = q;
+  noteAsked(q);
+  const release = takeBusy(), stopped = stopCheck(); notifyDesktopState();
+  send('circle', { type: 'asked' });
+  send('guide:state', { state: 'thinking', task: 'ask' });
+  noteAsk();
+  let reply = null, answer = '', failed = false;
+  const t0 = Date.now();
+  try {
+    const raw = await llm.complete({ system: Circle.SYSTEM, turns: [{ role: 'user', text: Circle.askText(sel, q) }], imageDataUrl: circlePicture(sel), json: true, maxTokens: 500 });
+    reply = parsePointReply(raw);
+    answer = reply && reply.answer ? String(reply.answer) : String(raw || '').trim();
+    if (!answer) throw new Error('empty answer');
+  } catch (e) { if (wasStopped(e)) return; failed = true; console.log('[circle] ' + llm.provider + ' failed: ' + String(e.message || e).slice(0, 400)); answer = plainAskError(e); }
+  finally { release(); notifyDesktopState(); }
+  if (stopped() || selection !== sel || !win || win.isDestroyed()) return;
+  console.log('[circle] answered in ' + (Date.now() - t0) + 'ms');
+  // Their line goes as Pip's own mark and words arrive.
+  send('circle', { type: 'end' });
+  send('guide:state', { state: 'explaining', task: 'ask' });
+  const mark = failed ? null : circleMark(sel, reply && reply.mark);
+  if (mark) send('guide:marks', { sessionId: 'circle', sid: null, marks: [mark] });
+  const line = answer.replace(/[–—]/g, ',').slice(0, 700), walk = !failed && !!(reply && reply.walk === true);
+  send('guide:bubble', {
+    text: line, anchor: 'knot', task: 'ask', kicker: failed ? 'could not answer' : sel.text ? sel.name : 'what you circled', kind: failed ? 'error' : '',
+    actions: [...(walk ? [{ id: 'walk', label: 'Walk me through it', primary: true }] : []), ...(failed ? [{ id: 'settings', label: 'Open Settings', primary: true }] : []), { id: 'circle-again', label: 'Circle something else' }, { id: 'dismiss', label: 'OK' }],
+    speak: source !== 'typed' && !failed ? line : undefined,
+  });
+}
+// Pip's ring goes on the words he copied, inside or right beside the circle, or nowhere.
+function circleMark(sel, words) {
+  if (typeof words !== 'string' || !words.trim() || !sel.ocr || !getGuide().drawOn()) return null;
+  const cap = sel.capture, originPhys = screenPoints().dipToScreen({ x: cap.display.bounds.x, y: cap.display.bounds.y });
+  const m = resolveMark({ shape: 'circle', target: { kind: 'words', text: words.trim().slice(0, 80) } }, { elements: [], ocr: Circle.wordsNear(sel.ocr, sel.box), cap, originPhys });
+  if (!m) return null;
+  const bright = captureBrightness(cap, m.rects[0]);
+  return { shape: m.shape, rects: m.rects.map(physRectToWindow), verified: m.verified, light: bright != null && bright > 0.55 };
+}
+
 function walkFromSelection() {
   const sel = selection;
   selection = null;
@@ -7220,6 +7410,7 @@ function walkFromSelection() {
   if (!sel || !sel.question) { guideDismiss('walk'); return; }
   if (state.busy) { send('llm:busy', {}); return; }
   console.log('[select] walk: ' + sel.question);
+  if (sel.circle && sel.text) { getGuide().start(sel.question + ' (about "' + sel.name + '")', 'typed'); return; }
   getGuide().start(sel.question, 'typed');
 }
 function harnessStep() {
