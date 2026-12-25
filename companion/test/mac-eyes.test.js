@@ -92,7 +92,7 @@ for (const reader of readers) {
       assert.deepEqual([ocr.width, ocr.height], [2000, 1200]);
       const truth = JSON.parse(fs.readFileSync(path.join(PAGES, 'q1.json'), 'utf8'));
       const cap = { width: 2000, height: 1200, pxWidth: 2000, pxHeight: 1200 };
-      for (const line of ['3x = 27', 'Solve the equation']) {
+      for (const line of ['3x + 5 = 32', '3x = 27', 'x = 9', 'Solve the equation']) {
         const placed = resolveMark({ shape: 'underline', target: { kind: 'words', text: line } }, { elements: [], ocr, cap, originPhys: { x: 0, y: 0 } });
         assert.ok(placed, '"' + line + '" was found');
         const want = line.split(' ');
@@ -105,6 +105,17 @@ for (const reader of readers) {
     } finally { eyes.stop(); fs.rmSync(dir, { recursive: true, force: true }); }
   });
 }
+
+// What Apple's Vision gave for q1.png on a real Mac (macOS 26, 2026-12-25): two of the three
+// equations come back with their spaces gone. A mark on the whole equation still finds it.
+test('an equation read without its spaces is still found', () => {
+  const w = (t, y, width) => ({ t, x: 500, y, w: width, h: 40 });
+  const ocr = { width: 2000, height: 1200, lines: [{ words: [w('3x+5=32', 300, 220)] }, { words: [w('x=9', 460, 100)] }] };
+  for (const [text, y, width] of [['3x + 5 = 32', 300, 220], ['x = 9', 460, 100]]) for (const shape of ['underline', 'circle', 'wrong']) {
+    const placed = resolveMark({ shape, target: { kind: 'words', text } }, { elements: [], ocr, cap: { width: 2000, height: 1200, pxWidth: 2000, pxHeight: 1200 }, originPhys: { x: 0, y: 0 } });
+    assert.deepEqual(placed && placed.rects[0], { x: 500, y, w: width, h: 40 }, shape + ' ' + text);
+  }
+});
 
 test('the front window comes back in the pixels of the display it is on', async (t) => {
   if (process.platform === 'win32') return t.skip();
