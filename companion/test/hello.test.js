@@ -169,17 +169,18 @@ test('wiring: the helper checks before every character, and the run needs no key
   assert.match(ps, /Sort-Object \{ \[string\]::IsNullOrEmpty\(\[string\]\$_\.MainWindowTitle\) \} \| Select-Object -First 1/);
 });
 
-test('Fable ships with Just Click: bundled first, loaded before the first window, one shared engine, no first-run download', () => {
+test('the voice ships with Just Click: bundled first, loaded before the first window, one shared engine, no first-run download', () => {
   const fs = require('fs'), os = require('os'), path = require('path');
-  const { createVoice } = require('../src/voice');
+  const { createVoice, MODELS, VOICES, DEFAULT_VOICE } = require('../src/voice');
+  const model = MODELS[VOICES[DEFAULT_VOICE].model];
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nus-voice-'));
-  const bundle = path.join(tmp, 'bundle'), folder = path.join(bundle, 'kokoro-multi-lang-v1_0');
+  const bundle = path.join(tmp, 'bundle'), folder = path.join(bundle, model.folder);
   fs.mkdirSync(folder, { recursive: true });
   const v0 = createVoice({ userData: path.join(tmp, 'user'), settings: { get: () => ({}) }, bundled: [bundle] });
   assert.equal(v0.status().installed, false); assert.equal(v0.status().voice, 'system', 'no model anywhere: the Windows voice');
-  fs.writeFileSync(path.join(folder, 'voices.bin'), 'x'); fs.writeFileSync(path.join(folder, 'model.onnx'), 'x');
+  for (const f of model.files) fs.writeFileSync(path.join(folder, f), 'x');
   const v = createVoice({ userData: path.join(tmp, 'user'), settings: { get: () => ({}) }, bundled: [bundle] });
-  assert.equal(v.status().installed, true); assert.equal(v.status().voice, 'fable', 'bundled: Fable from the first word, no choice needed');
+  assert.equal(v.status().installed, true); assert.equal(v.status().voice, DEFAULT_VOICE, 'bundled: our voice from the first word, no choice needed');
   assert.equal(v.modelDir(), folder);
   const chose = createVoice({ userData: path.join(tmp, 'user'), settings: { get: () => ({ voice: 'system' }) }, bundled: [bundle] });
   assert.equal(chose.status().voice, 'system', 'a Windows voice chosen in Settings is kept');
@@ -191,8 +192,13 @@ test('Fable ships with Just Click: bundled first, loaded before the first window
   assert.match(idx, /voice = global\.__nusVoice \|\| createVoice\(/, 'the companion uses the same engine');
   assert.match(idx, /voice\.setOnState\(onState\);/);
   assert.doesNotMatch(idx + main, /voiceAutoEquip|voice_auto|__nusVoiceEarly/, 'no first-run download path left');
-  const cfg = read('electron-builder.companion.config.js');
-  assert.match(cfg, /from: 'vendor\/voice\/kokoro-multi-lang-v1_0', to: 'voice\/kokoro-multi-lang-v1_0'/, 'the installer carries it');
-  assert.match(read('THIRD-PARTY.md'), /espeak-ng-data[\s\S]*GNU General Public License v3\.0/, 'the licences are noted');
+  const cfg = require('../../electron-builder.companion.config.js');
+  for (const os of ['mac', 'win']) {
+    const carried = cfg[os].extraResources.find((r) => r.to === 'voice/' + model.folder);
+    assert.ok(carried && model.files.every((f) => carried.filter.includes(f)), 'the ' + os + ' installer carries it');
+  }
+  assert.ok(cfg.files.includes('licenses/**'));
+  assert.match(read('THIRD-PARTY.md'), /Supertonic 3[\s\S]*Open RAIL-M[\s\S]*Attachment A/, 'the licence and its use rules are noted');
+  assert.match(read('licenses/supertonic-3-OpenRAIL-M.txt'), /Attachment A/);
   assert.doesNotMatch(read('companion/home/index.html'), /One download of about 350 MB/);
 });

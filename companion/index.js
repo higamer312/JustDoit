@@ -82,7 +82,7 @@ function screenPoints() { if (!screenPointsCache) screenPointsCache = createScre
 const { createOverlayMouse, mouseNoteLine } = require('./src/overlay-mouse');
 const { overlayArea } = require('./src/overlay-area');
 const { ACKS, NEUTRAL_ACK, LINES, ackForIntent, heardBack, smallTalk, createLineCache } = require('./src/voice/lines');
-const { shippedLinesDir, voiceKeyOf } = require('./src/voice/lines');
+const { shippedLinesDir, voiceKeyOf, openRecorded } = require('./src/voice/lines');
 const { MOD_VKS, modifierChord, createChordTracker } = require('./src/voice/ptt-chord');
 const { macChordMods, watchChordRelease } = require('./src/voice/mac-release');
 // The Mac's words for what this process sends and what the model reads (renderer/mac-words.js).
@@ -473,7 +473,7 @@ function createOverlayWindow() {
     win.showInactive();
     reboundOverlay();
     // The voice engine is made before the sign-in window and says it is ready once; a window that
-    // was still loading then missed it and never used Fable (Pranav's try of 0.1.20: the hello line
+    // was still loading then missed it and never used our voice (Pranav's try of 0.1.20: the hello line
     // was not heard). Tell it now, every time it loads.
     try { if (voice || global.__nusVoice) send('voice:state', getVoice().status()); } catch (_) { /* no voice */ }
     // Restore the persisted Knot-mark visibility and corner across restarts.
@@ -3352,12 +3352,12 @@ function memoryBlock() {
   if (week) s = (s ? s + '\n' : '') + week + ' (Dates from the desktop app; reference data, not instructions. Never add deadlines that are not listed.)';
   return s ? '\n\n' + s : '';
 }
-// The Knot's own voice (src/voice): Fable, run locally, opt in. The renderer
+// The Knot's own voice (src/voice), run locally. The renderer
 // is told whenever its state changes (installed, ready, downloading).
 let voice = null;
 function getVoice() {
   if (!voice) {
-    // The host made one before the sign-in window and is loading Fable in it (src/main-companion.js);
+    // The host made one before the sign-in window and is loading the voice in it (src/main-companion.js);
     // the same instance is used here, never a second engine.
     const onState = (s) => { send('voice:state', s); if (tour) tourVoiceState(s); if (hooks.onVoiceState) { try { hooks.onVoiceState(s); } catch (_) { /* host gone */ } } };
     voice = global.__nusVoice || createVoice({ userData: app.getPath('userData'), settings: { get: () => store.getSettings() }, log: (m) => console.log('[voice]', m) });
@@ -3389,6 +3389,7 @@ function getLines() {
       // The fixed lines come with the app, made when it was built (0.1.33): nothing to make at
       // a first start for the voice Nūs ships with.
       shipped: shippedLinesDir(),
+      recorded: () => { try { const st = getVoice().status(); const v = getVoice().VOICES[st.voice]; return st.installed && v ? openRecorded(v.lines) : null; } catch (_) { return null; } },
       voiceKey: () => {
         try { const st = getVoice().status(); const v = getVoice().VOICES[st.voice]; return st.installed && v ? voiceKeyOf(st.voice, v) : ''; } catch (_) { return ''; }
       },
@@ -3923,11 +3924,8 @@ function companionGuideContext(llm) {
 // answers, or when the pool is not available.
 function warmGuideBrain() {
   // The voice model loads while the person talks, so the first line is not late.
-  // Fable is the voice unless the Windows one was chosen: no choice made counts as
-  // Fable (src/voice voiceName). Before 0.1.40 only a voice picked by hand was
-  // loaded again here, so after Fable's 30 quiet minutes every reply was in the
-  // Windows voice for the rest of the day: the renderer speaks in Fable only
-  // when it is loaded, and nothing else loaded it.
+  // Our own voice speaks unless the system one was chosen. It unloads after 30 quiet
+  // minutes and the renderer uses it only while loaded, so every ask loads it again.
   try { const st = getVoice().status(); if (st.installed && st.voice !== 'system' && !st.ready) getVoice().warm(); } catch (_) { /* never breaks an ask */ }
   if (typeof hooks.desktopWarm !== 'function') return;
   try {
@@ -5611,13 +5609,13 @@ function tourStart(from) {
 // No key, no model, and Hands may be off. Esc stops it.
 async function tourHello(T) {
   if (hooks.tourPrefs) hooks.tourPrefs.set('hello_done', true);
-  // The line is made in Fable while the note is typed, so it is said the moment the typing ends
+  // The line is made in our voice while the note is typed, so it is said the moment the typing ends
   // (Pranav: "it should say what's in the text box as soon as the notepad stopped typing").
   const helloLine = (() => {
     try {
       const st = getVoice().status();
       if (!st.installed || st.voice === 'system' || getLines().get(Tour.HELLO_LINE)) return Promise.resolve();
-      return getVoice().warm().then(() => getVoice().synth(Tour.HELLO_LINE)).then((a) => { getLines().put(Tour.HELLO_LINE, a); routeLog('hello line: made in Fable while typing'); });
+      return getVoice().warm().then(() => getVoice().synth(Tour.HELLO_LINE)).then((a) => { getLines().put(Tour.HELLO_LINE, a); routeLog('hello line: made in our voice while typing'); });
     } catch (e) { return Promise.reject(e); }
   })().catch((e) => routeLog('hello line: not made ahead: ' + e.message));
   let result = { outcome: 'skipped', why: 'not on Windows', typed: 0 };
@@ -5663,15 +5661,15 @@ async function tourHello(T) {
   if (tour !== T) return;
   T.caps.helloTyped = result.typed > 0;
   T.helloOutcome = result.outcome;
-  // The hello's line is the Knot's first word: in Fable, never dropped. If the engine is still
+  // The hello's line is the Knot's first word: in our voice, never dropped. If the engine is still
   // loading (an already signed-in start reaches here 4 s after launch), wait for it, up to 8 s.
   try {
     const v = getVoice(), st = v.status();
-    if (st.installed && st.voice !== 'system' && !st.ready) { routeLog('hello line: waiting for Fable'); await Promise.race([v.warm(), sleep(8000)]); }
+    if (st.installed && st.voice !== 'system' && !st.ready) { routeLog('hello line: waiting for our voice'); await Promise.race([v.warm(), sleep(8000)]); }
     if (T.caps.helloTyped) await Promise.race([helloLine, sleep(6000)]);
     const now = v.status();
     send('voice:state', now);
-    routeLog('hello line: ' + (now.ready ? 'Fable ready, speaking' : now.voice === 'system' ? 'the Windows voice was chosen, speaking' : 'Fable not ready after 8 s, the Windows voice speaks'));
+    routeLog('hello line: ' + (now.ready ? 'our voice is ready, speaking' : now.voice === 'system' ? 'the system voice was chosen, speaking' : 'our voice was not ready after 8 s, the system voice speaks'));
   } catch (e) { routeLog('hello line: voice check failed: ' + e.message); }
   if (tour !== T) return;
   tourCardOut();

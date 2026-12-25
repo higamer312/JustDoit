@@ -60,7 +60,7 @@ test('the menu and the dashboard offer one list; the voice is the dashboard\'s a
   assert.deepEqual(Q.homePatch(true), { knotIsland: true });
   assert.deepEqual(Q.homePatch(false), { knotIsland: false });
   const opt = (id) => Q.SWITCHES.find((o) => o.id === id);
-  assert.deepEqual(Q.patchFor(opt('voice'), true), { voice: 'fable' });
+  assert.deepEqual(Q.patchFor(opt('voice'), true), { voice: '' });
   assert.deepEqual(Q.patchFor(opt('voice'), false), { voice: 'system' });
   assert.deepEqual(Q.patchFor(opt('hide'), true), { hideFromCapture: true });
 });
@@ -309,12 +309,12 @@ function homeRig(over = {}) {
   const doc = fakeDoc(), calls = [], opened = [];
   for (const id of ['#d-greet', '#d-count', '#d-key', '#d-show-knot', '#d-pill', '#d-word', '#d-step', '#d-esc', '#d-bar', '#d-now', '#d-projects', '#d-asks', '#d-quick', '#d-all-asks']) doc.byId.set(id, doc.createElement('div'));
   doc.byId.get('#d-bar').appendChild(doc.createElement('i'));
-  const settings = Object.assign({ hands: true, tasks: true, sounds: true, knotIsland: false, voice: 'fable' }, over.settings);
+  const settings = Object.assign({ hands: true, tasks: true, sounds: true, knotIsland: false, voice: 'supertonic-male-3' }, over.settings);
   const api = {
     settingsGet: async () => settings,
     settingsSet: async (p) => { calls.push(['set', p]); return settings; },
     status: async () => ({ ptt: { accelerator: 'Control+Alt' }, visible: true, captureForcedOff: false }),
-    voiceStatus: async () => over.voice || ({ voice: 'fable', installed: true }),
+    voiceStatus: async () => over.voice || ({ voice: 'supertonic-male-3', installed: true }),
     knotWord: async () => over.word || ({ word: '', tone: 'idle' }),
     sessions: async () => [{ id: 7, title: 'Where is dark mode', started_at: new Date().toISOString() }],
     tasksList: async () => ({ enabled: over.enabled !== false, name: 'Maya', tasks: over.tasks || [], projects: over.projects || [] }),
@@ -414,7 +414,7 @@ test('the quick row flips through the door, follows the mirror, and the voice ne
   await r.h.refresh();
   const quick = r.$('#d-quick');
   const tog = (id) => quick.children.find((c) => c.dataset.option === id);
-  assert.deepEqual(quick.children.map((c) => c.textContent), ['FreeIsland', 'Hands', 'Task list', 'Hide from sharing', 'Sound cues', 'Open mic', 'Fable voice', 'Settings']);
+  assert.deepEqual(quick.children.map((c) => c.textContent), ['FreeIsland', 'Hands', 'Task list', 'Hide from sharing', 'Sound cues', 'Open mic', 'Pip\'s voice', 'Settings']);
   tog('hands').click();
   assert.deepEqual(r.calls[0], ['set', { hands: false }]);
   quick.children[0].children[1].click();

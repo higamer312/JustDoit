@@ -30,6 +30,11 @@ const ONNX_KEEP = MAC
   : ['!node_modules/onnxruntime-node/bin/napi-v*/darwin/**', '!node_modules/onnxruntime-node/bin/napi-v*/linux/**', '!node_modules/onnxruntime-node/bin/napi-v*/win32/arm64/**',
     // CPU only: the GPU (DirectML) libraries are not loaded for this model.
     '!node_modules/onnxruntime-node/bin/napi-v*/win32/x64/DirectML.dll', '!node_modules/onnxruntime-node/bin/napi-v*/win32/x64/dx*.dll'];
+// The default voice in companion/src/voice/catalog.js comes with the app, so Pip's first word needs
+// no download. scripts/fetch-voice.js puts it in vendor/voice before a build.
+const { MODELS, VOICES, DEFAULT_VOICE } = require('./companion/src/voice/catalog');
+const voiceModel = MODELS[VOICES[DEFAULT_VOICE].model];
+const BUNDLED_VOICE = { from: 'vendor/voice/' + voiceModel.folder, to: 'voice/' + voiceModel.folder, filter: [...voiceModel.files, ...(voiceModel.ship || [])] };
 module.exports = {
   appId: 'com.justincorporated.justclick',
   productName: 'Just Click',
@@ -39,7 +44,7 @@ module.exports = {
   directories: { output: 'dist-companion', buildResources: 'build' },
   // LICENSE and THIRD-PARTY.md go in the app itself: the credit travels with every copy.
   files: ['companion/**/*', 'src/main-companion.js', 'src/ai.js', 'src/claude-pool.js', 'src/stt-local.js', 'src/whisper-server.js',
-    'src/crash.js', 'src/quit-guard.js', 'src/autostart.js', 'src/db.js', 'package.json', 'LICENSE', 'THIRD-PARTY.md',
+    'src/crash.js', 'src/quit-guard.js', 'src/autostart.js', 'src/db.js', 'package.json', 'LICENSE', 'THIRD-PARTY.md', 'licenses/**',
     '!**/*.test.js', '!**/*.bak-*', '!companion/test/**', '!docs/**', '!scripts/**', '!supabase/**',
     // Developer-only checks and the unused 3D Knot stay out of the asar.
     '!companion/verify-focus-guard.cjs', '!companion/renderer/knot3d.js', '!companion/installer/**',
@@ -57,7 +62,7 @@ module.exports = {
   afterPack: sealMacApp,
   // The Mac beta: an ad-hoc signed dmg (sealMacApp above), arm64 first.
   // No Developer ID yet, so Gatekeeper asks once (Open Anyway). No zip and no latest-mac.yml:
-  // the updater is off on a Mac. Fable's voice files and whisper are not bundled yet.
+  // the updater is off on a Mac. 
   mac: {
     target: [{ target: 'dmg', arch: ['arm64'] }],
     icon: 'build/icon.png',
@@ -77,10 +82,7 @@ module.exports = {
       // ad-hoc signed by the workflow into vendor/hands-mac. A build whose compile failed has an empty
       // folder there, and Hands then says it is not in this build.
       { from: 'vendor/hands-mac', to: 'hands', filter: ['nus-hands'] },
-      // Fable, the Knot's own voice, as on Windows (Kokoro v1.0 through sherpa-onnx; the English files
-      // only). Proved on Apple Silicon in run 43778103154. a tester, 2026-11-15: the Mac spoke in the
-      // system voice and he expected the Knot's own.
-      { from: 'vendor/voice/kokoro-multi-lang-v1_0', to: 'voice/kokoro-multi-lang-v1_0', filter: ['model.onnx', 'voices.bin', 'tokens.txt', 'lexicon-gb-en.txt', 'lexicon-us-en.txt', 'LICENSE', 'espeak-ng-data/**'] }],
+      BUNDLED_VOICE],
     extendInfo: {
       // The words in macOS's microphone question, asked on the first press of the talk key.
       NSMicrophoneUsageDescription: 'Just Click listens only while you use the talk key, and turns your words into text on this Mac.',
@@ -98,10 +100,8 @@ module.exports = {
     target: base.win.target, icon: 'build/icon.ico', artifactName: 'Just-Click-Setup.${ext}',
     extraResources: [...base.win.extraResources,
       { from: 'companion/src/reflex', to: 'win', filter: ['hands.ps1'] },
-      // Fable, the Knot's own voice (Kokoro v1.0 via sherpa-onnx, Apache-2.0; espeak-ng-data is
-      // GPL-3.0, see THIRD-PARTY.md), so the first word is Fable with no download. The English files only.
-      { from: 'vendor/voice/kokoro-multi-lang-v1_0', to: 'voice/kokoro-multi-lang-v1_0', filter: ['model.onnx', 'voices.bin', 'tokens.txt', 'lexicon-gb-en.txt', 'lexicon-us-en.txt', 'LICENSE', 'espeak-ng-data/**'] },
-      // The Knot's fixed lines in Fable, made at build time (scripts/make-voice-lines.js, which
+      BUNDLED_VOICE,
+      // Fixed lines with no recording, in the live voice, made at build time (scripts/make-voice-lines.js, which
       // dist:companion runs first), so a new install makes none of them on its own processor.
       { from: 'vendor/voice-lines', to: 'voice-lines', filter: ['*.wav', 'lines.json'] },
       { from: 'vendor/whisper-models', to: 'whisper-models', filter: ['ggml-base.en-q5_1.bin'] },

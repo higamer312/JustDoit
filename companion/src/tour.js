@@ -163,7 +163,7 @@ function progressOf(voice) {
   if (!d) return null;
   const pct = d.total ? Math.max(0, Math.min(100, Math.round(d.got / d.total * 100))) : 0;
   // All in, it still has to be checked and unpacked, which takes a while.
-  return { pct, label: pct >= 100 ? 'Fable: unpacking' : 'Fable ' + pct + '%' };
+  return { pct, label: pct >= 100 ? 'Voice: unpacking' : 'Voice ' + pct + '%' };
 }
 
 // Everything the sheet shows for one step. info: { name, caps: { whisper,

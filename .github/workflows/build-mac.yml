@@ -88,21 +88,15 @@ jobs:
           mkdir -p vendor/whisper-models
           curl -fL --retry 3 -o vendor/whisper-models/ggml-base.en-q5_1.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en-q5_1.bin
 
-      # Fable, Pip's own voice: the Kokoro v1.0 archive the app itself knows (its URL and sha256
-      # are in companion/src/voice/index.js), unpacked once and kept between runs.
+      # The voice the app ships with, as named in companion/src/voice/catalog.js (hash checked).
+      # Fetched once and kept until that file changes.
       - uses: actions/cache@v4
-        id: voice-cache
         with:
-          path: vendor/voice/kokoro-multi-lang-v1_0
-          key: kokoro-multi-lang-v1_0-v1
+          path: vendor/voice
+          key: voice-${{ hashFiles('companion/src/voice/catalog.js') }}
 
-      - name: Fetch Fable (Kokoro v1.0)
-        if: steps.voice-cache.outputs.cache-hit != 'true'
-        run: |
-          curl -fL --retry 3 -o "$RUNNER_TEMP/kokoro.tar.bz2" https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-multi-lang-v1_0.tar.bz2
-          echo "60703707bc05ccd48d60e1eb723f38b07d6e474795a0b6a588d7220400e0f7a4  $RUNNER_TEMP/kokoro.tar.bz2" | shasum -a 256 -c -
-          mkdir -p vendor/voice
-          tar -xjf "$RUNNER_TEMP/kokoro.tar.bz2" -C vendor/voice
+      - name: Fetch the voice
+        run: node scripts/fetch-voice.js
 
       - name: Mac tests
         run: node --test companion/test/mac-hands.test.js companion/test/mac-beta.test.js companion/test/screen-points.test.js companion/test/whisper-runnable.test.js companion/test/tour.test.js companion/test/listen.test.js companion/test/listen-resident.test.js

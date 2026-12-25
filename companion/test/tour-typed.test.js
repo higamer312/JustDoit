@@ -68,7 +68,7 @@ test('the microphone card says what it saw in route.log, so a tester can send it
   assert.match(r, /nus\.log\('tour mic: ' \+ kind \+ ' after '/);
 });
 
-test('the hello line is spoken, in Fable, and the log says how (Pranav\'s try of 0.1.20: not heard)', () => {
+test('the hello line is spoken, in our voice, and the log says how (Pranav\'s try of 0.1.20: not heard)', () => {
   const idx = read('companion/index.js'), r = read('companion/renderer/renderer.js');
   // The Knot's window learns the voice state whenever it loads; it missed the one announcement.
   const load = idx.slice(idx.indexOf("win.webContents.on('did-finish-load', () => {"), idx.indexOf("win.webContents.on('did-finish-load', () => {") + 600);
@@ -81,8 +81,8 @@ test('the hello line is spoken, in Fable, and the log says how (Pranav\'s try of
   assert.match(hello, /getVoice\(\)\.synth\(Tour\.HELLO_LINE\)\)\.then\(\(a\) => \{ getLines\(\)\.put\(Tour\.HELLO_LINE, a\);/, 'the line is made in Fable while the note is typed');
   assert.ok(hello.indexOf('getVoice().synth(Tour.HELLO_LINE)') < hello.indexOf('Hello.run('), 'started before the typing');
   // The renderer reports how each card's line was said, and that goes in route.log.
-  assert.match(r, /vlog\('voice: said in Fable: "'/);
-  assert.match(r, /vlog\('voice: said in the Windows voice \('/);
+  assert.match(r, /vlog\('voice: said in our voice: "'/);
+  assert.match(r, /vlog\('voice: said in the system voice \('/);
   assert.match(r, /vlog\('voice: not said \('/);
   assert.match(r, /function vlog\(m\) \{ try \{ if \(nus\.log\) nus\.log\(m\); \} catch/, 'a log line never stops the speech');
   assert.match(idx, /voice: \(said\|not said\)\)\/\.test\(String\(msg \|\| ''\)\)\) routeLog/);

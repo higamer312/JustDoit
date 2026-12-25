@@ -24,6 +24,7 @@ if (!app.requestSingleInstanceLock()) { app.quit(); return; }
 // with a lag-on.txt in the profile. It wraps IPC and timers, so it goes in before anything registers.
 require('../companion/src/lag').install({ version: app.isPackaged ? app.getVersion() : 'dev' });
 let home = null, companion = null, folders = null, databaseReady = false;
+const { VOICES } = require('../companion/src/voice/catalog');
 const { createAutostart, isLoginLaunch } = require('./autostart');
 // A second copy the person started (the shortcut, with Nus already in the tray) opens the dashboard
 // and is a real action. One that Windows started at sign-in is neither: it is ignored (src/autostart.js).
@@ -117,8 +118,8 @@ function settingsPatch(patch) {
   if (typeof patch.dictation === 'boolean') clean.dictation = patch.dictation;
   // The feed titles the focus guard closes: short words, at most 20, deduplicated.
   if (Array.isArray(patch.focusGuardFeeds) || typeof patch.focusGuardFeeds === 'string') clean.focusGuardFeeds = normalizeFeeds(patch.focusGuardFeeds);
-  // The Knot's voice: the system one, or a named local voice (companion/src/voice).
-  if (patch.voice === 'system' || patch.voice === 'fable') clean.voice = patch.voice;
+  // The voice: the system one, '' for the one the app ships with, or a named one (companion/src/voice/catalog.js).
+  if (patch.voice === 'system' || patch.voice === '' || VOICES[patch.voice]) clean.voice = patch.voice;
   // The microphone (Settings, Voice): a device id and its name, '' for the Windows default.
   for (const key of ['micDeviceId', 'micDeviceLabel']) if (typeof patch[key] === 'string' && patch[key].length <= 512) clean[key] = patch[key];
   // What writes down a finished sentence: unset or parakeet means Parakeet once installed, whisper keeps Whisper (companion/src/voice/parakeet.js).
@@ -220,7 +221,7 @@ function registerHomeIpc() {
   handle('home:recall:forget', () => companion.recallForgetChats());
   // The Knot's own voice: where it stands, and the one-time model download.
   handle('home:voice:status', () => companion.voiceStatus());
-  handle('home:voice:install', name => companion.voiceInstall(String(name || 'fable')));
+  handle('home:voice:install', name => companion.voiceInstall(name ? String(name) : undefined));
   // Parakeet, the optional speech model: where it stands, and its one-time download.
   handle('home:speech:status', () => companion.speechStatus());
   handle('home:speech:install', () => companion.speechInstall());
@@ -326,14 +327,14 @@ app.on('activate', () => { if (databaseReady) openHome(); });
 app.whenReady().then(async () => {
   const exam = await examGuard.check();
   if (exam) { standDown(exam); return; }
-  // Fable comes with Nūs (resources/voice). Its engine loads now, so the Knot's first word is already Fable. One instance, handed to the companion.
+  // The voice comes with the app (resources/voice). Its engine loads now, so Pip's first word is already in it. One instance, handed to the companion.
   if (!SMOKE) {
     try {
       const { createVoice } = require('../companion/src/voice');
       global.__nusVoice = createVoice({ userData, settings: { get: () => store.getSettings() }, log: (m) => console.log('[voice]', m) });
       const st = global.__nusVoice.status();
       console.log('[voice] at start: ' + st.voice + (st.installed ? ', on disk at ' + global.__nusVoice.modelDir() : ', not on disk'));
-      if (st.installed && st.voice !== 'system') { const t0 = Date.now(); global.__nusVoice.warm().then(() => console.log('[voice] Fable loaded ' + (Date.now() - t0) + ' ms after start, ready ' + global.__nusVoice.status().ready)); }
+      if (st.installed && st.voice !== 'system') { const t0 = Date.now(); global.__nusVoice.warm().then(() => console.log('[voice] loaded ' + (Date.now() - t0) + ' ms after start, ready ' + global.__nusVoice.status().ready)); }
     } catch (e) { console.log('[voice] at start: ' + e.message); }
   }
   if (WINDOWS) examGuard.watch();

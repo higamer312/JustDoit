@@ -12,6 +12,7 @@
     "setup:embed": "node scripts/setup-embed.js",
     "start:companion": "electron src/main-companion.js",
     "smoke:companion": "electron src/main-companion.js --smoke",
+    "voice:fetch": "node scripts/fetch-voice.js",
     "voice:lines": "node scripts/make-voice-lines.js",
     "dist:companion": "node scripts/make-voice-lines.js && electron-builder --win --config electron-builder.companion.config.js --publish never",
     "dist:check:companion": "node scripts/package-security-check.js --profile=companion",

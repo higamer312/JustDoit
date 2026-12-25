@@ -83,14 +83,14 @@
       return;
     }
     box.disabled = false; prog.hidden = true;
-    note.textContent = v.installed ? (v.ready ? 'Fable is loaded and speaking.' : 'Fable is installed. It loads the moment you press the talk key.') : 'Fable, a soft British voice that runs on this computer. One download of about ' + Math.round((v.modelBytes || 349906910) / 1048576) + ' MB the first time; nothing leaves your machine. Off, the Windows voice speaks.';
+    note.textContent = v.installed ? (v.ready ? 'Loaded and speaking.' : 'On this computer. It loads the moment you press the talk key.') : 'It runs on this computer. One download of about ' + Math.round((v.modelBytes || 128774318) / 1048576) + ' MB the first time; what it says never leaves your machine. Off, the Windows voice speaks.';
   }
   $('#own-voice').onchange = e => run(async () => {
     const on = e.target.checked;
     if (!on) { await api.settingsSet({ voice: 'system' }); paintVoice(await api.voiceStatus()); notice('Back to the Windows voice.'); return; }
     let v = await api.voiceStatus();
-    if (!v.installed) { notice('Downloading Fable. The switch turns on by itself when it is in.'); v = await api.voiceInstall('fable'); }
-    if (v.installed) { await api.settingsSet({ voice: 'fable' }); notice('Fable is on.'); }
+    if (!v.installed) { notice('Downloading the voice. The switch turns on by itself when it is in.'); v = await api.voiceInstall(); }
+    if (v.installed) { await api.settingsSet({ voice: '' }); notice('Pip\'s voice is on.'); }
     paintVoice(await api.voiceStatus());
   });
   api.on('home:voice', v => paintVoice(v));
@@ -601,7 +601,7 @@
     knot:()=>{if(window.NusKnotEngine)window.NusKnotEngine.mount({body:$('#d-knot'),thread:null,pip:'../renderer/pip/',pauseWhenHidden:true});},
     openSaved:()=>run(()=>setView('saved')),
     openSession:id=>run(async()=>{await setView('saved');await setSaved('history');await detail(id);}),
-    // The voice switch on the home row sends a not-yet-installed Fable here. The scroll waits two frames for
+    // The voice switch on the home row sends a not-yet-installed voice here. The scroll waits two frames for
     // Settings to lay out: scrolled at once it did nothing and left the person at the top card (a tester, 2026-11-15).
     openSettings:section=>run(async()=>{await setView('settings');if(section==='voice'){await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));const box=$('#own-voice');if(box){box.closest('.card').scrollIntoView({block:'start'});box.focus({preventScroll:true});notice('Fable needs one download first. Turn on Pip\'s own voice here.');}}}),
     onError:e=>notice(e.message||String(e),true)});

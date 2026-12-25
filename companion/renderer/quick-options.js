@@ -20,7 +20,7 @@
     { id: 'openMic', key: 'openMic', label: 'Open mic', on: (s) => s.openMic === true },
     // The dashboard alone: turning it on may need a 350 MB download, which
     // belongs where its progress is shown.
-    { id: 'voice', key: 'voice', label: 'Fable voice', dashboardOnly: true, on: (s) => s.voice != null && s.voice !== 'system', patch: (on) => ({ voice: on ? 'fable' : 'system' }) },
+    { id: 'voice', key: 'voice', label: 'Pip\'s voice', dashboardOnly: true, on: (s) => s.voice != null && s.voice !== 'system', patch: (on) => ({ voice: on ? '' : 'system' }) },
   ];
 
   function switchesFor(where) { return SWITCHES.filter((o) => where === 'dashboard' || !o.dashboardOnly); }

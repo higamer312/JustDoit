@@ -108,9 +108,9 @@ test('every step has a path with nothing set up, and the card says so', () => {
   assert.match(cards[1].body, /type your name instead/);
   assert.deepEqual(cards[1].input, { action: 'tour-name', placeholder: 'Your name', label: 'Continue' });
   assert.match(cards[2].status, /Type your answer/);
-  assert.match(cards[6].body, /No AI is set up yet, so I will show you on the dashboard/);
+  assert.match(cards[6].body, /I need a plan to answer with\. I will show you on the dashboard/);
   assert.deepEqual(cards[6].actions, [{ id: 'tour-show', label: 'Show me', primary: true }]);
-  assert.match(cards[7].body, /not available on this computer yet/);
+  assert.match(cards[7].body, /cannot use the mouse on this Mac yet/);
   assert.equal(cards[7].actions[0].id, 'tour-next');
   assert.equal(T.englishLocale('en-US'), true); assert.equal(T.englishLocale('en'), true);
   assert.equal(T.englishLocale('mr-IN'), false); assert.equal(T.englishLocale('de'), false); assert.equal(T.englishLocale(''), false);
