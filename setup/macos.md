@@ -50,6 +50,9 @@ Pip asks for this next. You can also open **Settings**, **What Pip runs on**, at
 Hold **Option+Shift+Space**, ask something about what is on your screen, and let go. Or click Pip and type.
 To use other keys, open **Settings**, **Talking with Pip**, press **Change**, and press the new keys.
 
+To ask about one thing, press **Control+Shift+T** and draw a circle around it, or just click it. Then type your question,
+or hold your talk keys and say it. **Esc** clears the circle.
+
 For homework, say "help me with this problem". Pip gives one hint at a time on a card beside your work. Say "check my
 work" to have your own lines checked. Set your level and what each class allows in **Settings**, **Schoolwork**.
 

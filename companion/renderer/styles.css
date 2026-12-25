@@ -1015,12 +1015,12 @@ html:not(.standalone) [data-standalone-only]{display:none!important}
 #marks-layer.leaving { opacity: 0; }
 #marks-layer path { fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 100 100; stroke-dashoffset: 100; animation: markDraw 500ms cubic-bezier(.3,.7,.2,1) forwards; }
 #marks-layer .mark-ink { stroke: rgb(30,30,30); stroke-width: 6.2; }
-#marks-layer .mark-core { stroke: #FAEEDA; stroke-width: 3.2; }
+#marks-layer .mark-core { stroke: #FE8A22; stroke-width: 3.2; }
 #marks-layer .mark-underline .mark-ink { stroke-width: 5.6; }
 #marks-layer .mark-underline .mark-core { stroke-width: 2.8; }
-/* On a bright page the thread turns over: a dark line with a white edge. */
+/* Pip's marks are orange; on a bright page a deeper orange with a white edge. */
 #marks-layer .mark-on-light .mark-ink { stroke: #FAEEDA; }
-#marks-layer .mark-on-light .mark-core { stroke: rgb(30,30,30); }
+#marks-layer .mark-on-light .mark-core { stroke: #D96516; }
 /* The red pen (a check of someone's work): the mistake in red with the fix
    written beside it, a right part ticked in green. The ink outline keeps both
    readable on a dark page, a white one on a bright page. */
@@ -1042,6 +1042,20 @@ html:not(.standalone) [data-standalone-only]{display:none!important}
 #marks-layer path.mark-still { animation: none; stroke-dashoffset: 0; }
 @keyframes markDraw { to { stroke-dashoffset: 0; } }
 @media (prefers-reduced-motion: reduce) { #marks-layer path { animation: none; stroke-dashoffset: 0; } #marks-layer .mark-note { animation: none; opacity: 1; } }
+
+/* Circle something and ask (circle.js): the person's own line. Blue, dashed and tagged, where
+   Pip's marks are orange and solid. It takes the mouse only while it is being drawn. */
+#circle-layer { position: fixed; inset: 0; z-index: 30; pointer-events: none; touch-action: none; user-select: none; }
+#circle-layer.drawing { pointer-events: auto; cursor: crosshair; background: rgba(0,0,0,.16); }
+#circle-layer .cl-ink { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+#circle-layer path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+#circle-layer .cl-under { stroke: #FFFFFF; stroke-width: 8; }
+#circle-layer .cl-line { stroke: #1F5FBF; stroke-width: 4; stroke-dasharray: 11 9; }
+#circle-layer .cl-tag { position: absolute; padding: 2px 9px; border-radius: 10px; background: #1F5FBF; color: #FFFFFF; font-size: 13px; font-weight: 600; line-height: 1.45; }
+#circle-layer .cl-tag[hidden] { display: none; }
+#circle-layer .cl-hint { position: absolute; left: 50%; bottom: 48px; translate: -50% 0; display: none; gap: 10px; align-items: baseline; padding: 11px 18px; border-radius: 22px; background: #1E1E1E; border: 1px solid #383838; color: #AEA99F; font-size: 14px; white-space: nowrap; }
+#circle-layer.drawing .cl-hint { display: flex; }
+#circle-layer .cl-hint b { color: #FAEEDA; font-weight: 600; }
 
 /* ============================== The tour ============================== */
 /* The first-run tour's sheet: the Knot's own card on its tail, wider than a

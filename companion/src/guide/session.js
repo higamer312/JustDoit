@@ -1134,4 +1134,4 @@ class GuideSession {
   clearExplain() { if (this.explainTimer) { clearTimeout(this.explainTimer); this.explainTimer = null; } }
 }
 
-module.exports = { GuideSession, MAX_STEPS, SETTLE_MS, SETTLE_AFTER_CLICK_MS, FAST_PREV_MS, endsHere };
+module.exports = { GuideSession, CAPTURE_FAILED_LINE, MAX_STEPS, SETTLE_MS, SETTLE_AFTER_CLICK_MS, FAST_PREV_MS, endsHere };
