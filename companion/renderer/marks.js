@@ -24,7 +24,7 @@
 (function (root) {
   'use strict';
 
-  const LOOK = { ink: 'rgb(13,15,25)', white: '#fff', core: 3.2, outline: 1.5 };
+  const LOOK = { ink: 'rgb(30,30,30)', white: '#fff', core: 3.2, outline: 1.5 };
   const DRAW_MS = { underline: 420, circle: 560, box: 640, arrow: 520, head: 160, tick: 300 };
   // The fix the pen writes: its size, and how wide a letter of it is counted, for placing it.
   const NOTE = { size: 19, letter: 0.56, gap: 12, minSize: 15 };

@@ -247,7 +247,7 @@ function accessState({ setting, helper, trusted }) {
 // earlier copy no longer counts: the card says to flip it off and on.
 const ACCESS_LINES = {
   title: 'Hands needs one more permission on a Mac',
-  hint: 'In System Settings, Privacy & Security, Accessibility, switch on Nus Companion. Then quit Nūs from its menu bar icon and open it again. If it is already on from an earlier copy, switch it off and on again.',
+  hint: 'In System Settings, Privacy & Security, Accessibility, switch on Just Click. Then quit Just Click from its menu bar icon and open it again. If it is already on from an earlier copy, switch it off and on again.',
   noHelper: 'Hands is not in this Mac build yet.',
   ready: 'Hands is on. Ask me to do something in an app, like "open TextEdit and write my to-do list". Press Esc to stop me.',
   keysTitle: 'Typing and pressing keys for you needs one more permission on a Mac',

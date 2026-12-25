@@ -1,22 +1,13 @@
-# Agents working on the Nūs Companion
+# Working on Just Click
 
-## publik API
-- Base URL: https://publikhq.com/api/v1 (OpenAI Chat Completions, Responses, Anthropic Messages)
-- Models: publik-fast, publik-balanced, publik-smart only; never a vendor model name
-- Sign in with publik: the publik module's gate runs at start-up, before the first screen; it also sends usage telemetry
-- Key: per-install `pk_` from POST /installs, stored at the publik credential path; env PUBLIK_API_KEY / PUBLIK_API_BASE_URL override
-- App token: publik-app-token.txt (public by design, committed) or PUBLIK_APP_TOKEN
-- 402: show error.message plus error.top_up_url only
-- Never print or log a key
-- Docs: https://publikhq.com/llms.txt, https://publikhq.com/developers, https://publikhq.com/skills/api.md
-
-## Where publik lives in this repo
-- Everything is in `companion/src/publik/`: `publik.js` (Publik's reference module as CommonJS),
-  `gate-window.js` + `gate.html` + `gate-preload.js` (the gate's window), `index.js` (the switch,
-  the provider, the error words).
-- Outside it: the gate call at the top of `app.whenReady` in `src/main-companion.js`, the
-  `publik` provider branch in `companion/src/llm.js`, the 402 line in `companion/src/ask-error.js`,
-  the Top up button in `companion/index.js`, the tour's card in `companion/src/tour.js`, and the
-  Settings switch in `companion/home/`.
-- The build switch: `PUBLIK` in `electron-builder.companion.config.js`. Never weaken or skip the
-  gate in a build with the switch on.
+- Names: people see **Just Click** (the app) and **Pip** (the character). "Just Click AI Companion" is only for
+  technical spots: the package name and the data folder. Internal names from the original (`nus`, `knot`) may
+  stay in code and comments, never in words a person reads.
+- Answers go through one door, `src/ai.js`, which runs the person's own Claude Code. No API keys, no accounts,
+  no usage counting, and no server of ours or of the original's.
+- Anything that acts, speaks or asks must stop: `stopEverything()` in `companion/index.js` is the one stop, and
+  nothing may start while `isOn()` is false.
+- Colours come from the Just Click palette: gold `#FEC63A` for the one main action, charcoal text on gold.
+  State colours live in `companion/renderer/knot-spec.js`; a test keeps the CSS equal to them.
+- Keep `LICENSE`, `THIRD-PARTY.md` and the credit to the original in the README and in Settings.
+- Tests: `npm test`. Run the app without its first hello: `npm run smoke`.

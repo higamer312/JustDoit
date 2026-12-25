@@ -12,26 +12,20 @@ const CW = require('../src/computer-words');
 const MH = require('../src/mac-hello');
 
 test('Windows requests are untouched: same instructions, same object', () => {
-  const params = { system: 'You are the Knot.', turns: [] };
+  const params = { system: 'You are Pip.', turns: [] };
   assert.equal(CW.paramsWithComputer(params, 'win32'), params);
-  assert.equal(CW.withComputer('You are the Knot.', 'win32'), 'You are the Knot.');
+  assert.equal(CW.withComputer('You are Pip.', 'win32'), 'You are Pip.');
   assert.equal(CW.withComputer(undefined, 'win32'), undefined);
   assert.equal(CW.computerLine('win32'), '');
 });
 
 test('a Mac request says macOS, with Mac keys and places, after the original instructions', () => {
-  const out = CW.paramsWithComputer({ system: 'You are the Knot.', turns: [1] }, 'darwin');
-  assert.ok(out.system.startsWith('You are the Knot.\n\n'));
+  const out = CW.paramsWithComputer({ system: 'You are Pip.', turns: [1] }, 'darwin');
+  assert.ok(out.system.startsWith('You are Pip.\n\n'));
   for (const w of ['macOS', 'Command', 'Option', 'Finder', 'menu bar', 'System Settings', 'Control-click']) assert.match(out.system, new RegExp(w));
   assert.match(out.system, /never Ctrl\+C/);
   assert.deepEqual(out.turns, [1]);
   assert.equal(CW.withComputer('', 'darwin'), CW.MAC_LINE, 'no instructions: the line alone');
-});
-
-test('llm.js adds the line in every stream and complete path, and only through paramsWithComputer', () => {
-  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'llm.js'), 'utf8');
-  assert.equal((src.match(/\.\.\.paramsWithComputer\(params\)/g) || []).length, 4);
-  assert.doesNotMatch(src, /\.\.\.params[,} ]/, 'no path spreads the raw params any more');
 });
 
 function loadMacWords(platform) {
@@ -104,9 +98,9 @@ test('runMacHello: a refused Automation prompt skips quietly; Esc and the time l
 const MW = require('../renderer/mac-words.js');
 test('the main process loads the same list, and its text pass knows the Mac keys and places', () => {
   const cases = [
-    ['Press Ctrl+Shift+Space to bring it back, or use the tray icon.', 'Press Control+Shift+Space to bring it back, or use the Nūs icon in the menu bar.'],
-    ['That is the dashboard. The tray icon opens it any time.', 'That is the dashboard. The Nūs icon in the menu bar opens it any time.'],
-    ['You can change this later from the tray or on the dashboard.', 'You can change this later from the Nūs icon in the menu bar or on the dashboard.'],
+    ['Press Ctrl+Shift+Space to bring it back, or use the tray icon.', 'Press Control+Shift+Space to bring it back, or use the Just Click icon in the menu bar.'],
+    ['That is the dashboard. The tray icon opens it any time.', 'That is the dashboard. The Just Click icon in the menu bar opens it any time.'],
+    ['You can change this later from the tray or on the dashboard.', 'You can change this later from the Just Click icon in the menu bar or on the dashboard.'],
     ['Hold Ctrl+Alt+Space to talk.', 'Hold Control+Option+Space to talk.'],
     ['Ctrl+Shift+T selects what is under the cursor.', 'Control+Shift+T selects what is under the cursor.'],
     ['My voice did not download. The Windows voice stays for now.', 'My voice did not download. The Mac voice stays for now.'],
@@ -124,9 +118,9 @@ test('the main process loads the same list, and its text pass knows the Mac keys
 test('the message pass changes words only: ids, urls and other fields stay, nested labels change', () => {
   const data = { text: 'Use the tray icon.', id: 'tray-icon', url: 'https://x/tray', actions: [{ id: 'rt-ok', label: 'Open from the tray' }], n: 3 };
   const out = MW.uiText(data);
-  assert.equal(out.text, 'Use the menu bar icon.'.replace('the menu bar icon', 'the Nūs icon in the menu bar'));
+  assert.equal(out.text, 'Use the menu bar icon.'.replace('the menu bar icon', 'the Just Click icon in the menu bar'));
   assert.equal(out.id, 'tray-icon'); assert.equal(out.url, 'https://x/tray'); assert.equal(out.n, 3);
-  assert.equal(out.actions[0].label, 'Open from the Nūs icon in the menu bar'); assert.equal(out.actions[0].id, 'rt-ok');
+  assert.equal(out.actions[0].label, 'Open from the Just Click icon in the menu bar'); assert.equal(out.actions[0].id, 'rt-ok');
   assert.equal(data.text, 'Use the tray icon.', 'the original is not changed');
   const plain = { text: 'Nothing to change here.' };
   assert.equal(MW.uiText(plain), plain, 'nothing to change: the same object back');

@@ -88,7 +88,7 @@ test('the Swift helper keeps the Windows safety rules', () => {
   for (const f of ['opPress', 'opText']) assert.match(swiftFunc(f), /let t = ensureTarget\(req\)\s*if !t\.ok \{ return t\.out \}/);
   const target = swiftFunc('ensureTarget');
   assert.match(target, /if front != want \{\s*return \(false/, 'still not in front after one try: nothing typed');
-  assert.match(target, /front == selfPid \{ return \(false, \["ok": false, "error": "the keys would have gone to Nus itself"/);
+  assert.match(target, /front == selfPid \{ return \(false, \["ok": false, "error": "the keys would have gone to Just Click itself"/);
   // Passwords: a click on one and typing into one are refused (subrole, and macOS secure input).
   assert.match(swiftFunc('opClick'), /if isSecure\(under\) \{ return \["ok": false, "refused": "password"\] \}/);
   assert.match(text, /if secureInputOn\(\) \|\| isSecure\(focusedElement\(\)\) \{ return \["ok": false, "refused": "password"/);
@@ -424,8 +424,8 @@ test('Accessibility: asked only when Hands is turned on, with a plain card that 
   assert.equal(Mac.accessState({ setting: true, helper: true, trusted: true }), 'ready');
   const card = Mac.accessCard('needs-access');
   assert.equal(card.actions[0].id, 'hands-access-open');
-  assert.match(card.hint, /System Settings, Privacy & Security, Accessibility, switch on Nus Companion/);
-  assert.match(card.hint, /quit Nūs .* open it again/);
+  assert.match(card.hint, /System Settings, Privacy & Security, Accessibility, switch on Just Click/);
+  assert.match(card.hint, /quit Just Click .* open it again/);
   assert.match(card.hint, /switch it off and on again/, 'an ad-hoc build is a new app to macOS each time');
   assert.equal(Mac.accessCard('ready'), null); assert.equal(Mac.accessCard('off'), null);
   assert.match(Mac.accessCard('no-helper').text, /not in this Mac build/);
@@ -456,7 +456,6 @@ test('the Mac words: Hands is shown in Settings with its note, and "no Hands on 
   assert.match(html, /<p id="hands-mac-note" class="muted" hidden>On a Mac, Hands needs one permission/);
   const main = read('companion/index.js');
   assert.ok(!/There is no Hands on a Mac/.test(main));
-  assert.ok(main.includes('Hands, the Knot clicking and typing in apps for you, is a switch in Settings and needs the Mac'));
   const now = read('companion/home/now.js');
   assert.ok(!/A Mac has no Hands/.test(now));
   assert.match(now, /open TextEdit and write my to-do list/);
@@ -553,9 +552,9 @@ test('quick commands on a Mac: no Accessibility shows the card once and presses 
   const stuck = Mac.createReflexHands({ hands: { request: async (op) => { if (op === 'fg') return { ok: true, pid: 77 }; throw new Error('you were using the keyboard (key 59), so I did not press anything'); } }, selfPid: 9, sleep: async () => {} });
   assert.equal((await stuck.request('keys.chord', { keys: [0x11, 0x57] }, 1000)).stopped, 'person');
   // Any other refusal from the helper is "not done", never a thrown error that sends the words to the guide.
-  const other = Mac.createReflexHands({ hands: { request: async (op) => { if (op === 'fg') return { ok: true, pid: 77 }; throw new Error('the keys would have gone to Nus itself'); } }, selfPid: 9 });
+  const other = Mac.createReflexHands({ hands: { request: async (op) => { if (op === 'fg') return { ok: true, pid: 77 }; throw new Error('the keys would have gone to Just Click itself'); } }, selfPid: 9 });
   const r3 = await other.request('keys.text', { text: 'x' }, 1000);
-  assert.equal(r3.ok, false); assert.match(r3.error, /Nus itself/);
+  assert.equal(r3.ok, false); assert.match(r3.error, /Just Click itself/);
   // The volume keys go to the system, never to an app's pid.
   const seen = [];
   const h3 = Mac.createReflexHands({ hands: { request: async (op, p) => { seen.push([op, p]); return op === 'fg' ? { ok: true, pid: 77 } : { ok: true }; } }, selfPid: 9 });

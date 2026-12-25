@@ -215,7 +215,7 @@ test('6. continue hands the executor the summary, sources and next step as notes
   assert.match(summaryLine({ name: 'A', goal: '', lastStep: '', nextStep: 'Go' }), /^A: no goal noted\. Next: Go\.$/);
 });
 
-test('7. the Knot\'s thread goes to the open windows that are the project\'s; the rest of the list is not kept', () => {
+test('7. Pip\'s thread goes to the open windows that are the project\'s; the rest of the list is not kept', () => {
   const project = { sources: [{ kind: 'window', value: 'lab 3 outline - Notepad', process: 'Notepad' }, { kind: 'window', value: 'Canvas - Mozilla Firefox', process: 'firefox' }, { kind: 'file', value: 'C:\\x\\Notepad.pdf' }] };
   const rect = { x: 0, y: 0, w: 800, h: 600 };
   const open = [
@@ -296,7 +296,7 @@ test('a finished project says so and asks; it reaches Hands only with something 
   assert.ok(!/'continue ' \+ p\.name/.test(fn));
   assert.equal(isFinished({ state: 'applied', nextStep: '' }), true);
   assert.equal(isFinished({ state: 'applied', nextStep: 'Keep going from the last step' }), false, 'out of steps is not finished');
-  assert.equal(isFinished({ state: 'interrupted', nextStep: 'Carry on from where Nūs closed' }), false);
+  assert.equal(isFinished({ state: 'interrupted', nextStep: 'Carry on from where Just Click closed' }), false);
   assert.equal(isFinished({ state: 'running', nextStep: '' }), false);
 });
 

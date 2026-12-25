@@ -223,7 +223,7 @@ test('a streamed reply is spoken sentence by sentence before the thread lands, a
   assert.deepEqual(says, [{ text: 'Click the Assignments link on the left.', first: true, sessionId: g.session.id, stream: 'guide:' + g.session.id }]);
   const order = sent.map(([c]) => c);
   assert.ok(order.indexOf('guide:say') < order.indexOf('guide:target'), 'speech starts before the thread goes out');
-  assert.ok(sent.some(([c, p]) => c === 'guide:hint' && /Assignments link/.test(p.text)), 'the first sentence shows by the Knot');
+  assert.ok(sent.some(([c, p]) => c === 'guide:hint' && /Assignments link/.test(p.text)), 'the first sentence shows by Pip');
   const t = last(sent, 'guide:target');
   assert.equal(t.instruction, 'Click the Assignments link on the left.');
   assert.equal(t.speak, undefined, 'already spoken as it streamed');
@@ -301,7 +301,7 @@ test('no key, a dead model, and a busy session all explain instead of hanging', 
   const noKey = harness([], { ready: false });
   await noKey.g.start('x', 'typed');
   const noKeyBubble = last(noKey.sent, 'guide:bubble');
-  assert.match(noKeyBubble.text, /No AI is set up yet[\s\S]*Settings > Keys/);
+  assert.match(noKeyBubble.text, /I need Claude Code to answer/);
   assert.equal(noKeyBubble.kind, 'error');
   assert.equal(noKeyBubble.actions[0].id, 'settings', 'the fix is the first button');
   noKey.g.dismiss('test');
@@ -317,9 +317,9 @@ test('no key, a dead model, and a busy session all explain instead of hanging', 
   busy.g.dismiss('test');
 });
 
-test('the Knot itself in front is not an app: the session asks for the app, never points at the overlay', async () => {
+test('Pip itself in front is not an app: the session asks for the app, never points at the overlay', async () => {
   const { g, sent, probe } = harness([{ instruction: 'Open the app you need help with first.', target: null, confidence: 0.9 }]);
-  probe.request = async (op) => (op === 'fg' ? { hwnd: 1, title: 'Nūs Companion', process: 'electron', pid: 999 } : { elements: [] });
+  probe.request = async (op) => (op === 'fg' ? { hwnd: 1, title: 'Just Click', process: 'electron', pid: 999 } : { elements: [] });
   await g.start('help', 'typed');
   assert.equal(g.status().state, 'explaining');
   assert.equal(probe.calls.filter((c) => c.op === 'uia.list').length, 0, 'no control walk on our own window');

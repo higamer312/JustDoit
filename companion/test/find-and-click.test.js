@@ -33,7 +33,7 @@ test('the asks that mean "act on that thing on the screen", and the ones that st
   assert.equal(findAsk('play the Mourinho video'), null, 'a find does not take it: the act reader does');
 });
 
-test('what the Knot says: the click it will make, how to click it yourself, or which one', () => {
+test('what Pip says: the click it will make, how to click it yourself, or which one', () => {
   const one = [{ text: 'x' }];
   assert.equal(actLine(actAsk('play the Mourinho video'), one, true), 'Here it is. Playing it.');
   assert.equal(actLine(actAsk('play the Mourinho video'), one, false), 'Here it is. Click it to play it.');

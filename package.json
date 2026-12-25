@@ -1,7 +1,7 @@
 {
-  "name": "nus-companion",
-  "version": "0.1.36",
-  "description": "Nūs Companion: ask about your screen by voice or text. The Knot points, guides and can act.",
+  "name": "just-click-ai-companion",
+  "version": "0.1.0",
+  "description": "Just Click AI Companion: ask about your screen by voice or text. Pip points, guides and can act. A fork of Nus Companion by Pranav Desu.",
   "main": "src/main-companion.js",
   "private": true,
   "scripts": {
@@ -20,20 +20,15 @@
   "engines": {
     "node": ">=18"
   },
-  "author": "Pranav Desu",
+  "author": "Just Incorporated",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "https://github.com/potlakai/nus-companion.git"
+    "url": "https://github.com/higamer312/JustDoit.git"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.120.0",
-    "@google/genai": "^2.18.0",
-    "@supabase/supabase-js": "^2.112.3",
-    "electron-updater": "^6.8.9",
     "mammoth": "^1.12.1",
     "onnxruntime-node": "1.29.0",
-    "openai": "^7.5.0",
     "pdf-parse": "^1.1.1",
     "sherpa-onnx-node": "^1.13.8",
     "sql.js": "^1.14.1"
@@ -41,5 +36,8 @@
   "devDependencies": {
     "electron": "^43.8.13",
     "electron-builder": "^26.15.3"
-  }
+  },
+  "contributors": [
+    "Pranav Desu (author of the original, https://github.com/potlakai/nus-companion)"
+  ]
 }

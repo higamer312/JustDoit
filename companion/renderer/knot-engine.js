@@ -115,6 +115,29 @@
     const sctx = strand ? strand.getContext('2d') : null;
     const hooks = Object.assign({ onArrive() {}, onRewound() {}, onGestureEnd() {}, cue() {}, place() {}, onError() {} }, opts.hooks || {});
     const G = CH.geometry, C = G.size / 2;
+    // Pip. With a folder of poses given (opts.pip), the body drawn is the pose for the state, moved
+    // by the same springs as the strand was; the strand's own points still say where the pointing
+    // line starts. `moment` is a pose asked for by
+    // name for a short while (greeting, celebrating).
+    const poses = {}, usePip = !!opts.pip;
+    let moment = null;
+    if (usePip && typeof Image === 'function') {
+      for (const name of new Set(['idle', ...Object.values(CH.pip.states), ...CH.pip.moments])) {
+        const img = new Image();
+        img.onload = () => { poses[name] = img; requestDraw(); };
+        img.src = opts.pip + name + '.png';
+      }
+    }
+    function poseName() {
+      if (moment && nowMs() >= moment.until) moment = null;
+      return moment ? moment.name : CH.pip.states[state] || 'idle';
+    }
+    function showPose(name, seconds) {
+      if (!usePip || !CH.pip.moments.includes(name)) return;
+      const mine = moment = { name, until: nowMs() + seconds * 1000 };
+      requestDraw();
+      setTimeout(() => { if (moment === mine) { moment = null; requestDraw(); } }, seconds * 1000 + 30);
+    }
     const nowMs = () => performance.now();
     const viewport = () => ({ w: window.innerWidth || 0, h: window.innerHeight || 0 });
     const centre = () => { const v = viewport(); return vec(v.w / 2, v.h / 2); };
@@ -941,7 +964,7 @@
     // At rest and asleep, two strokes only on every desktop: the ink outline and
     // the white. No wall, rim, shading, band, halo or particles, ever. A state
     // that says something adds its core and, under everything, its glow.
-    const INK = rgbOf(CH.look.ink), WHITE = rgbOf(CH.look.white);
+    const INK = rgbOf(CH.look.ink), WHITE = rgbOf(CH.look.white), LINE = usePip ? rgbOf(CH.pip.line) : WHITE;
     const arc = new Float64Array(G.samples + 1);
     function strokeSpan(ctx, pts, from, to, width, color) {
       const n = pts.length - 1, at = (i) => pts[((i % n) + n) % n];
@@ -955,6 +978,31 @@
     // How many points back or forward along the closed curve cover this distance.
     function spanBack(pts, i, dist) { const n = pts.length - 1; let d = 0, j = i; while (d < dist && i - j < n) { const a = pts[((j - 1) % n + n) % n], b = pts[(j % n + n) % n]; d += Math.hypot(b.x - a.x, b.y - a.y); j--; } return j; }
     function spanForward(pts, i, dist) { const n = pts.length - 1; let d = 0, j = i; while (d < dist && j - i < n) { const a = pts[j % n], b = pts[(j + 1) % n]; d += Math.hypot(b.x - a.x, b.y - a.y); j++; } return j; }
+    // Pip leans, breathes and squashes with the pose, and nods a little where the strand would
+    // have spun. The state's colour is a soft edge round the picture.
+    function drawSprite(ctx, p, pts, shown) {
+      const Sp = CH.pip, sprite = poses[poseName()] || poses.idle, side = Sp.size;
+      if (!sprite) return;
+      if (thread || travel) {
+        // The line comes out from behind Pip, out to where the drawn thread takes over.
+        const tip = pts[Math.round(tailIndex()) % (pts.length - 1)], line = [vec(C, C), vec(tip.x, tip.y)];
+        strokePath(ctx, line, 0, 0, CH.look.thread + CH.look.outline * 2, INK); strokePath(ctx, line, 0, 0, CH.look.thread, LINE);
+      }
+      ctx.save();
+      // Every pose stands on the same line, so the pivot is Pip's feet.
+      ctx.translate(C + shape.lagX.x * .3, C + shape.lagY.x * .3 + p.leanY * Sp.leanY + side * Sp.feet);
+      ctx.rotate(p.leanX * Sp.leanX + (reduced ? 0 : Math.sin(spin * Sp.nodRate) * Sp.nod));
+      const s = p.scale;
+      ctx.scale(s * (1 + p.squash), s * (1 - p.squash));
+      if (shown.glow > .002 && shown.glowRgb) {
+        const c = shown.glowRgb.map(Math.round);
+        ctx.shadowColor = 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + Math.min(1, shown.glow * (Sp.edge + AC.mic.glow * micShown)).toFixed(3) + ')';
+        ctx.shadowBlur = Sp.edgeBlur * bodyDPR;
+      }
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(sprite, -side / 2, -side * (.5 + Sp.feet), side, side);
+      ctx.restore();
+    }
     function drawBody(t) {
       const ctx = bctx, K = CH.look;
       const live = effectivePose(t);
@@ -965,6 +1013,7 @@
       ctx.lineJoin = 'round'; ctx.lineCap = 'butt';
       syncTint(t);
       const shown = tintShown(t), coloured = shown.core > .002 && !!shown.rgb;
+      if (usePip) { drawSprite(ctx, p, pts, shown); counters.body++; return; }
       if (shown.glow > .002 && shown.glowRgb) drawGlow(ctx, pts, shown, t);
       const lift = tint.name === 'listening' ? AC.mic.floor + (1 - AC.mic.floor) * (reduced ? .5 : micShown) : 1;
       const coreCss = coloured ? rgbOf(mixRgb(CH.look.white, shown.rgb, shown.core * lift).map(Math.round)) : null;
@@ -1011,19 +1060,19 @@
       strand.style.display = 'block'; threadShown = true;
       ctx.setTransform(strandDPR, 0, 0, strandDPR, 0, 0); ctx.clearRect(0, 0, bounds.w, bounds.h); counters.calls++;
       ctx.translate(-bounds.x, -bounds.y); ctx.lineJoin = ctx.lineCap = 'round';
-      if (mp && mp.length >= 2) { strokePath(ctx, mp, 0, 0, K.thread + K.outline * 2, INK); strokePath(ctx, mp, 0, 0, K.thread, WHITE); }
-      if (points.length >= 2) { strokePath(ctx, points, 0, 0, K.thread + K.outline * 2, INK); strokePath(ctx, points, 0, 0, K.thread, WHITE); }
+      if (mp && mp.length >= 2) { strokePath(ctx, mp, 0, 0, K.thread + K.outline * 2, INK); strokePath(ctx, mp, 0, 0, K.thread, LINE); }
+      if (points.length >= 2) { strokePath(ctx, points, 0, 0, K.thread + K.outline * 2, INK); strokePath(ctx, points, 0, 0, K.thread, LINE); }
       if (trace && trace.phase === 'fade') {
         // The drawn outline hands over to the real bubble frame instead of vanishing.
         const k = clamp((t - trace.start) / SPEC.surfaces.open);
-        ctx.globalAlpha = 1 - k; strokePath(ctx, trace.path.points, 0, 0, K.thread, WHITE); ctx.globalAlpha = 1;
+        ctx.globalAlpha = 1 - k; strokePath(ctx, trace.path.points, 0, 0, K.thread, LINE); ctx.globalAlpha = 1;
       }
       if (burst && !reduced) {
         const Bu = IN.burst, u = clamp((t - burst.start) / SPEC.surfaces.burst);
         if (u < 1) for (let i = 0; i < Bu.lines; i++) {
           const angle = Math.PI * Bu.angle + i * Bu.step, r0 = Bu.from + u * Bu.grow;
           const a = vec(burst.tip.x + Math.cos(angle) * r0, burst.tip.y + Math.sin(angle) * r0), b = vec(a.x + Math.cos(angle) * Bu.length, a.y + Math.sin(angle) * Bu.length);
-          ctx.globalAlpha = 1 - u; strokePath(ctx, [a, b], 0, 0, Bu.width, WHITE); ctx.globalAlpha = 1;
+          ctx.globalAlpha = 1 - u; strokePath(ctx, [a, b], 0, 0, Bu.width, LINE); ctx.globalAlpha = 1;
         }
       }
       counters.thread++; threadDirty = false;
@@ -1252,6 +1301,8 @@
         },
         // Brightness of the desktop behind the Knot, 0 dark to 1 white. White with an
         // ink outline reads on any desktop, so this changes nothing about the drawing.
+        // Pip's pose for a moment. A new state (the person asks something) ends it early.
+        show(name, seconds = 2.4) { showPose(name, seconds); },
         setBackdrop(v) { backdrop = clamp(Number(v) || 0); },
         getBackdrop() { return backdrop; },
         sleep, wake,

@@ -334,7 +334,7 @@ func ensureTarget(_ req: [String: Any]) -> (ok: Bool, out: [String: Any]) {
       return (false, ["ok": false, "error": "\(appName(want).isEmpty ? "the app" : appName(want)) is not in front (\(appName(front).isEmpty ? "another app" : appName(front)) is), so nothing was typed", "window": windowTitle(front)])
     }
   }
-  if selfPid > 0 && front == selfPid { return (false, ["ok": false, "error": "the keys would have gone to Nus itself", "window": windowTitle(front)]) }
+  if selfPid > 0 && front == selfPid { return (false, ["ok": false, "error": "the keys would have gone to Just Click itself", "window": windowTitle(front)]) }
   var out: [String: Any] = ["window": windowTitle(front), "refocused": refocused, "frontPid": front]
   if let f = focusedElement() {
     let d = describe(f)

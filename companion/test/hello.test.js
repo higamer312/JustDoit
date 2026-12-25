@@ -45,10 +45,10 @@ function desk(o = {}) {
   };
 }
 
-test('the words: GPT\'s version by default, Pranav\'s own as the other, and the corner where the Knot is', () => {
+test('the words: GPT\'s version by default, Pranav\'s own as the other, and the corner where Pip is', () => {
   assert.equal(H.STUNT_PICK, 'A');
-  assert.equal(H.text('A', { fx: 0.9, fy: 0.9 }), "You didn't open this.\nI did.\n\nI'm Nūs!\n\nLook at the bottom-right corner of your screen.");
-  assert.equal(H.text('B', { fx: 0.9, fy: 0.9 }), 'Welcome to Nūs. Please look at the Knot at the bottom right corner to begin');
+  assert.equal(H.text('A', { fx: 0.9, fy: 0.9 }), "You didn't open this.\nI did.\n\nI'm Pip!\n\nLook at the bottom-right corner of your screen.");
+  assert.equal(H.text('B', { fx: 0.9, fy: 0.9 }), 'Welcome to Just Click. Please look at Pip at the bottom right corner to begin');
   assert.match(H.text('A', { fx: 0.1, fy: 0.1 }), /top-left corner/);
   assert.match(H.text('A', { fx: 0.1, fy: 0.8 }), /bottom-left corner/);
   assert.match(H.text('A', { island: true }), /Look at the top of your screen\.$/);
@@ -113,7 +113,7 @@ test('focus moves away just before the first character: Notepad is brought back 
   assert.equal(r.outcome, 'skipped'); assert.equal(r.typed, 0);
 });
 
-test('Notepad never comes to the front, or does not start: nothing typed, the Knot goes on', async () => {
+test('Notepad never comes to the front, or does not start: nothing typed, Pip goes on', async () => {
   const never = desk({ upAfter: 1e9 });
   const r = await H.run(never.deps);
   assert.equal(r.outcome, 'skipped'); assert.equal(never.calls.slow.length, 0);
@@ -140,13 +140,13 @@ test('the person clicks away or presses a key mid-note: it stops at once and typ
 test('the hello card: shown and spoken, the obvious button starts the tour, Not now leaves it owed', () => {
   const c = T.card(T.STEP.hello, { caps: { helloTyped: true } });
   assert.equal(T.STEP.hello, 0);
-  assert.equal(c.kind, 'hello'); assert.equal(c.title, "Hey, I'm Nūs."); assert.equal(c.body, 'That was me. Wanna see what else I can do?');
-  assert.equal(c.spoken, "Hey, I'm Nūs. That was me. Wanna see what else I can do?");
+  assert.equal(c.kind, 'hello'); assert.equal(c.title, "Hey, I'm Pip."); assert.equal(c.body, 'That was me. Wanna see what else I can do?');
+  assert.equal(c.spoken, "Hey, I'm Pip. That was me. Wanna see what else I can do?");
   assert.deepEqual(c.actions.map((a) => [a.id, a.label, !!a.primary]), [['tour-next', 'Show me', true], ['tour-later', 'Not now', false]]);
   assert.equal(c.skip, false);
   const none = T.card(T.STEP.hello, { caps: { helloTyped: false } });
   assert.doesNotMatch(none.body + none.spoken, /That was me/, 'never claims a note it did not type');
-  assert.ok(T.cachedLines().includes(T.HELLO_LINE), 'the line is made ahead in the Knot\'s voice');
+  assert.ok(T.cachedLines().includes(T.HELLO_LINE), 'the line is made ahead in Pip\'s voice');
 });
 
 test('wiring: the helper checks before every character, and the run needs no key, no model, no Hands switch', () => {
@@ -169,7 +169,7 @@ test('wiring: the helper checks before every character, and the run needs no key
   assert.match(ps, /Sort-Object \{ \[string\]::IsNullOrEmpty\(\[string\]\$_\.MainWindowTitle\) \} \| Select-Object -First 1/);
 });
 
-test('Fable ships with Nūs: bundled first, loaded during the sign-in, one shared engine, no first-run download', () => {
+test('Fable ships with Just Click: bundled first, loaded before the first window, one shared engine, no first-run download', () => {
   const fs = require('fs'), os = require('os'), path = require('path');
   const { createVoice } = require('../src/voice');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nus-voice-'));
@@ -185,7 +185,7 @@ test('Fable ships with Nūs: bundled first, loaded during the sign-in, one share
   assert.equal(chose.status().voice, 'system', 'a Windows voice chosen in Settings is kept');
   const main = read('src/main-companion.js');
   const at = main.indexOf('global.__nusVoice = createVoice(');
-  assert.ok(at > 0 && at < main.indexOf('publik.module.ensureSignedIn('), 'made before the sign-in window');
+  assert.ok(at > 0 && at < main.indexOf('openHome()', at), 'made before the first window');
   assert.match(main, /if \(st\.installed && st\.voice !== 'system'\) \{ const t0 = Date\.now\(\); global\.__nusVoice\.warm\(\)/, 'and loaded while the person signs in');
   const idx = read('companion/index.js');
   assert.match(idx, /voice = global\.__nusVoice \|\| createVoice\(/, 'the companion uses the same engine');

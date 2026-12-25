@@ -26,7 +26,7 @@ const QUESTIONS = [
   { q: 'What would you like to get done this week?', ack: 'Noted.', note: 'this week' },
   { q: 'Have you used an AI helper before?', ack: 'Good to know.', note: 'used AI before' },
 ];
-const HANDS_LINES = ['Hold Ctrl and Alt to talk to the Knot', 'Ask it about anything on your screen', 'Say yes when it asks first'];
+const HANDS_LINES = ['Hold Ctrl and Alt to talk to Pip', 'Ask it about anything on your screen', 'Say yes when it asks first'];
 const TRY_CHIPS = ['What does this page say?', 'Where is the export button?', 'Tidy my Downloads'];
 // The last card's first win (plan 2026-11-06): the person taps what gets them
 // stuck and the Knot does it now, for real. Each one names a struggle (the
@@ -64,25 +64,25 @@ function guideChip(front) {
 }
 const HANDS_CARD = { title: 'Open Notepad and type a list?', hint: 'It runs on this PC with no AI model. Nothing is sent anywhere.' };
 // The hello card (Pranav, 2026-11-11). typed: the Notepad note landed, at least in part.
-const HELLO_LINE = "Hey, I'm Nūs. That was me. Wanna see what else I can do?";
-const HELLO_UNTYPED_LINE = "Hey, I'm Nūs. I live on your screen. Wanna see what I can do?";
+const HELLO_LINE = "Hey, I'm Pip. That was me. Wanna see what else I can do?";
+const HELLO_UNTYPED_LINE = "Hey, I'm Pip. I live on your screen. Wanna see what I can do?";
 const HELLO_ACTIONS = [{ id: 'tour-next', label: 'Show me', primary: true }, { id: 'tour-later', label: 'Not now' }];
 const HANDS_DONE_LINE = 'That was me on your mouse. Ask me to do something in any app and I will.';
 // The action could not see the words land: the card says so, never "that was me".
 const HANDS_UNSURE_LINE = 'I typed that, but I could not see it land. Have a look at Notepad.';
-const NOT_ENGLISH_LINE = 'Nūs speaks English for now.';
+const NOT_ENGLISH_LINE = 'Just Click speaks English for now.';
 // The voice download: the model is about 350 MB (companion/src/voice/index.js).
 const VOICE_MB = 350;
 const VOICE_LANDED_LINE = 'That is me now.';
 const VOICE_FAILED_LINE = 'My voice did not download. The Windows voice stays for now. You can try again on the dashboard, under Settings, Voice.';
 // Card 10: the Knot's loose end walks the dashboard's rail, one line a stop.
 const DASHBOARD_STOPS = [
-  { view: 'mynus', line: 'My Nūs: your week, what I did for you, and everything I know about you.' },
+  { view: 'mynus', line: 'My week: what you used me for, and what I did for you.' },
   { view: 'saved', line: 'Saved: what I keep for you, and what I did today.' },
   { view: 'map', line: 'Map: your notes and chats, laid out as a map.' },
   // Folders reads files so answers can use them; it never moves or tidies them.
   { view: 'folders', line: 'Folders: the folders I read, so I can answer from your own files.' },
-  { view: 'settings', line: 'Settings: keys, my voice, where I live, and screen sharing.' },
+  { view: 'settings', line: 'Settings: the off switch, your plan, my voice, and where I live.' },
 ];
 const DASHBOARD_DONE_LINE = 'That is the dashboard. The tray icon opens it any time.';
 const DASHBOARD_TUCK = 'This is the dashboard.';
@@ -153,7 +153,7 @@ function typedName(text) {
 function qaRows(qa, current) { return (qa || []).map((row, i) => ({ q: row.q, a: row.a || '', current: i === current })); }
 // The two homes on card 5, the one in use marked.
 function homeChoices(island) {
-  return [{ id: 'tour-home-free', label: 'Free Knot', pic: 'free', on: !island }, { id: 'tour-home-island', label: 'Island bar', pic: 'island', on: !!island }];
+  return [{ id: 'tour-home-free', label: 'Floating', pic: 'free', on: !island }, { id: 'tour-home-island', label: 'Island bar', pic: 'island', on: !!island }];
 }
 // The switch on card 6.
 function sharingToggle(caps) { return { id: 'tour-sharing', label: 'Hide me from screen sharing', on: !!caps.hideFromCapture, disabled: !!caps.captureForcedOff }; }
@@ -177,14 +177,14 @@ function card(step, info = {}) {
     // "That was me" only once something was really typed: the card can be drawn while the hello is still
     // running (a second start of the tour), and a hello that typed nothing must not claim it (a tester, 2026-11-15).
     const typed = caps.helloTyped === true;
-    return Object.assign(base, { kind: 'hello', skip: false, title: "Hey, I'm Nūs.", body: typed ? 'That was me. Wanna see what else I can do?' : 'I live on your screen. Wanna see what I can do?',
+    return Object.assign(base, { kind: 'hello', skip: false, title: "Hey, I'm Pip.", body: typed ? 'That was me. Wanna see what else I can do?' : 'I live on your screen. Wanna see what I can do?',
       spoken: typed ? HELLO_LINE : HELLO_UNTYPED_LINE, status: '', actions: HELLO_ACTIONS.slice() });
   }
   if (step === STEP.mic) return Object.assign(base, { kind: 'mic', title: 'Now, can I hear you?', body: 'Say anything out loud. If the bars move, your mic works.', spoken: 'Now, can I hear you? Say anything.', note: caps.english === false ? NOT_ENGLISH_LINE : '', device: caps.device || '', status: '', actions: continueActions(true) });
   if (step === STEP.key) {
     const typed = caps.whisper === false;
     return Object.assign(base, { kind: 'key', title: 'This is how you talk to me', keys: keycaps(caps.ptt, caps.mac),
-      body: typed ? 'I cannot hear words on this computer yet, so type your name instead.' : caps.mac ? 'Hold the keys, say your name, let go. The first time, your Mac asks to let Nus Companion use the microphone.' : 'Hold the keys, say your name, let go. I listen the whole time you hold them.',
+      body: typed ? 'I cannot hear words on this computer yet, so type your name instead.' : caps.mac ? 'Hold the keys, say your name, let go. The first time, your Mac asks to let Just Click use the microphone.' : 'Hold the keys, say your name, let go. I listen the whole time you hold them.',
       spoken: typed ? 'Type your name and I will remember it.' : caps.mac ? 'Hold the keys, say your name, and let go.' : 'Hold the keys, say your name, and let go.',
       chip: typed ? '' : 'My name is ...', status: typed ? '' : 'Waiting for you',
       // Typing is always offered (Pranav, 2026-11-11: "even if someone's mic works, give them the
@@ -244,14 +244,14 @@ const PERMS = [
   { id: 'microphone', label: 'Hear you', why: 'Only while you hold the talk keys.' },
 ];
 const PERMS_SPOKEN = 'Two switches on your Mac, so I can see what you see and hear you.';
-const PERMS_SCREEN_STEPS = 'In System Settings, turn on Nus Companion. macOS then offers Quit & Reopen: choose it and I carry on from here.';
+const PERMS_SCREEN_STEPS = 'In System Settings, turn on Just Click. macOS then offers Quit & Reopen: choose it and I carry on from here.';
 const PERMS_SCREEN_AGAIN = 'Still off after the restart. Try again: I clear the old switch so macOS asks fresh.';
 function permsCard(info = {}) {
   const st = info.status || {}, asked = info.asked || {}, now = info.grantedNow || {}, before = info.askedBefore || {};
   const rows = PERMS.map((p) => {
     const on = st[p.id] === 'granted';
     let word = 'Not yet', action = { id: 'tour-perm-' + p.id, label: 'Allow' };
-    if (on && p.id === 'screen' && now.screen) { word = 'Allowed. Restart me to use it'; action = { id: 'tour-perm-restart', label: 'Restart Nūs' }; }
+    if (on && p.id === 'screen' && now.screen) { word = 'Allowed. Restart me to use it'; action = { id: 'tour-perm-restart', label: 'Restart Just Click' }; }
     else if (on) { word = 'Allowed'; action = null; }
     else if (asked[p.id]) { word = 'Turn it on in System Settings'; action = { id: 'tour-perm-' + p.id, label: 'Open Settings' }; }
     else if (before[p.id]) { word = 'Still off'; action = { id: 'tour-perm-' + p.id, label: 'Try again' }; }
@@ -273,7 +273,7 @@ function permsCard(info = {}) {
 // card, kept on its step number so the dots and "of 10" do not move. The
 // practice line goes into the person's own app (the Notepad the hello typed
 // into, or any text box), never into a Nūs window.
-const DICTATE_PRACTICE = 'This is my first note with Nūs.';
+const DICTATE_PRACTICE = 'This is my first note with Just Click.';
 const DICTATE_DONE_LINE = 'That is dictation. Ctrl and Win type for you in any app, any time.';
 const DICTATE_MISSED_LINE = 'Click into a text box first, like Notepad, then hold Ctrl and Win again.';
 function dictateCard(info = {}) {

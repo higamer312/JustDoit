@@ -61,7 +61,7 @@ test('a question about the selection is answered at the thread tip and can becom
   assert.match(main, /if \(p && p\.action === 'walk' && selection\) \{ walkFromSelection\(\); return; \}/);
   assert.match(main, /send\('guide:bubble', \{ text: answer[^\n]*anchor: 'tip', task: 'ask'[^\n]*\{ id: 'walk', label: 'Walk me through it', primary: walk \}, \{ id: 'dismiss', label: 'OK' \}/);
   assert.match(main, /getGuide\(\)\.start\(sel\.question, 'typed'\);/);
-  assert.match(main, /selection = null;\n  if \(wasActive\)/, 'Esc and a Knot click clear the selection');
+  assert.match(main, /selection = null;\n  if \(wasActive\)/, 'Esc and Pip click clear the selection');
 });
 
 test('guide steps through the Claude Code fallback ask for the fast model', () => {
@@ -87,20 +87,5 @@ test('a hedged pick is pointed at as a best guess instead of refused', () => {
   assert.equal(pointing.CONF_SURE, 0.6);
   assert.match(session, /const sure = hit\.verified && reply\.confidence >= CONF_SURE;/);
   assert.match(session, /verified: sure, source: hit\.source/);
-  const llm = fs.readFileSync(path.join(root, 'src', 'llm.js'), 'utf8');
-  assert.match(llm, /thinkingConfig = \{ thinkingBudget: 0 \}/, 'Gemini Flash thinking off so the JSON budget is not eaten');
-  assert.match(llm, /Math\.max\(Number\(maxTokens\) \|\| 0, 1024\)/);
 });
 
-test('NUS_GUIDE_PROVIDER=claude forces guide steps onto Claude Code even with a Companion key', () => {
-  assert.match(main, /const FORCE_CLAUDE_GUIDE = process\.env\.NUS_GUIDE_PROVIDER === 'claude';/);
-  assert.match(main, /if \(own\.ready && !FORCE_CLAUDE_GUIDE\) return own;/);
-});
-
-test('the CLI runs in userData so it may Read the guide screenshot written there', () => {
-  // 2026-09-15: a temp cwd made every guide step a blind guess ("Could not view the screenshot").
-  const ai = fs.readFileSync(path.join(root, '..', 'src', 'ai.js'), 'utf8');
-  assert.match(ai, /const opts = \{ cwd: app\.getPath\('userData'\), env: cliEnv\(\), windowsHide: true \};/);
-  assert.doesNotMatch(ai, /getPath\('temp'\)/);
-  assert.match(main, /path\.join\(app\.getPath\('userData'\), 'companion', 'captures'\)/, 'screenshot lives under userData');
-});

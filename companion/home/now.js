@@ -205,7 +205,7 @@
       shownAsks = key;
       const box = $('#d-asks');
       clear(box);
-      if (!state.asks.length) { box.appendChild(make('div', 'd-empty', 'What you ask the Knot shows here.')); return; }
+      if (!state.asks.length) { box.appendChild(make('div', 'd-empty', 'What you ask Pip shows here.')); return; }
       for (const r of state.asks) {
         const row = make('button', 'd-li d-ask');
         row.type = 'button';
@@ -224,7 +224,7 @@
       clear(box);
       const seg = make('div', 'd-seg');
       seg.setAttribute('role', 'group');
-      seg.setAttribute('aria-label', 'Where the Knot lives');
+      seg.setAttribute('aria-label', 'Where Pip lives');
       for (const c of options.HOME.choices) {
         const b = make('button', '', c.label);
         b.type = 'button';

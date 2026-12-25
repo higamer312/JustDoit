@@ -50,7 +50,7 @@ const poseFinite = (p) => Object.values(p).every(Number.isFinite);
 // Objects made inside the vm have another realm's prototypes; compare by value.
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
-test('the Knot never disappears: long idle after every state, the loop is alive and every point is finite', () => {
+test('Pip never disappears: long idle after every state, the loop is alive and every point is finite', () => {
   for (const s of ['listening', 'reading', 'error', 'working', 'thinking', 'speaking', 'ready']) {
     const f = fixture();
     f.knot.setState(s); f.run(3000);
@@ -90,7 +90,7 @@ test('a bad frame resets the pose and the loop keeps running', () => {
   assert.equal(f.knot.stats().errors, 0);
 });
 
-test('every gesture returns the Knot to its resting pose', () => {
+test('every gesture returns Pip to its resting pose', () => {
   for (const name of ['acknowledge', 'done', 'error', 'poke', 'nudge', 'wake', 'arrive', 'gulp', 'settle']) {
     const f = fixture(); f.run(500);
     f.knot.gesture(name, { dx: .7, dy: -.7 });
@@ -143,7 +143,7 @@ test('asleep it never redraws, keeps hovering, ignores idle ticks, and wake rest
   assert.equal(f.knot.stats().gesture, 'wake');
   f.run(300);
   assert.ok(f.knot.stats().bodyDraws > st.bodyDraws); assert.ok(!f.classes.has('knot-asleep'));
-  assert.equal(f.knot.wake(), false, 'waking an awake Knot is nothing');
+  assert.equal(f.knot.wake(), false, 'waking an awake Pip is nothing');
 });
 
 test('at rest it hovers in continuous motion, with no jump anywhere in the cycle', () => {
@@ -155,7 +155,7 @@ test('at rest it hovers in continuous motion, with no jump anywhere in the cycle
   assert.ok(biggest < .35, 'never more than a fraction of a pixel per frame: ' + biggest);
 });
 
-test('a non-idle state wakes a sleeping Knot', () => {
+test('a non-idle state wakes a sleeping Pip', () => {
   const f = fixture(); f.knot.sleep(); f.run(2300); assert.ok(f.knot.isAsleep());
   f.knot.setState('listening');
   assert.ok(!f.knot.isAsleep()); assert.equal(f.knot.getState(), 'listening'); assert.ok(f.frames.size >= 1);
@@ -221,7 +221,7 @@ test('pointing: the thread reaches in 0.74 s, taps, holds, and the body never mo
   const tip = f.thread.getTip();
   // The tip stops just short of the box, on the side facing the Knot.
   assert.ok(tip.x > 280 && tip.y > 180 && Math.hypot(tip.x - 280, tip.y - 180) < 30, 'tip ' + JSON.stringify(tip));
-  assert.deepEqual(plain(f.knot.getPosition()), plain(home), 'Curious loose end: the Knot stays home');
+  assert.deepEqual(plain(f.knot.getPosition()), plain(home), 'Curious loose end: Pip stays home');
   assert.ok(Math.abs(f.knot.stats().pose.unravel - 1) < .02, 'the strand is out');
   assert.ok(f.knot.stats().shape.loose > .98, 'it is the loop with its tail');
   f.thread.rewind(); assert.equal(f.thread.getState(), 'rewinding');
@@ -285,7 +285,7 @@ test('step to step: the tip swings to the next target, it does not go home first
   assert.deepEqual(f.calls.filter((c) => c === 'rewound'), []);
 });
 
-test('a short thread to a card by the Knot is quick, however long a long one takes', () => {
+test('a short thread to a card by Pip is quick, however long a long one takes', () => {
   const f = fixture(); f.run(100);
   let arrived = 0;
   const p = f.knot.getPosition();
@@ -330,7 +330,7 @@ test('the acrobat perches on the nearer top corner and signals arrival after the
   f.run(790); assert.equal(f.calls.filter((c) => c === 'arrive').length, 0);
   f.run(450);
   assert.equal(f.calls.filter((c) => c === 'arrive').length, 1); assert.ok(f.calls.includes('cue:perch'));
-  assert.deepEqual(plain(f.thread.getCorner()), { x: 1000, y: 200 }, 'the corner nearer the Knot');
+  assert.deepEqual(plain(f.thread.getCorner()), { x: 1000, y: 200 }, 'the corner nearer Pip');
   f.thread.rewind(); f.run(1000);
   assert.equal(f.thread.getState(), 'idle'); assert.equal(f.log.nonFinite, 0);
   assert.equal(f.thread.perch({ x: 0, y: 0, w: 10, h: 10 }, { x: 500, y: 500, w: 10, h: 10 }), false, 'no overlap, no perch');
@@ -399,17 +399,17 @@ test('travel and lasso are one move: it flies, the line starts before it lands, 
   let sawLineInFlight = false, slack = 0;
   for (let i = 0; i < 120; i++) { f.run(FRAME); if (f.knot.isTravelling() && f.thread.isLasso()) sawLineInFlight = true; slack = Math.max(slack, f.knot.stats().shape.slack); }
   assert.ok(sawLineInFlight, 'no pause between the flight and the throw');
-  assert.ok(slack > .4, 'the Knot unravels as the line pays out: ' + slack);
+  assert.ok(slack > .4, 'Pip unravels as the line pays out: ' + slack);
   assert.ok(!f.knot.isTravelling());
   assert.equal(f.calls.filter((c) => c === 'arrive').length, 1);
   assert.equal(f.thread.getState(), 'pointing');
   assert.deepEqual(plain(f.thread.getTarget()), RECT);
   const tip = f.thread.getTip();
-  assert.ok(tip.x > 960, 'the bubble side is away from the Knot: ' + JSON.stringify(tip));
+  assert.ok(tip.x > 960, 'the bubble side is away from Pip: ' + JSON.stringify(tip));
   assert.equal(f.log.nonFinite, 0); assert.equal(f.knot.stats().errors, 0);
 });
 
-test('the Knot ties back up when the lasso comes home', () => {
+test('Pip ties back up when the lasso comes home', () => {
   const f = fixture(); f.run(100);
   f.knot.travelTo({ x: 800, y: 560 }, { lasso: RECT }); f.run(2000);
   const out = f.knot.stats().shape.slack;
@@ -453,7 +453,7 @@ test('"circle it" throws the line again, silently, and refuses when there is no 
   assert.equal(f.calls.filter((c) => c === 'arrive').length, 1, 'arrival is not announced twice');
 });
 
-test('reduced motion: a guide step places the Knot and its lasso at once', () => {
+test('reduced motion: a guide step places Pip and its lasso at once', () => {
   const f = fixture({ reduced: true });
   assert.equal(f.knot.travelTo({ x: 800, y: 560 }, { lasso: RECT }), false);
   assert.ok(f.thread.isLasso()); assert.equal(f.thread.getProgress(), 1);
@@ -613,7 +613,7 @@ function turnsDrawn(f, ms) {
   return turns;
 }
 
-test('dragged in circles, the Knot does not unwind those turns when its tail later winds in or out', () => {
+test('dragged in circles, Pip does not unwind those turns when its tail later winds in or out', () => {
   const f = fixture({ x: 1500, y: 800 });
   f.run(1500);
   // Three circles of 160 px at one a second, the hand's speed fed in as a drag does.

@@ -26,7 +26,7 @@ const { createWarm } = require('../guide/assignment-watch');
 // model: such a clause is never cut at a command verb, and a caller that knows
 // the words were meant for it (typed, or spoken with the talk key held) may
 // start reading the screen before Jev has even answered.
-const GUIDE_OPEN = /^(?:(?:hey|ok|okay|so|um|uh|please|nus|nus|can you|could you|would you)[\s,]+)*(?:how (?:do|can|would|should) (?:i|you|we)|how to|help me|show me|where is|where's|where are|where do i|where can i|walk me through|point (?:at|to|me to)|guide me|teach me)\b/i;
+const GUIDE_OPEN = /^(?:(?:hey|ok|okay|so|um|uh|please|nus|pip|just click|nus|pip|just click|can you|could you|would you)[\s,]+)*(?:how (?:do|can|would|should) (?:i|you|we)|how to|help me|show me|where is|where's|where are|where do i|where can i|walk me through|point (?:at|to|me to)|guide me|teach me)\b/i;
 function opensLikeGuideAsk(text) { return GUIDE_OPEN.test(String(text || '').trim()); }
 
 function createReflex({ probe, hands, shell, log, vaultDir, notesFile, onFire, onWillFire, onBrain, onVerb, onSpeak, onIntent, jevClient, spawnFn, routinesFile, onOffer, onOfferClosed, offerDelayMs, onUnavailable, onFocusGuard, refuseSite, onStep, rules = true, launchApp, openIn, isBrowser }) {

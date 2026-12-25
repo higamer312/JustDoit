@@ -99,7 +99,7 @@ test('autoInstall: fetches once in the background when chosen and missing; never
   const st = await broken.p.autoInstall();
   assert.equal(st.installed, false, 'a failed download is a status, not a throw');
   const main = read('companion/index.js');
-  assert.match(main, /setTimeout\(\(\) => \{ getParakeet\(\)\.autoInstall\(\)\.catch\(\(\) => \{\}\); \}, PARAKEET_AUTO_INSTALL_MS\)/);
+  assert.match(main, /setTimeout\(\(\) => \{ if \(isOn\(\)\) getParakeet\(\)\.autoInstall\(\)\.catch\(\(\) => \{\}\); \}, PARAKEET_AUTO_INSTALL_MS\)/);
   assert.match(main, /const PARAKEET_AUTO_INSTALL_MS = 45000;/);
 });
 

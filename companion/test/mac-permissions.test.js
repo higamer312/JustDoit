@@ -85,7 +85,7 @@ test('main: Allow asks macOS, or opens the right pane of System Settings; the ca
   assert.match(main, /screen: 'x-apple\.systempreferences:com\.apple\.preference\.security\?Privacy_ScreenCapture',\s*microphone: 'x-apple\.systempreferences:com\.apple\.preference\.security\?Privacy_Microphone',/);
   const ask = main.slice(main.indexOf('async function tourPermAsk(which)'), main.indexOf('function tourPermsRestart()'));
   assert.match(ask, /if \(which === 'microphone' && before === 'not-determined'\) \{\s*try \{ await require\('electron'\)\.systemPreferences\.askForMediaAccess\('microphone'\);/);
-  assert.match(ask, /desktopCapturer\.getSources\(\{ types: \['screen'\], thumbnailSize: \{ width: 1, height: 1 \} \}\)/, 'looking once puts Nus in the Screen Recording list');
+  assert.match(ask, /desktopCapturer\.getSources\(\{ types: \['screen'\], thumbnailSize: \{ width: 1, height: 1 \} \}\)/, 'looking once puts Just Click in the Screen Recording list');
   assert.match(ask, /if \(macPermStatus\(\)\[which\] !== 'granted'\) shell\.openExternal\(PERM_PANES\[which\]\)/);
   assert.match(main, /T\.permsTimer = setInterval\(\(\) => \{\s*if \(tour !== T \|\| !T\.perms\) \{ clearInterval\(T\.permsTimer\); return; \}/, 'live, and only while the card is up');
   assert.match(main, /\}, 1000\);/);
@@ -100,12 +100,12 @@ test('restart: the tour carries on at the next launch, and the tray opens the ca
   assert.match(main, /function tourPermsRestart\(\) \{[\s\S]*?hooks\.tourPrefs\.set\('tour_resume', true\);\s*app\.relaunch\(\);\s*app\.quit\(\);/);
   assert.match(main, /if \(hooks\.tourPrefs && !T\.permsOnly\) hooks\.tourPrefs\.set\('tour_resume', true\);/, 'macOS\'s own Quit and Reopen picks it up too');
   assert.match(main, /function tourPermsStop\(\) \{[\s\S]*?hooks\.tourPrefs\.set\('tour_resume', false\);/);
-  assert.match(host, /if \(process\.platform === 'darwin' && !SMOKE && !firstRun && api\.getPreferences\(\)\.tour_resume === true && api\.getPreferences\(\)\.tour_done !== true\) setTimeout\(\(\) => \{ try \{ companion\.startTour\('home'\); \}/);
+  assert.match(host, /if \(process\.platform === 'darwin' && !SMOKE && !firstRun && companion\.isEnabled\(\) && api\.getPreferences\(\)\.tour_resume === true && api\.getPreferences\(\)\.tour_done !== true\) setTimeout\(\(\) => \{ try \{ companion\.startTour\('home'\); \}/);
   assert.match(main, /\.\.\.\(IS_MAC \? \[\{ label: 'Screen and microphone access', click: \(\) => permsOpen\(\) \}\] : \[\]\),/);
   assert.match(main, /if \(\(action === 'tour-skip' \|\| action === 'tour-finish'\) && tour\.permsOnly\) \{ tourPermsClose\(\); return; \}/, 'from the tray, closing it never ends the tour');
 });
 
-test('main: the first screen Allow of a run clears Nus\'s own old switch, then asks; the ask outlives the restart', () => {
+test('main: the first screen Allow of a run clears Just Click\'s own old switch, then asks; the ask outlives the restart', () => {
   const main = read('companion/index.js');
   const reset = main.slice(main.indexOf('function macScreenReset()'), main.indexOf('function tourPermsView(T)'));
   assert.ok(reset.length > 0);
@@ -134,7 +134,7 @@ test('renderer: the rows drawn as text, and kept up to date', () => {
   assert.doesNotMatch(rows, /innerHTML/, 'all as text');
   assert.match(rows, /if \(r\.action\) row\.appendChild\(tourButton\(r\.action\)\);/, 'its buttons send tour actions like every card');
   assert.match(r, /if \(p\.rows\) \{ tourCard\.rows = p\.rows; mid = true; \}/);
-  assert.match(css, /\.tr-perm\.on \.tr-perm-state \{ color: rgb\(114,221,168\); \}/);
+  assert.match(css, /\.tr-perm\.on \.tr-perm-state \{ color: rgb\(101,214,161\); \}/);
 });
 
 test('the review\'s tour fixes: reopened from Home, Not now, the tray card, a late answer (2026-12-01)', () => {

@@ -14,9 +14,11 @@ function dataDirFromArgv(argv = process.argv) {
   if (process.env.NUS_COMPANION_DATA_DIR) return process.env.NUS_COMPANION_DATA_DIR;
   return null;
 }
-app.setName('Nus Companion');
+// Just Click is the name people see. The official name, Just Click AI Companion, is only for
+// technical spots such as this folder.
+app.setName('Just Click');
 const dir = dataDirFromArgv();
-app.setPath('userData', dir ? path.resolve(dir) : path.join(app.getPath('appData'), 'Nus Companion'));
+app.setPath('userData', dir ? path.resolve(dir) : path.join(app.getPath('appData'), 'Just Click AI Companion'));
 if (!app.requestSingleInstanceLock()) { app.quit(); return; }
 // The lag recorder (companion/src/lag): off in a normal install; on in a dev run, with NUS_LAG=1, or
 // with a lag-on.txt in the profile. It wraps IPC and timers, so it goes in before anything registers.
@@ -65,7 +67,7 @@ function lifestyleSnapshot() {
   const keeps = companion ? companion.keeps() : [];
   const grouped = new Map();
   for (const item of keeps) { const name = item.app.process; if (!grouped.has(name)) grouped.set(name, []); grouped.get(name).push(item.task); }
-  return { schema_version: 1, generated_at: new Date().toISOString(), product: 'Nūs Companion',
+  return { schema_version: 1, generated_at: new Date().toISOString(), product: 'Just Click',
     folders: (folders ? folders.list() : []).map(f => ({ label: f.label, files: f.files, enabled: f.enabled })),
     routines: routines.load(routinesFile).map(r => ({ name: r.name, steps: r.steps.length })),
     keeps: [...grouped].map(([app, tasks]) => ({ app, tasks })),
@@ -74,7 +76,7 @@ function lifestyleSnapshot() {
 }
 function openHome() {
   if (home && !home.isDestroyed()) { if (home.isMinimized()) home.restore(); home.show(); home.focus(); return home; }
-  home = new BrowserWindow({ width: 1100, height: 720, minWidth: 800, minHeight: 560, backgroundColor: '#0b0d12', title: 'Nūs Dashboard',
+  home = new BrowserWindow({ width: 1100, height: 720, minWidth: 800, minHeight: 560, backgroundColor: '#0b0d12', title: 'Just Click',
     webPreferences: { preload: path.join(__dirname, '..', 'companion', 'home', 'preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false } });
   home.setMenuBarVisibility(false);
   // The Companion window follows the same "hidden from screen sharing" switch
@@ -167,7 +169,7 @@ function registerHomeIpc() {
     if (img.isEmpty()) return { ok: false };
     clipboard.writeImage(img);
     let file = '';
-    try { const dir = path.join(app.getPath('pictures'), 'Nūs'); fs.mkdirSync(dir, { recursive: true }); file = path.join(dir, 'my-week-' + new Date().toISOString().slice(0, 10) + '.png'); fs.writeFileSync(file, img.toPNG()); } catch (_) { file = ''; }
+    try { const dir = path.join(app.getPath('pictures'), 'Just Click'); fs.mkdirSync(dir, { recursive: true }); file = path.join(dir, 'my-week-' + new Date().toISOString().slice(0, 10) + '.png'); fs.writeFileSync(file, img.toPNG()); } catch (_) { file = ''; }
     return { ok: true, file };
   });
   handle('home:my-nus', () => companion.myNus());
@@ -189,9 +191,9 @@ function registerHomeIpc() {
     const picked = await dialog.showOpenDialog(home, { properties: ['openDirectory'] });
     if (picked.canceled || !picked.filePaths[0]) return { canceled: true };
     const root = fs.realpathSync(picked.filePaths[0]);
-    const file = path.resolve(root, 'nus-session-' + session.id + '-' + Date.now() + '.md');
+    const file = path.resolve(root, 'just-click-session-' + session.id + '-' + Date.now() + '.md');
     if (!inside(root, file) || path.dirname(file) !== root) throw new Error('Export is outside the chosen folder.');
-    const text = '# ' + (session.title || 'Nūs Companion session') + '\n\n' + session.started_at + '\n\n' + api.listCompanionMessages(session.id).map(m => '**' + m.channel + '** (' + m.ts + ')\n\n' + m.text).join('\n\n');
+    const text = '# ' + (session.title || 'Just Click session') + '\n\n' + session.started_at + '\n\n' + api.listCompanionMessages(session.id).map(m => '**' + m.channel + '** (' + m.ts + ')\n\n' + m.text).join('\n\n');
     fs.writeFileSync(file, text + '\n', { encoding: 'utf8', flag: 'wx' });
     return { ok: true, path: file };
   });
@@ -302,12 +304,12 @@ function registerHomeIpc() {
   });
 }
 const guardQuit = createQuitGuard({ flush: () => databaseReady ? api.flushPersist() : { ok: true },
-  ask: async outcome => { const result = await dialog.showMessageBox({ type: 'warning', title: 'Nūs Companion could not save', message: 'Your latest changes have not been saved.', detail: outcome.message || 'Keep the app open and check available disk space.', buttons: ['Keep open','Quit without saving'], defaultId: 0, cancelId: 0 }); return result.response === 1 ? 'quit_without_saving' : 'stay'; },
+  ask: async outcome => { const result = await dialog.showMessageBox({ type: 'warning', title: 'Just Click could not save', message: 'Your latest changes have not been saved.', detail: outcome.message || 'Keep the app open and check available disk space.', buttons: ['Keep open','Quit without saving'], defaultId: 0, cancelId: 0 }); return result.response === 1 ? 'quit_without_saving' : 'stay'; },
   retryQuit: () => setImmediate(() => app.quit()) });
 // Proctored exams: say it once, then close. The box is not waited on because
 // a lockdown browser can cover it; the quit happens either way.
 function standDown(name) {
-  console.log('[nus-companion] ' + name + ' is open, standing down');
+  console.log('[just-click] ' + name + ' is open, standing down');
   try { companion?.hide(); companion?.unregisterShortcuts(); } catch {}
   dialog.showMessageBox({ type: 'info', buttons: ['OK'], ...EXAM_MESSAGE }).then(() => app.quit(), () => app.quit());
   setTimeout(() => app.quit(), 8000);
@@ -419,9 +421,9 @@ app.whenReady().then(async () => {
   if (!SMOKE && typeof store.getSettings().startWithWindows === 'boolean') applyAutostart(store.getSettings().startWithWindows);
   else if (!SMOKE) autostart.cleanup();
   // Windows ties notifications to this id (the build's appId).
-  if (process.platform === 'win32') { try { app.setAppUserModelId('com.nus.companion'); } catch (_) { /* notifications only */ } }
+  if (process.platform === 'win32') { try { app.setAppUserModelId('com.justincorporated.justclick'); } catch (_) { /* notifications only */ } }
   if (SMOKE && process.env.NUS_HANDS_SMOKE) {
     // Hands smoke: the agent builds and one screen read comes back. It never acts.
-    setTimeout(() => companion.handsCheck().then(r => console.log('[nus-companion] hands smoke ' + JSON.stringify(r))).catch(e => console.log('[nus-companion] hands smoke FAILED: ' + e.message)).finally(() => app.quit()), Number(process.env.NUS_HANDS_SMOKE_MS) || 5000);
-  } else if (SMOKE) { console.log('[nus-companion] smoke ok: overlay up, home up'); setTimeout(() => app.quit(),1600); }
-}).catch(error => { console.error('[nus-companion] startup failed:',error.message); app.exit(1); });
+    setTimeout(() => companion.handsCheck().then(r => console.log('[just-click] hands smoke ' + JSON.stringify(r))).catch(e => console.log('[just-click] hands smoke FAILED: ' + e.message)).finally(() => app.quit()), Number(process.env.NUS_HANDS_SMOKE_MS) || 5000);
+  } else if (SMOKE) { console.log('[just-click] smoke ok: overlay up, home up'); setTimeout(() => app.quit(),1600); }
+}).catch(error => { console.error('[just-click] startup failed:',error.message); app.exit(1); });

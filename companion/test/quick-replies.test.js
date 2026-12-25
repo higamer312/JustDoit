@@ -34,7 +34,7 @@ test('the acknowledgements are the short lines from the plan, one per kind of as
 test('small talk gets one word back, and an ask after it still goes through', () => {
   const cases = [
     ['Thanks.', 'Anytime.', ''], ['thank you', 'Anytime.', ''], ['Thank you so much!', 'Happy to.', ''],
-    ['Good job.', 'Thanks.', ''], ['Good job Nūs', 'Thanks.', ''], ['Oh that was pretty fast. Good job.', 'Thanks.', ''],
+    ['Good job.', 'Thanks.', ''], ['Good job Just Click', 'Thanks.', ''], ['Oh that was pretty fast. Good job.', 'Thanks.', ''],
     ['That was pretty good.', 'Thanks.', ''], ["You're the best", 'Thanks.', ''], ['Perfect.', 'Thanks.', ''], ['nice', 'Thanks.', ''],
     ['Perfect, thank you.', 'Anytime.', ''], ['great job on the outline', 'Thanks.', ''],
     ['Thanks, now open Word.', 'Anytime.', 'open Word.'], ['Nice, turn it down a bit', 'Thanks.', 'turn it down a bit'],
@@ -242,7 +242,7 @@ test('a reflex ack is said before the volume key is pressed', async () => {
 test('the usage ledger carries the ack time, and a spoken quick action gets its own row', () => {
   const ledger = main.slice(main.indexOf('function getLedger()'), main.indexOf('function guideSystemPrompt('));
   assert.match(ledger, /timings: Object\.assign\(\{\}, rec\.timings \|\| \{\}, \{ ack: a\.ms \}\)/);
-  assert.match(main, /getLedger\(\)\.record\(\{ feature: 'reflex', provider: jev\.ready\(\) \? 'jev' : 'rules', outcome: f\.ok \? 'ok' : 'error', ms: f\.totalMs, timings: \{ ack: a\.ms, first_speech: a\.ms, jev: f\.jevMs \}/);
+  assert.match(main, /getLedger\(\)\.record\(\{ feature: 'reflex', provider: 'rules', outcome: f\.ok \? 'ok' : 'error', ms: f\.totalMs, timings: \{ ack: a\.ms, first_speech: a\.ms, jev: f\.jevMs \}/);
   const v = activityView([{ at: new Date().toISOString(), feature: 'reflex', outcome: 'ok', ms: 640, timings: { ack: 610, first_speech: 610 } }]);
   assert.equal(v.rows[0].feature, 'Quick action');
   assert.match(read('src', 'usage-ledger.js'), /ack: ms from the end of the person's words/);
@@ -292,11 +292,11 @@ test('small talk and hello are answered by code, before Hands, the reflex layer 
   assert.match(main, /function sayHello\(source, heardAt\) \{ sayShort\(helloLine\(\), source, heardAt, 'hello'\); \}/);
 });
 
-test('"stop" and "I got it from here" cut the Knot off', () => {
+test('"stop" and "I got it from here" cut Pip off', () => {
   for (const t of ['stop', 'Stop.', 'stop talking', 'I got it from here.', "I've got it", 'okay I got it from here', 'I can take it from here', "I'll take it from here", 'got it', 'be quiet', 'shh', "I'm good"]) assert.equal(classifyUtterance(t).kind, 'dismiss', t);
   for (const t of ['I got it working, now open Word', 'stop the music', 'how do I stop this']) assert.equal(classifyUtterance(t).kind, 'ask', t);
   const route = main.slice(main.indexOf('async function routeUtterance('), main.indexOf('function routeUtteranceSlow('));
-  assert.match(route, /if \(classifyUtterance\(text\)\.kind === 'dismiss' && !\(assignment && assignment\.isOn\(\)\)\) \{ routeLog\('-> stop: "' \+ String\(text\)\.slice\(0, 60\) \+ '"'\); hushSpeech\('voice'\);/);
+  assert.match(route, /if \(classifyUtterance\(text\)\.kind === 'dismiss' && !\(assignment && assignment\.isOn\(\)\)\) \{ routeLog\('-> stop: "' \+ String\(text\)\.slice\(0, 60\) \+ '"'\); stopEverything\('voice'\); return; \}/);
   assert.ok(route.indexOf("classifyUtterance(text).kind === 'dismiss'") < route.indexOf('r.handle(text'));
   assert.match(read('preload.js'), /'voice:hush'/);
   assert.match(ui, /nus\.on\('voice:hush', \(\) => stopSpeaking\(\)\)/);
@@ -359,7 +359,7 @@ test('a reply cut off says no more of its lines; the next reply speaks', () => {
   assert.match(main, /if \(speechStoppedAt > t0\) \{ outcome = 'stopped'; return; \}/);
 });
 
-test('the words so far show by the Knot while the key is held, and are masked from screenshots', () => {
+test('the words so far show by Pip while the key is held, and are masked from screenshots', () => {
   const heard = main.slice(main.indexOf('const HEARD_MAX'), main.indexOf('function guidePointing()'));
   const sent = [];
   const ctx = { ptt: { held: true, heard: '' }, send: (c, p) => sent.push([c, p]), String };

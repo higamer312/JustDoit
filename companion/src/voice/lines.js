@@ -49,7 +49,7 @@ function ackForIntent(intent) { return INTENT_ACK[intent] || null; }
 // "Thanks", "good job", "that was fast": one line back, no model, nothing on
 // the screen touched. If an ask follows ("thanks, now open Word") the small
 // talk is dropped and the rest is routed as usual. -> { line, rest } or null.
-const NAME = "(?:[\\s,]+(?:n[uū]s|nu's|news|knot|buddy|man|dude))?";
+const NAME = "(?:[\\s,]+(?:pip|just click|n[uū]s|nu's|news|knot|buddy|man|dude))?";
 const LEAD = "^\\s*(?:(?:oh|ok|okay|wow|hey|yo|hmm|ah|aw|alright)[\\s,.!]+)*";
 // Thanks: always small talk, comma or not.
 const THANKS = '(?:thank you so much|thanks so much|thanks a lot|thank you very much|thanks a ton|much appreciated|i appreciate (?:it|that)|appreciate (?:it|that)|thank you|thanks|thx|ty|cheers)';

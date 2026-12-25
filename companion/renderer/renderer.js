@@ -114,8 +114,8 @@
     const shortcutBtn = $('#shortcut-assist');
     if (shortcutBtn && !recordingShortcut) shortcutBtn.textContent = shortcutParts(assistShortcut).join(' + ');
     const placeholder = $('#placeholder');
-    if (standalone && placeholder) { placeholder.textContent = 'Ask Nūs anything, or hold the talk key'; return; }
-    if (placeholder) placeholder.innerHTML = 'Ask Nūs anything, or ' + shortcutKeycapsHtml(assistShortcut) + ' for What should I do?';
+    if (standalone && placeholder) { placeholder.textContent = 'Ask Pip anything, or hold the talk key'; return; }
+    if (placeholder) placeholder.innerHTML = 'Ask Pip anything, or ' + shortcutKeycapsHtml(assistShortcut) + ' for What should I do?';
   }
 
   // minimal, safe markdown: fenced code, bullets, inline code, bold, paragraphs
@@ -216,7 +216,7 @@
   // must not drop to a third of its frame rate for never being focused.
   // The Knot and its one thread are one engine (knot-engine.js): the approved
   // motion design, driven from here through two handles.
-  const engine = window.NusKnotEngine ? NusKnotEngine.mount({ body: $('#knot-canvas'), thread: $('#strand-layer') }) : null;
+  const engine = window.NusKnotEngine ? NusKnotEngine.mount({ body: $('#knot-canvas'), thread: $('#strand-layer'), pip: 'pip/' }) : null;
   const knot3d = engine ? engine.knot : null;
   if (knot3d) $('#orb').classList.add('k3d');
   // A read-only handle for DevTools and the CDP checks (verify-polish.cjs):
@@ -257,20 +257,20 @@
     const acking = Date.now() < ackUntil;
     const state = guideState ? (guideState === 'winding' && tourCard ? 'ready' : GUIDE_KNOT[guideState] || 'ready') : (busy || acking) ? 'thinking' : listening ? 'listening' : (panelOpen || quickOpen || tourCard) ? 'ready' : 'idle';
     const copy = (guideState && {
-      listening: ['Nūs listening', 'Release to send'],
-      transcribing: ['Nūs working', 'Got it, one moment'],
-      reading: ['Nūs reading your screen', 'Blue means looking'],
-      unwinding: ['Nūs unwinding', 'Following the thread'],
-      pointing: ['Nūs pointing', 'Esc or click me to wind back'],
-      nudging: ['Nūs has a note', 'Not now snoozes it for today'],
-      explaining: ['Nūs answering', 'Esc or click me to close'],
-      keeping: ['Nūs keeping that', 'Stored for later'],
-      done: ['Nūs done', 'Winding back'],
+      listening: ['Pip listening', 'Release to send'],
+      transcribing: ['Pip working', 'Got it, one moment'],
+      reading: ['Pip reading your screen', 'Blue means looking'],
+      unwinding: ['Pip unwinding', 'Following the thread'],
+      pointing: ['Pip pointing', 'Esc or click me to wind back'],
+      nudging: ['Pip has a note', 'Not now snoozes it for today'],
+      explaining: ['Pip answering', 'Esc or click me to close'],
+      keeping: ['Pip keeping that', 'Stored for later'],
+      done: ['Pip done', 'Winding back'],
     }[guideState]) || {
-      idle: ['Nūs idle', 'Quietly available'],
-      listening: ['Nūs listening', 'Screen + voice active'],
-      thinking: ['Nūs thinking', 'Working through context'],
-      ready: ['Nūs ready', 'Command layer open']
+      idle: ['Pip idle', 'Quietly available'],
+      listening: ['Pip listening', 'Screen + voice active'],
+      thinking: ['Pip thinking', 'Working through context'],
+      ready: ['Pip ready', 'Command layer open']
     }[state];
 
     toolbar.dataset.knotState = state;
@@ -1095,10 +1095,10 @@
       const status = await nus.nusContextStatus();
       el.classList.toggle('linked', !!status.ok);
       el.textContent = status.ok
-        ? 'Nūs desktop linked · context refreshed ' + new Date(status.updatedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-        : 'Nūs desktop offline · open the desktop app once to create shared context';
+        ? 'Planner linked · context refreshed ' + new Date(status.updatedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+        : 'Planner offline · open the desktop app once to create shared context';
     } catch (_) {
-      el.textContent = 'Nūs desktop link unavailable';
+      el.textContent = 'Planner link unavailable';
     }
   }
 
@@ -2167,7 +2167,7 @@
     const bounds = () => ({ w: window.innerWidth, h: window.innerHeight, m: KNOT_MARGIN });
     // What it looks like and sounds like. Both are made here, on the first game,
     // and hold nothing between games (play-fx.js, play-sound.js).
-    const pal = (KSPEC.character && KSPEC.character.accent && KSPEC.character.accent.palette) || { idle: '#F5F5F7', listening: '#C58AFF', thinking: '#FFC76A', speaking: '#59B9FF', done: '#72DDA8', error: '#FF706B' };
+    const pal = (KSPEC.character && KSPEC.character.accent && KSPEC.character.accent.palette) || { idle: '#FAEEDA', listening: '#FE8A22', thinking: '#FEC63A', speaking: '#83BFFF', done: '#65D6A1', error: '#FF7474' };
     playFx = window.NusPlayFx ? window.NusPlayFx.create({ doc: document, view: window, spec: KSPEC.host.play, palette: pal, font: getComputedStyle(document.body).fontFamily }) : null;
     // Silent with Sound cues off, while the mic is live or the Knot speaks.
     playSound = window.NusPlaySound ? window.NusPlaySound.create({ enabled: () => cues.isEnabled() && !pttHeld && !speakingNow && !captureOn() }) : null;
@@ -3043,7 +3043,7 @@
     const r = islandOn ? islandBox() : orbEl.getBoundingClientRect();
     const mx = r.left + (r.right - r.left) / 2, my = r.top + (r.bottom - r.top) / 2;
     const spots = islandOn ? [[r.right + STOP_GAP, my - h / 2], [r.left - STOP_GAP - w, my - h / 2]]
-      : [[mx - w / 2, r.bottom], [mx - w / 2, r.top - h], [r.left - STOP_GAP - w, my - h / 2], [r.right + STOP_GAP, my - h / 2]];
+      : [[mx - w / 2, r.bottom + 14], [mx - w / 2, r.top - h - 14], [r.left - STOP_GAP - w, my - h / 2], [r.right + STOP_GAP, my - h / 2]];
     const cards = [bubble, quickAsk, knotHint, keepChip, tourEl].filter((el) => isShown(el)).map((el) => el.getBoundingClientRect());
     const fits = ([x, y]) => x >= 4 && y >= 4 && x + w <= W - 4 && y + h <= H - 4 && !cards.some((c) => x < c.right && x + w > c.left && y < c.bottom && y + h > c.top);
     const [x, y] = spots.find(fits) || spots[0];
@@ -3297,7 +3297,7 @@
   const notchPanelEl = document.createElement('div');
   notchPanelEl.id = 'notch-panel';
   notchPanelEl.hidden = true;
-  notchPanelEl.innerHTML = '<input class="np-ask" type="text" maxlength="500" placeholder="Ask anything, then Enter" aria-label="Ask Nus"><div class="np-head">Today</div><div class="np-rows"></div><div class="np-tasks" hidden></div><div class="np-foot"></div>';
+  notchPanelEl.innerHTML = '<input class="np-ask" type="text" maxlength="500" placeholder="Ask anything, then Enter" aria-label="Ask Pip"><div class="np-head">Today</div><div class="np-rows"></div><div class="np-tasks" hidden></div><div class="np-foot"></div>';
   document.body.appendChild(notchPanelEl);
   const npAsk = notchPanelEl.querySelector('.np-ask'), npRows = notchPanelEl.querySelector('.np-rows');
   const npTasks = notchPanelEl.querySelector('.np-tasks'), npFoot = notchPanelEl.querySelector('.np-foot');
@@ -3829,7 +3829,7 @@
     // "Done" is for a walkthrough that finished. A dismissal, a timeout or an
     // error just winds back; a cheerful chord after those would be wrong.
     const finished = !!(p && (p.summary || p.offerKeep));
-    if (finished) { cues.play('done'); if (knot3d && knot3d.gesture) knot3d.gesture('done'); }
+    if (finished) { cues.play('done'); if (knot3d && knot3d.gesture) knot3d.gesture('done'); if (knot3d && knot3d.show) knot3d.show('celebrating'); }
     const after = () => { if (p && p.offerKeep) showKeepChip(p.sessionId || null); };
     if (strand && strand.getState() !== 'idle') { afterRewind = after; setGuideState('winding'); if (!finished) cues.play('rewind'); strand.rewind(); }
     else endGuide(after);
@@ -3844,7 +3844,8 @@
     if (!strand || guideActive() || quickOpen) { tourSend('tour-start'); return; }
     noteActivity();
     introUp = true;
-    showBubble({ intro: true, anchor: 'knot', task: 'ask', kicker: 'hello', text: 'I am the Knot. I stay close, I listen, and I send a loose end to whatever needs your attention.', actions: [{ id: 'tour', label: 'Show me around', primary: true }] });
+    if (knot3d && knot3d.show) knot3d.show('greeting', 6);
+    showBubble({ intro: true, anchor: 'knot', task: 'ask', kicker: 'hello', text: 'I am Pip. I stay close, I listen, and I send a loose end to whatever needs your attention.', actions: [{ id: 'tour', label: 'Show me around', primary: true }] });
     // Left alone, it carries on to the tutorial by itself.
     clearTimeout(introTimer);
     introTimer = setTimeout(() => { if (introUp && isShown(bubble)) { hideBubble(); setTimeout(() => tourSend('tour-start'), 400); } }, 9000);

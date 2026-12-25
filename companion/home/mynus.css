@@ -16,8 +16,8 @@ body.mynus-view #view-title { visibility: hidden; }
 .n-week { position: relative; height: 56px; margin: 12px 4px 0; }
 .n-week::before { content: ""; position: absolute; left: 6px; right: 6px; top: 14px; height: 1px; background: var(--bd-strong); }
 .n-day { position: absolute; top: 8px; width: 28px; margin-left: -14px; text-align: center; }
-.n-day i { display: block; width: 13px; height: 13px; margin: 0 auto; border-radius: 50%; background: #000; border: 1px solid var(--bd-strong); }
-.n-day.used i { background: var(--accent); border-color: var(--accent); box-shadow: 0 0 10px rgba(144,165,255,.7); }
+.n-day i { display: block; width: 13px; height: 13px; margin: 0 auto; border-radius: 50%; background: #1E1E1E; border: 1px solid var(--bd-strong); }
+.n-day.used i { background: var(--accent); border-color: var(--accent); box-shadow: 0 0 10px rgba(254,198,58,.7); }
 .n-day.today i { outline: 1px solid var(--accent-hi); outline-offset: 4px; }
 .n-day.future i { opacity: .45; }
 .n-day span { display: block; margin-top: 10px; font-size: 11px; color: var(--tx-mut); }

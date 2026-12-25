@@ -82,7 +82,7 @@
       case 'review': return t.summary || 'Ready for you to look at.';
       case 'applied': return t.summary || 'Finished.';
       case 'failed': { const d = String((t.error && t.error.detail) || 'Something went wrong.'); return d.charAt(0).toUpperCase() + d.slice(1); }
-      case 'interrupted': return line ? 'Got as far as: ' + line : 'It stopped when Nūs closed.';
+      case 'interrupted': return line ? 'Got as far as: ' + line : 'It stopped when Just Click closed.';
       case 'queued': return t.held ? 'Waiting for you to start it.' : 'After the one before it.';
       default: return '';
     }

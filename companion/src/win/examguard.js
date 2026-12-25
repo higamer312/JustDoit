@@ -5,8 +5,8 @@ const { execFile } = require('child_process');
 // Respondus LockDown Browser, campus and OEM builds.
 const EXAM_PROCESSES = /^lockdownbrowser(oem)?\.exe$/i;
 const MESSAGE = {
-  title: 'Nūs Companion is off',
-  message: 'Nūs Companion does not run during proctored exams.',
+  title: 'Just Click is off',
+  message: 'Just Click does not run during proctored exams.',
   detail: 'LockDown Browser is open, so the Companion has closed. Open it again after your exam.',
 };
 

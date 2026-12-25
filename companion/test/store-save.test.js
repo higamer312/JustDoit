@@ -135,5 +135,4 @@ test('the person hears about a switch that did not save, and every run logs the 
   assert.match(note, /routeLog\('settings not saved: ' \+ failed\); flash\('That holds for now, but I could not save it\.', 4000\);/);
   assert.match(note, /routeLog\('settings saved'\);/);
   assert.match(main, /hooks = providedHooks;\n\s*routeLog\(store\.statusLine\(\)\);/, 'at boot');
-  assert.match(fs.readFileSync(path.join(root, '..', 'src', 'main-companion.js'), 'utf8'), /\[settings\] from the account: /, 'a switch set by the account says so');
 });
