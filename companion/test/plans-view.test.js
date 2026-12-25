@@ -29,6 +29,17 @@ test('not working says what is wrong and what to do, and offers an update only w
   assert.match(at('no_free_model').text, /free models.*Try again later/); assert.match(at('cli_offline').text, /Check your connection/);
 });
 
+test('a broken OpenCode of their own is answered with a copy that works; the download is said before the press', () => {
+  const at = (state, error, more) => view(p('opencode', state, { managed: true, private: false, error, ...more }), { current: 'opencode' });
+  for (const v of [at('needs_update', 'cli_unsupported'), at('failed', 'cli_too_new'), at('failed', 'cli_spawn_failed')]) {
+    assert.equal(v.word, 'Not working'); assert.match(v.text, /download a copy of OpenCode just for Just Click \(65 MB\)/); assert.deepEqual(v.buttons.map((x) => x.do), ['setup']);
+  }
+  const net = at('failed', 'cli_offline');
+  assert.doesNotMatch(net.text, /download/); assert.deepEqual(net.buttons.map((x) => x.do), ['test'], 'nothing is downloaded for a lost connection');
+  assert.doesNotMatch(at('failed', 'cli_spawn_failed', { private: true }).text, /download/);
+  assert.equal(at('ready', '').word, 'Ready', 'their own copy that works is left alone');
+});
+
 test('a limit says when it resets, if known, and offers another plan only when one is ready', () => {
   const at = (o, others) => view(p('claude', 'limit', o), { current: 'claude', others });
   assert.match(at({ resetLine: 'It resets at 4:00 PM.' }, []).text, /for now\. It resets at 4:00 PM\./);

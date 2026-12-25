@@ -8,6 +8,8 @@
 // send, stop, remove, and read, which turns one event into
 //   { id, kind: 'text', delta } | 'thinking' | 'tool' | 'retry' (error, attempt) | 'failed' (error) | 'done'
 //
+// A model with no price given is not taken for a free one.
+//
 // Pure: no Node, no Electron.
 
 const NO_TOOLS = 'You have no tools here. Reply in exactly the format the instructions ask for, and nothing else.';
@@ -28,7 +30,7 @@ const V1 = {
     const p = ((r && r.providers) || []).find((x) => x && x.id === provider);
     return Object.entries((p && p.models) || {}).map(([id, m]) => {
       const c = m.cost || {}, input = m.capabilities && m.capabilities.input;
-      return { id, free: !c.input && !c.output, sees: Boolean(input ? input.image : m.attachment) };
+      return { id, free: c.input === 0 && c.output === 0, sees: Boolean(input ? input.image : m.attachment) };
     });
   },
   create: async (call) => (await call('POST', '/session', { title: 'question' })).id,
@@ -67,7 +69,7 @@ const V2 = {
   async models(call, provider) {
     const r = await call('GET', '/api/model');
     return ((r && r.data) || []).filter((m) => m.providerID === provider && m.enabled !== false).map((m) => ({
-      id: m.id, free: (m.cost || []).every((c) => !c.input && !c.output), sees: ((m.capabilities && m.capabilities.input) || []).includes('image') }));
+      id: m.id, free: Boolean(m.cost && m.cost.length) && m.cost.every((c) => c.input === 0 && c.output === 0), sees: ((m.capabilities && m.capabilities.input) || []).includes('image') }));
   },
   create: async (call, { provider, model }) => (await call('POST', '/api/session', { title: 'question', agent: 'pip', model: { providerID: provider, id: model }, permissions: DENY })).data.id,
   async send(call, id, { prompt, system, image }) {

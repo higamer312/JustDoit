@@ -155,7 +155,17 @@ async function planPanel() {
   return { current, plans: plans.map(p => ({ ...p, ...words(PLANS[p.id]), message: p.error ? plainAskError(failureText({ error: p.error, plan: p.id })) : '' })) };
 }
 function planId(id) { if (!PLANS[id]) throw new Error('Unknown plan.'); return id; }
-async function usePlan(id) { companion.setSettings({ plan: ai.setPlan(planId(id)) }); return planPanel(); }
+function selectPlan(id) { companion.setSettings({ plan: ai.setPlan(planId(id)) }); }
+async function usePlan(id) { selectPlan(id); return planPanel(); }
+async function setupOpenCode(progress) {
+  const result = await ai.setupOpenCode(text => {
+    if (progress) progress(text);
+    send('home:free-progress', text);
+  }, selectPlan);
+  send('home:free-progress', null);
+  if (result.error) return { ok: false, message: plainAskError(failureText(result)) };
+  return result;
+}
 async function planTerminal(id, what) {
   if (!['install', 'update', 'signIn'].includes(what)) throw new Error('Unknown step.');
   const r = await ai.inTerminal(planId(id), what, file => shell.openPath(file));
@@ -198,6 +208,8 @@ function registerHomeIpc() {
     return { ok: true, file };
   });
   handle('home:my-nus', () => companion.myNus());
+  handle('home:plan:free', () => setupOpenCode());
+  handle('home:plan:free-cancel', () => ai.cancelOpenCode());
   handle('home:plan:test', id => testPlan(planId(id)));
   handle('home:plans', planPanel);
   handle('home:plan:use', usePlan);
@@ -404,6 +416,7 @@ app.whenReady().then(async () => {
     // Card 7: is there a plan to answer with, and the same one-word test Settings runs.
     tourAi: () => ai.status(),
     tourTestPlan: () => testPlan(),
+    setupOpenCode, cancelOpenCode: ai.cancelOpenCode,
     // Card 10: the dashboard on the far side of the screen from the Knot, and
     // where its rail buttons are, in screen pixels, so the Knot can point.
     tourDashboard: async ({ side, narrow, views } = {}) => {

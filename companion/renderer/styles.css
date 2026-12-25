@@ -1131,6 +1131,8 @@ html:not(.standalone) [data-standalone-only]{display:none!important}
 .tr-status { min-height: 18px; margin-top: 8px; font-size: 12.5px; color: var(--tx-2); text-align: center; }
 .tr-status:empty { display: none; }
 .tr-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+[data-kind="ai"] .tr-actions { flex-wrap: wrap; }
+[data-kind="ai"] .tr-actions button.primary { background: #FEC63A; color: #1E1E1E; }
 .tr-actions:empty { display: none; }
 .tr-skip { position: absolute; left: 12px; bottom: 10px; border: 0; background: transparent; color: var(--tx-mut); font: 12px var(--font); cursor: pointer; padding: 4px 6px; }
 .tr-skip.hidden { display: none; }

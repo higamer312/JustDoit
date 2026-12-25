@@ -9,6 +9,7 @@ const { createFinder, toolEnv } = require('./plans/find');
 const { createClaudePlan } = require('./plans/claude');
 const { createCodexPlan } = require('./plans/codex');
 const { createOpenCodePlan } = require('./plans/opencode');
+const managed = require('./plans/opencode-install');
 const { PLANS } = require('./plans/catalog');
 const { openTerminal } = require('./plans/terminal');
 const { resetLine } = require('../companion/src/ask-error');
@@ -24,7 +25,24 @@ function logAiError(code, detail) {
 // holds it to the same promises as the others.
 const MAKE = { claude: createClaudePlan, codex: createCodexPlan, opencode: createOpenCodePlan };
 const made = {}, finders = {};
-function finder(id) { return finders[id] || (finders[id] = createFinder(PLANS[id].command)); }
+let tools, setup;
+function openCodeTools() {
+  return tools || (tools = managed.installer(path.join(app.getPath('userData'), 'companion')));
+}
+function finder(id) {
+  if (finders[id]) return finders[id];
+  const system = createFinder(PLANS[id].command);
+  if (id !== 'opencode' || !managed.supported) return finders[id] = system;
+  // Preserve an existing user's explicitly chosen CLI until they opt into setup.
+  return finders[id] = {
+    async path() {
+      if (process.env.NUS_DISABLE_CLI === '1') return null;
+      const local = await openCodeTools().installed();
+      return local || (!setup && chosen === id ? system.path() : null);
+    },
+    forget: system.forget,
+  };
+}
 function plan(id) {
   if (!made[id]) {
     const baseDir = path.join(app.getPath('userData'), 'companion');
@@ -41,6 +59,7 @@ function plan(id) {
 let chosen = '';
 function setPlan(id) {
   const next = PLANS[id] ? id : '';
+  if (setup) cancelOpenCode();
   if (next !== chosen) { stopAll(); for (const other of Object.values(made)) if (other.id !== next) other.close(); }
   chosen = next;
   return chosen;
@@ -70,6 +89,18 @@ function noteResult(id, result) {
 // not_installed, signed_out, ready, limit, needs_update, failed.
 async function planState(id) {
   const base = { id, name: PLANS[id].name, chosen: chosen === id };
+  if (id === 'opencode' && managed.supported) {
+    // private: Just Click's own copy is here. Without it, the person's own OpenCode may be the one in use.
+    base.managed = true;
+    if (!enabled) return { ...base, state: 'off' };
+    base.private = Boolean(await openCodeTools().installed());
+    if (setup) return { ...base, state: 'setting_up', progress: setup.progress };
+    if (chosen !== id) {
+      const error = trouble[id]?.error;
+      if (error) return { ...base, state: error === 'cli_spend_limit' ? 'limit' : 'failed', error };
+      return { ...base, state: base.private ? 'installed' : 'not_installed' };
+    }
+  }
   if (!enabled && !(await finder(id).path())) return { ...base, state: 'not_installed' };
   if (!enabled) return { ...base, state: 'off' };
   const s = await plan(id).status();
@@ -90,7 +121,7 @@ async function planState(id) {
 async function plans() {
   const [current, list] = await Promise.all([currentPlan(), Promise.all(Object.keys(PLANS).map(planState))]);
   // Looking at Settings must not leave the other plans' processes running.
-  for (const p of Object.values(made)) if (p.id !== current && !signingIn[p.id]) p.close();
+  for (const p of Object.values(made)) if (p.id !== current && !signingIn[p.id] && !(p.id === 'opencode' && setup)) p.close();
   return { current, chosen, plans: list };
 }
 
@@ -131,6 +162,7 @@ let enabled = true;
 let stops = 0;
 function stopAll() {
   stops++;
+  cancelOpenCode();
   const stopped = running.size;
   for (const ctl of [...running]) ctl.abort();
   return stopped;
@@ -186,10 +218,50 @@ async function complete(prompt, opts = {}) {
     return { ...result, plan: id };
   } finally { running.delete(ctl); }
 }
-async function testConnection(id) {
-  const result = await complete('Reply with exactly the word OK and nothing else.', { fast: true, plan: id });
+async function testConnection(id, signal) {
+  const result = await complete('Reply with exactly the word OK and nothing else.', { fast: true, plan: id, signal });
   if (result.error) return result;
   return /\bOK\b/i.test(result.text) ? { ok: true, plan: result.plan } : { error: 'unexpected_reply', plan: result.plan };
 }
 
-module.exports = { status, plans, setPlan, currentPlan, signIn, cancelSignIn, inTerminal, complete, warm, testConnection, stopAll, setEnabled, shutdown };
+// Only a deliberate choice can start setup. Do not change the saved plan until
+// the isolated CLI has answered a fixed question with no screen or file data.
+function cancelOpenCode() { if (setup) setup.controller.abort(); }
+async function setupOpenCode(report, save) {
+  const failed = message => ({ ok: false, message });
+  if (!enabled) return failed('Turn Pip on first.');
+  if (!managed.supported || process.env.NUS_DISABLE_CLI === '1') return failed('Automatic setup is unavailable on this Mac.');
+  if (setup) return failed('OpenCode setup is already running.');
+  const job = setup = { controller: new AbortController(), progress: '' };
+  const { signal } = job.controller;
+  const show = text => { if (!signal.aborted) { job.progress = text; report(text); } };
+  const canceled = () => failed('Setup canceled. You can try again any time.');
+  let testing = false;
+  try {
+    await openCodeTools().install(signal, show);
+    signal.throwIfAborted();
+    testing = true;
+    // Discard a server started with a different CLI or stale model list.
+    if (made.opencode) { made.opencode.close(); delete made.opencode; }
+    delete trouble.opencode;
+    show('Connecting to a free model and checking its answer…');
+    const result = await testConnection('opencode', signal);
+    if (signal.aborted || !enabled) return canceled();
+    if (!result.ok) return result;
+    setup = null;
+    save('opencode');
+    return { ok: true };
+  } catch (e) {
+    if (signal.aborted) return canceled();
+    if (e.code === 'ENOSPC') return failed('Your Mac needs more free space. Clear some space and try again.');
+    if (e.message === 'verification') return failed('The download didn’t pass verification. Try again.');
+    return failed(testing ? 'OpenCode couldn’t connect. Try again.' : 'Couldn’t install OpenCode. Check your internet connection and try again.');
+  } finally {
+    if (setup === job) {
+      setup = null;
+      if (testing && made.opencode && (signal.aborted || chosen !== 'opencode')) made.opencode.close();
+    }
+  }
+}
+
+module.exports = { setupOpenCode, cancelOpenCode, status, plans, setPlan, currentPlan, signIn, cancelSignIn, inTerminal, complete, warm, testConnection, stopAll, setEnabled, shutdown };

@@ -9,12 +9,33 @@
   const planWord = (p) => (p.planName ? p.short + ' ' + p.planName.replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : p.short);
   const sentTo = (p) => (p.free ? 'Your question and screenshot go through ' + p.tool + ' to ' + p.company + '.' : 'Your question and screenshot go to ' + p.company + '.');
 
+  // What is wrong with a tool that is not working, when it is known.
+  const reason = (p) => ({ cli_too_new: 'Your ' + p.tool + ' is newer than this Just Click can use.', cli_unsupported: 'Your ' + p.tool + ' is too old for Just Click.',
+    no_free_model: 'None of the free models that keep your questions private are available right now. Try again later, or use another plan.',
+    cli_offline: 'It could not reach the internet. Check your connection, then try again.' }[p.error] || '');
+  const helpedByCopy = (p) => !['no_free_model', 'cli_offline'].includes(p.error);
+
   // busy: '', 'install', 'update', 'signing' or 'testing'. others: the other plans that are ready.
   // -> { word, tone, dots, text, steps, buttons: [{ do, label, main }] }
   function view(p, { current, busy = '', others = [], mac = true } = {}) {
     const using = current === p.id, b = (act, label, main) => ({ do: act, label, main: Boolean(main && using) });
     const switchTo = using && others.length ? [b('other', 'Use another plan')] : [];
     const use = using ? [] : [b('use', 'Use this')];
+    if (p.managed && (busy === 'setup' || p.state === 'setting_up')) {
+      return { word: 'Setting up', dots: true, text: p.progress || 'Checking for OpenCode…', buttons: [b('cancel-free', 'Cancel')] };
+    }
+    if (p.managed && busy !== 'testing' && p.state !== 'off' && (!using || p.state !== 'ready')) {
+      const wrong = ['failed', 'needs_update'].includes(p.state), limit = p.state === 'limit';
+      // Their own OpenCode can be too old, too new or broken; the app's own copy is one that works.
+      // A download never helps with a used-up limit or a lost connection.
+      const download = !p.private && !(using && (limit || (wrong && !helpedByCopy(p))));
+      const get = download ? ' I’ll download a copy of OpenCode just for Just Click (65 MB) and test it.' : '';
+      const text = limit ? 'The free models are used up for now. Try again later.' + get
+        : wrong ? (reason(p) || (p.private ? 'OpenCode is installed, but it did not start. Try again.' : 'The OpenCode on this computer did not start.')) + get.replace('I’ll', 'Press the button and I’ll')
+          : (p.state === 'installed' ? 'OpenCode is installed. I’ll check the connection.' : 'Recommended if you want a free option without an account.' + get + ' Free models change and have limits.') + ' ' + sentTo(p);
+      const button = download || p.state === 'installed' ? b('setup', 'Set up and use OpenCode', true) : b(p.private ? 'setup' : 'test', 'Try again', true);
+      return { word: limit ? 'Limit reached' : wrong ? 'Not working' : p.state === 'installed' ? 'Installed' : 'Free', tone: limit ? 'warn' : wrong ? 'bad' : '', text, buttons: [button, ...switchTo] };
+    }
     if (busy === 'signing') return { word: 'Signing in', dots: true, text: 'Finish in your browser, then come back.' + (mac ? ' If no page opened, use Terminal.' : ''), buttons: [...(mac ? [b('terminal-sign-in', 'Open Terminal instead')] : []), b('cancel', 'Cancel')] };
     if (busy === 'terminal-sign-in') return { word: 'Waiting', dots: true, text: 'Finish signing in with Terminal. This moves on by itself when you are signed in.', buttons: [b('terminal-sign-in', 'Open Terminal again'), b('cancel', 'Cancel')] };
     if (busy === 'install' && p.state === 'not_installed') return { word: 'Waiting', dots: true, text: mac ? 'Press Return in Terminal. This moves on by itself when ' + p.tool + ' is installed.' : 'Follow the steps on the page that opened. This moves on by itself when ' + p.tool + ' is installed.', buttons: [b('install', mac ? 'Open Terminal again' : 'Open the page again'), b('cancel', 'Cancel')] };
@@ -31,9 +52,7 @@
       case 'needs_update': return { word: 'Needs an update', tone: 'bad', text: 'This version is too old for Just Click.' + (mac ? ' Updating opens Terminal, same as installing.' : ''), buttons: [b('update', 'Update ' + p.tool, true), ...switchTo] };
       case 'failed': {
         // What is wrong, then what to do. An update helps only when the tool itself will not start.
-        const known = { cli_too_new: 'Your ' + p.tool + ' is newer than this Just Click can use. Update Just Click, or use another plan.',
-          no_free_model: 'None of the free models that keep your questions private are available right now. Try again later, or use another plan.',
-          cli_offline: 'It could not reach the internet. Check your connection, then try again.' }[p.error];
+        const known = p.error === 'cli_too_new' ? reason(p) + ' Update Just Click, or use another plan.' : reason(p);
         return { word: 'Not working', tone: 'bad', text: known || p.tool + ' is installed, but it did not start. Try again. If that does not help, update it.' + (mac ? ' Updating opens Terminal.' : ''),
           buttons: [b('test', 'Try again', true), ...(known ? [] : [b('update', 'Update ' + p.tool)]), ...switchTo] };
       }
@@ -95,7 +114,26 @@
       notes[id] = ''; await api.planTerminal(id, what);
       busy[id] = wait; waitUntil = Date.now() + WAIT_MS; paint(); await refresh();
     }
+    api.on('home:free-progress', text => {
+      const tile = panel.plans.find(p => p.id === 'opencode');
+      if (!tile) return;
+      if (!text) {
+        if (!busy.opencode) run(refresh);
+        return;
+      }
+      tile.state = 'setting_up';
+      tile.progress = text;
+      paint();
+    });
     const acts = {
+      setup: async id => {
+        notes[id] = ''; busy[id] = 'setup'; paint();
+        try {
+          const r = await api.setupFree();
+          notes[id] = r.ok ? 'The free model answered. You’re ready to go.' : r.message;
+        } finally { busy[id] = ''; await refresh(); }
+      },
+      'cancel-free': async () => { await api.cancelFree(); },
       use: async (id) => { panel = await api.planUse(id); notes[id] = ''; paint(); },
       test,
       install: (id) => terminal(id, 'install', 'install'),

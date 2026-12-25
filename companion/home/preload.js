@@ -2,6 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 const invoke = (name, ...args) => ipcRenderer.invoke('home:' + name, ...args);
 contextBridge.exposeInMainWorld('home', {
   status: () => invoke('status'), settingsGet: () => invoke('settings:get'), settingsSet: p => invoke('settings:set',p),
+  setupFree: () => invoke('plan:free'), cancelFree: () => invoke('plan:free-cancel'),
   planTest: id => invoke('plan:test', id), plans: () => invoke('plans'), planUse: id => invoke('plan:use', id), planTerminal: (id, what) => invoke('plan:terminal', id, what), planSignIn: id => invoke('plan:sign-in', id), planSignInCancel: id => invoke('plan:sign-in-cancel', id), myNus: () => invoke('my-nus'), shareCard: dataUrl => invoke('share-card', dataUrl),
   sessions: () => invoke('sessions'), messages: id => invoke('messages',id), search: q => invoke('search',q), exportSession: id => invoke('session:export',id),
   keeps: () => invoke('keeps:list'), forgetKeep: key => invoke('keeps:forget',key), routines: () => invoke('routines:list'), deleteRoutine: at => invoke('routines:delete',at), notes: () => invoke('notes:list'),
@@ -25,5 +26,5 @@ contextBridge.exposeInMainWorld('home', {
   listDone: id => invoke('list:done', id), listMove: (id, due) => invoke('list:move', id, due),
   listForgetTask: id => invoke('list:forget-task', id), listForgetSource: id => invoke('list:forget-source', id),
   listSource: (id, on) => invoke('list:source', id, on), listSet: on => invoke('list:set', on), morningSetup: () => invoke('morning:setup'),
-  on: (channel, cb) => { if (!['home:state','home:indexing','home:save-state','home:view','home:voice','home:speech','home:recall','home:tour','home:settings','home:tasks','home:knot','home:reminders'].includes(channel)) return; const listener=(_e,value)=>cb(value); ipcRenderer.on(channel,listener); return () => ipcRenderer.removeListener(channel,listener); }
+  on: (channel, cb) => { if (!['home:free-progress','home:state','home:indexing','home:save-state','home:view','home:voice','home:speech','home:recall','home:tour','home:settings','home:tasks','home:knot','home:reminders'].includes(channel)) return; const listener=(_e,value)=>cb(value); ipcRenderer.on(channel,listener); return () => ipcRenderer.removeListener(channel,listener); }
 });
