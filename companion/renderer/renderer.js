@@ -3074,6 +3074,7 @@
   function setHandsState(active, waiting) {
     const was = handsState.active;
     handsState = { active: !!active, waiting: !!waiting };
+    if (knot3d) knot3d.setAsking(handsState.waiting);
     if (handsState.active && !was) { handsSince = Date.now(); cues.play('hands-start'); }
     if (!handsState.active && was) {
       cues.play('hands-stop');

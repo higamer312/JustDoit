@@ -2364,6 +2364,7 @@ function notifyDesktopState() {
 function islandOn() { return store.getSettings().knotIsland === true || process.env.NUS_ISLAND === '1'; }
 function updateTrayMenu() {
   if (!tray) return;
+  if (IS_MAC) tray.setImage(menuBarIcon(isOn()));
   if (!isOn()) {
     const until = Number(store.getSettings().pausedUntil) || 0;
     const back = until ? new Date(until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
@@ -2417,13 +2418,16 @@ function trayStreakWords(before, after) {
   } catch (_) { return ''; }
 }
 
+// The Mac's menu bar mark: one colour, so macOS draws it for a light or a dark bar, with a slash through
+// it while Pip is off or paused. Electron picks the @2x and @3x files beside it by itself.
+function menuBarIcon(on) {
+  const icon = nativeImage.createFromPath(path.join(__dirname, 'menubar', on ? 'pipTemplate.png' : 'pipOffTemplate.png'));
+  icon.setTemplateImage(true);
+  return icon;
+}
 function createTray() {
   try {
-    // The PNG is 512px, which Windows scales for the tray but the macOS menu
-    // bar would draw at full size. Menu bar icons are 18pt (36px @2x).
-    const iconPath = path.join(__dirname, 'tray-icon.png');
-    const icon = IS_MAC ? nativeImage.createFromPath(iconPath).resize({ width: 18, height: 18 }) : iconPath;
-    tray = new Tray(icon);
+    tray = new Tray(IS_MAC ? menuBarIcon(isOn()) : path.join(__dirname, 'tray-icon.png'));
     // Off, a click only opens the menu: the way back on is a choice, not a slip.
     tray.on('click', () => { if (!isOn()) return; noteEngaged(); toggleOverlay(); });
     updateTrayMenu();

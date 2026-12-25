@@ -120,9 +120,9 @@
     // line starts. `moment` is a pose asked for by
     // name for a short while (greeting, celebrating).
     const poses = {}, usePip = !!opts.pip;
-    let moment = null;
+    let moment = null, asking = false, faceRight = false;
     if (usePip && typeof Image === 'function') {
-      for (const name of new Set(['idle', ...Object.values(CH.pip.states), ...CH.pip.moments])) {
+      for (const name of new Set(['idle', ...Object.values(CH.pip.states), ...CH.pip.moments, CH.pip.asking, CH.pip.pointing])) {
         const img = new Image();
         img.onload = () => { poses[name] = img; requestDraw(); };
         img.src = opts.pip + name + '.png';
@@ -130,7 +130,24 @@
     }
     function poseName() {
       if (moment && nowMs() >= moment.until) moment = null;
-      return moment ? moment.name : CH.pip.states[state] || 'idle';
+      if (moment) return moment.name;
+      if (asking) return CH.pip.asking;
+      return pointingAt() ? CH.pip.pointing : CH.pip.states[state] || 'idle';
+    }
+    // The spot the line is out to, or null: on its way back, out to a card of Pip's own, or while
+    // the person is talking or being answered.
+    function pointingAt() {
+      if (!thread || thread.kind === 'surface' || thread.phase === 'rewind' || thread.phase === 'uncurl') return null;
+      if (CH.pip.overPointing.includes(state)) return null;
+      return thread.lasso ? thread.lasso.centre : thread.destination;
+    }
+    function facing(name) {
+      if (name !== CH.pip.pointing) return false;
+      const to = pointingAt();
+      if (!to) return false;
+      const dx = to.x - position().x;
+      if (Math.abs(dx) > CH.pip.turn) faceRight = dx > 0;
+      return faceRight;
     }
     function showPose(name, seconds) {
       if (!usePip || !CH.pip.moments.includes(name)) return;
@@ -981,7 +998,7 @@
     // Pip leans, breathes and squashes with the pose, and nods a little where the strand would
     // have spun. The state's colour is a soft edge round the picture.
     function drawSprite(ctx, p, pts, shown) {
-      const Sp = CH.pip, sprite = poses[poseName()] || poses.idle, side = Sp.size;
+      const Sp = CH.pip, name = poseName(), sprite = poses[name] || poses.idle, side = Sp.size;
       if (!sprite) return;
       if (thread || travel) {
         // The line comes out from behind Pip, out to where the drawn thread takes over.
@@ -1000,6 +1017,7 @@
         ctx.shadowBlur = Sp.edgeBlur * bodyDPR;
       }
       ctx.imageSmoothingQuality = 'high';
+      if (facing(name)) ctx.scale(-1, 1);
       ctx.drawImage(sprite, -side / 2, -side * (.5 + Sp.feet), side, side);
       ctx.restore();
     }
@@ -1303,6 +1321,9 @@
         // ink outline reads on any desktop, so this changes nothing about the drawing.
         // Pip's pose for a moment. A new state (the person asks something) ends it early.
         show(name, seconds = 2.4) { showPose(name, seconds); },
+        // Pip is waiting for a yes before acting.
+        setAsking(on) { if (asking === !!on) return; asking = !!on; requestDraw(); },
+        getPipPose() { const name = usePip ? poseName() : null; return { name, right: facing(name) }; },
         setBackdrop(v) { backdrop = clamp(Number(v) || 0); },
         getBackdrop() { return backdrop; },
         sleep, wake,
