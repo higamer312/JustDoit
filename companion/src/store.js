@@ -11,6 +11,8 @@ const { app, safeStorage } = require('electron');
 // migrates that file here (decrypt + re-encrypt is transparent because DPAPI
 // keys are per-user, not per-app). The old file is left in place untouched.
 const FILE = path.join(app.getPath('userData'), 'companion-settings.json');
+// The last good file, kept before each save so a torn or empty file can fall back to it.
+const BACKUP = FILE + '.bak';
 const LEGACY_FILE = path.join(app.getPath('appData'), 'jarvis-copilot', 'jarvis-copilot-data.json');
 
 const DEFAULTS = {
@@ -160,10 +162,17 @@ let plainNoted = false;
 // An encrypted file the system would not open. It can be for a moment only (a Mac that
 // is mostly asleep refuses the Keychain), so it is tried again, and what was changed
 // meanwhile is kept to go on top of it.
-let sealed = false;
+let locked = false;
+let retrySave = false;
 let pending = {};
 let lastTry = 0;
 const RETRY_MS = 5000;
+// True once an encrypted file was read or written in this run: plain text is never
+// written over it, even if the file is removed or the Keychain locks again.
+let encryptedAtRest = false;
+// True while the main file on disk is known to read back. The backup is made only
+// from a good file, so a torn file never replaces the last good backup.
+let mainKnownGood = false;
 // A parse error quotes the text it choked on, and this file holds API keys.
 function reason(e) { return e instanceof SyntaxError ? 'not valid JSON' : String((e && e.message) || e); }
 
@@ -204,9 +213,13 @@ function deepMerge(base, over) {
   return out;
 }
 
+function encryptedEnvelope(raw) {
+  return !!(raw && raw.encrypted && typeof raw.payload === 'string');
+}
+
 function readSettingsFile(file) {
   const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
-  if (raw && raw.encrypted && typeof raw.payload === 'string') {
+  if (encryptedEnvelope(raw)) {
     return { parsed: JSON.parse(safeStorage.decryptString(Buffer.from(raw.payload, 'base64'))), plaintext: false };
   }
   return { parsed: raw, plaintext: true };
@@ -232,24 +245,37 @@ function load() {
     if (fs.existsSync(LEGACY_FILE)) migrationNote = 'Re-enter your API key: settings could not be carried over from the standalone Companion.';
   }
   if (!migrated) try {
-    const raw = JSON.parse(fs.readFileSync(FILE, 'utf8'));
-    if (raw && raw.encrypted && typeof raw.payload === 'string') {
-      const plain = safeStorage.decryptString(Buffer.from(raw.payload, 'base64'));
-      data = deepMerge(DEFAULTS, JSON.parse(plain));
-    } else {
-      data = deepMerge(DEFAULTS, raw); // legacy plaintext file
-      legacyPlaintext = true;
-    }
+    const found = readSettingsFile(FILE);
+    data = deepMerge(DEFAULTS, found.parsed);
+    if (found.plaintext) legacyPlaintext = true; // legacy plaintext file
+    else encryptedAtRest = true;
+    mainKnownGood = true;
     readState = 'ok';
   }
   catch (e) {
     data = deepMerge(DEFAULTS, {});
-    sealed = isSealed();
     lastTry = Date.now();
-    if (!e || e.code !== 'ENOENT') {
+    if (!e || e.code !== 'ENOENT' || fs.existsSync(BACKUP)) {
+      locked = isSealed(FILE);
       readState = 'failed';
       readError = reason(e);
-      console.log('[settings] could not read ' + FILE + ': ' + readError + '. This run uses the defaults.');
+      // A torn or empty file falls back to the last good file, the backup made before
+      // the save that replaced it, before starting on the defaults. An encrypted file
+      // that would not open waits for a retry, unless encryption is available now and
+      // the file itself is damaged: the backup is then the way back in.
+      let backup = null;
+      const available = safeStorage.isEncryptionAvailable();
+      if (!available && isSealed(BACKUP)) locked = true;
+      else if (!locked || available) {
+        try { backup = readSettingsFile(BACKUP); } catch (_) { locked = locked || isSealed(BACKUP); }
+      }
+      if (backup) {
+        locked = false;
+        data = deepMerge(DEFAULTS, backup.parsed);
+        if (backup.plaintext) legacyPlaintext = true;
+        else encryptedAtRest = true;
+      }
+      console.log('[settings] could not read ' + FILE + ': ' + readError + (backup ? '. Using the backup ' + BACKUP + '.' : '. This run uses the defaults.'));
     }
   }
 
@@ -262,25 +288,51 @@ function load() {
 
   // A plain-text or carried-over file is saved again, encrypted.
   if (legacyPlaintext || migrated) save();
+  else if (mainKnownGood && encryptedAtRest) cleanBackup();
   return data;
 }
-function isSealed() {
-  try { const raw = JSON.parse(fs.readFileSync(FILE, 'utf8')); return !!(raw && raw.encrypted && typeof raw.payload === 'string'); }
-  catch (_) { return false; }
+
+function sealedText(text) {
+  try { return encryptedEnvelope(JSON.parse(text)); } catch (_) { return false; }
 }
-// Try the encrypted file again. True once it has been read.
+
+function isSealed(file) {
+  try { return sealedText(fs.readFileSync(file, 'utf8')); } catch (_) { return false; }
+}
+
+// Older versions left a plaintext backup after migration. Only discard it
+// once the encrypted main has been read successfully.
+function cleanBackup() {
+  try {
+    if (fs.existsSync(BACKUP) && !sealedText(fs.readFileSync(BACKUP, 'utf8'))) fs.unlinkSync(BACKUP);
+  } catch (e) {
+    saveError = reason(e);
+    console.log('[settings] could not clean up ' + BACKUP + ': ' + saveError);
+  }
+}
+
+// Try the encrypted files again, the newest first: the backup is one save behind, so it is
+// only for a main file that still will not open. True once one has been read.
 function reopen() {
-  if (!sealed) return false;
-  lastTry = Date.now();
-  let found;
-  try { found = readSettingsFile(FILE); } catch (_) { return false; }
-  if (found.plaintext) return false;
-  data = deepMerge(deepMerge(DEFAULTS, found.parsed), pending);
-  sealed = false;
-  readState = 'ok';
-  readError = '';
-  console.log('[settings] the saved settings can be read again');
-  return true;
+  for (const file of [FILE, BACKUP]) {
+    if (!isSealed(file)) continue;
+    let found;
+    try { found = readSettingsFile(file); } catch (_) { continue; }
+    data = deepMerge(deepMerge(DEFAULTS, found.parsed), pending);
+    pending = {};
+    encryptedAtRest = true;
+    // Recovering the backup does not make the damaged main safe to rotate.
+    mainKnownGood = file === FILE;
+    locked = false;
+    if (mainKnownGood) {
+      readState = 'ok';
+      readError = '';
+      cleanBackup();
+    }
+    console.log('[settings] the saved settings can be read again');
+    return true;
+  }
+  return false;
 }
 // A file that exists but could not be read may hold settings this run knows nothing
 // about, and what is in memory is only the defaults: copy it aside before writing
@@ -292,26 +344,79 @@ function keepUnreadable() {
     fs.copyFileSync(FILE, copy);
     console.log('[settings] kept the file that could not be read as ' + copy);
   }
+  // The backup would not open either, and the saves after this one replace it.
+  if (locked && fs.existsSync(BACKUP)) fs.copyFileSync(BACKUP, BACKUP + '.unreadable-' + Date.now());
   unreadableKept = true;
+}
+function encrypt(json) {
+  const payload = safeStorage.encryptString(json).toString('base64');
+  return JSON.stringify({ encrypted: true, payload });
+}
+
+// A save replaces the file in one step: write a temp file in the same folder, flush it
+// to disk, then rename it over the file. A crash, a kill or a power loss leaves the old
+// file or the new one, never a torn file. The good file being replaced becomes the backup.
+function writeAtomic(text, encrypted) {
+  const tmp = FILE + '.tmp';
+  const bakTmp = BACKUP + '.tmp';
+  let fd = null;
+  try {
+    fd = fs.openSync(tmp, 'w', 0o600);
+    fs.writeFileSync(fd, text);
+    fs.fsyncSync(fd);
+    fs.closeSync(fd);
+    fd = null;
+    // If the backup was our only readable copy, seal it in place before
+    // committing the new main. A failed main rename must not lose that copy.
+    const rotate = mainKnownGood && fs.existsSync(FILE);
+    const source = rotate ? FILE : BACKUP;
+    if (rotate || (encrypted && fs.existsSync(BACKUP))) {
+      const previous = fs.readFileSync(source, 'utf8');
+      const needsEncryption = encrypted && !sealedText(previous);
+      if (rotate || needsEncryption) {
+        fs.writeFileSync(bakTmp, needsEncryption ? encrypt(previous) : previous, { mode: 0o600 });
+        fs.renameSync(bakTmp, BACKUP);
+      }
+    }
+    fs.renameSync(tmp, FILE);
+  } catch (e) {
+    if (fd !== null) try { fs.closeSync(fd); } catch (_) {}
+    try { fs.unlinkSync(tmp); } catch (_) {}
+    try { fs.unlinkSync(bakTmp); } catch (_) {}
+    throw e;
+  }
 }
 function save() {
   try {
-    reopen();
-    // Never plain defaults over encrypted settings: they are still good, only locked.
-    if (sealed && !safeStorage.isEncryptionAvailable()) throw new Error('the saved settings are locked, so nothing was written over them');
-    keepUnreadable();
+    const available = safeStorage.isEncryptionAvailable();
+    if (retrySave || locked) lastTry = Date.now();
+    if (locked && available) reopen();
+    if (!available && (process.platform !== 'linux' ||
+        locked || encryptedAtRest || isSealed(FILE) || isSealed(BACKUP))) {
+      retrySave = true;
+      lastTry = Date.now();
+      throw new Error('the saved settings are locked, so nothing was written over them');
+    }
     const json = JSON.stringify(data, null, 2);
-    if (safeStorage.isEncryptionAvailable()) {
-      const payload = safeStorage.encryptString(json).toString('base64');
-      fs.writeFileSync(FILE, JSON.stringify({ encrypted: true, payload }), { mode: 0o600 });
+    // Before anything is moved: a Keychain that refuses stops the save here. One that encrypts but
+    // could not open the old files has lost their key, so they are kept aside and saving goes on.
+    const text = available ? encrypt(json) : json;
+    keepUnreadable();
+    if (available) {
+      writeAtomic(text, true);
+      encryptedAtRest = true;
     } else {
       if (!plainNoted) { plainNoted = true; console.log('[settings] encryption is not available: saving as plain text'); }
-      fs.writeFileSync(FILE, json, { mode: 0o600 });
+      writeAtomic(text, false);
     }
     saveError = '';
-    sealed = false;
+    retrySave = false;
+    locked = false;
+    pending = {};
+    mainKnownGood = true;
     if (!savedOnce) { savedOnce = true; console.log('[settings] saved ' + FILE); }
   } catch (e) {
+    if (locked) { retrySave = true; lastTry = Date.now(); }   // the change goes on top once it opens
     saveError = reason(e);
     console.log('[settings] could not save ' + FILE + ': ' + saveError);
   }
@@ -327,10 +432,22 @@ module.exports = {
   setStandalone(value) { standalone = value === true; },
   getSettings() {
     load();
-    if (sealed && Date.now() - lastTry >= RETRY_MS && reopen() && Object.keys(pending).length) save();
+    if (Date.now() - lastTry >= RETRY_MS) {
+      if (retrySave) save();
+      else if (locked) {
+        lastTry = Date.now();
+        if (safeStorage.isEncryptionAvailable()) reopen();
+      }
+    }
     return data;
   },
-  setSettings(patch) { load(); if (sealed) pending = deepMerge(pending, patch || {}); data = deepMerge(data, patch || {}); save(); return data; },
+  setSettings(patch) {
+    load();
+    if (locked) pending = deepMerge(pending, patch || {});
+    data = deepMerge(data, patch || {});
+    save();
+    return data;
+  },
   // One-time note if the standalone Companion's settings could not be migrated.
   migrationNote() { load(); return migrationNote; },
   // The last save's error, empty when it reached the disk.
