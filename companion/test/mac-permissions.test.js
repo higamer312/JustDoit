@@ -68,7 +68,7 @@ test('still off after a restart: the card says so and Try again starts it fresh,
 
 test('the screen needs a restart only once it is seen on while running (the person chose Later)', () => {
   const now = T.permsCard({ status: { screen: 'granted', microphone: 'granted' }, grantedNow: { screen: true } });
-  assert.deepEqual(words(now), ['screen:Allowed. Restart me to use it [tour-perm-restart]', 'microphone:Allowed']);
+  assert.deepEqual(words(now), ['screen:On. One restart to go [tour-perm-restart]', 'microphone:Allowed']);
   assert.equal(now.status, 'One restart and I can see your screen.');
   assert.deepEqual(now.actions, [{ id: 'tour-next', label: 'Continue', primary: false }], 'the restart is the main button');
   const done = T.permsCard({ status: { screen: 'granted', microphone: 'granted' } });
@@ -303,4 +303,26 @@ test('main: a setup picked up after a restart goes on when the screen and microp
   assert.deepEqual(opens({ ...on, accessibility: 'granted' }).out, ['tour']);
   assert.deepEqual(opens({ ...on, microphone: 'not-determined', accessibility: 'denied' }).out, ['permissions']);
   assert.deepEqual(opens({ ...on, screen: 'denied', accessibility: 'granted' }).out, ['permissions']);
+});
+
+test('Quit & Reopen is announced before macOS shows its box, and named again while the box is up', () => {
+  const off = { screen: 'denied', microphone: 'not-determined', accessibility: 'denied' };
+  for (const info of [{}, { updated: true, alone: true }, { askedBefore: { screen: true } }]) {
+    const c = T.permsCard({ status: off, ...info });
+    assert.deepEqual(c.rows.map((r) => r.box), [T.PERMS_BOX_SOON, '', ''], 'before Allow is pressed');
+  }
+  const asked = T.permsCard({ status: off, asked: { screen: true }, last: 'screen' }).rows[0];
+  assert.equal(asked.box, '');
+  assert.match(asked.steps[1], /box\. Press Quit & Reopen/);
+  // Back to the heads-up when another row's steps are showing.
+  assert.equal(T.permsCard({ status: off, asked: { screen: true, microphone: true }, last: 'microphone' }).rows[0].box, T.PERMS_BOX_SOON);
+  assert.equal(T.permsCard({ status: { ...off, screen: 'granted' }, grantedNow: { screen: true } }).rows[0].box, T.PERMS_BOX_NOW, 'switch on, box up');
+  assert.equal(T.permsCard({ status: { ...off, screen: 'granted' } }).rows[0].box, '', 'after the restart');
+  for (const s of [T.PERMS_BOX_SOON, T.PERMS_BOX_NOW, T.PERMS_RESTARTING]) assert.match(s, /Press Quit & Reopen/);
+  assert.match(T.PERMS_BOX_SPOKEN, /press Quit and Reopen/);
+  const main = read('companion/index.js');
+  const ask = main.slice(main.indexOf('async function tourPermAsk(which)'), main.indexOf('function tourPermsRestart()'));
+  assert.ok(ask.indexOf('tourSay(Tour.PERMS_BOX_SPOKEN)') > 0 && ask.indexOf('tourSay(Tour.PERMS_BOX_SPOKEN)') < ask.indexOf('desktopCapturer.getSources'), 'said before macOS is asked');
+  assert.match(main, /const PERMS_RESTART_MS = 10000;/, 'time to press it before the restart comes by itself');
+  assert.match(read('companion/renderer/renderer.js'), /box\.className = 'tr-perm-box'; box\.textContent = r\.box;/);
 });

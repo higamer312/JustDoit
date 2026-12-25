@@ -6018,6 +6018,7 @@ async function tourPermAsk(which) {
     // off again and macOS would ask once more. The card offers the restart instead.
     await macScreenLook(T, true).catch(() => { T.screenLooking = false; });
     if (!T.screenOn) await macClearOld('screen');
+    if (!T.screenOn && tour === T && T.perms) tourSay(Tour.PERMS_BOX_SPOKEN);   // before macOS shows anything
     // Electron can reject with a bare string rather than an Error, so the words are kept either way.
     if (!T.screenOn) try { await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1, height: 1 } }); } catch (e) { routeLog('tour: screen ask failed: ' + ((e && e.message) || String(e))); }
   }
@@ -6039,9 +6040,10 @@ function tourPermsRestart() {
   routeLog('tour: restart for the screen permission');
   hooks.restartApp();   // beforeRestart arms the resume
 }
-// Everything needed is on and only the restart is left: it happens by itself, after a moment to read why.
+// Everything needed is on and only the restart is left: macOS's own Quit & Reopen comes first, with time to
+// read it and press it. Without that, the restart happens by itself.
 // Once until the screen has worked, so a Mac that still says no after the restart is never put in a loop.
-const PERMS_RESTART_MS = 4000;
+const PERMS_RESTART_MS = 10000;
 function tourPermsAutoRestart(T, c) {
   if (!T.screenOn || T.autoRestart || !c.restartReady || !hooks.tourPrefs) return;
   if ((hooks.tourPrefs.get() || {}).perms_auto_restarted === true) return;

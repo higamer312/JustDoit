@@ -295,14 +295,19 @@ function card(step, info = {}) {
 // was pressed last and is still off.
 const PERMS = [
   { id: 'screen', label: 'Screen Recording', why: "So Pip can see the problem you're asking about.",
-    steps: ['In the list that opened, find Just Click and turn its switch on.', 'macOS offers Quit & Reopen. Press it, and I carry on from here.'] },
+    steps: ['In the list that opened, find Just Click and turn its switch on.', 'Your Mac then shows a box. Press Quit & Reopen, and I come right back here.'] },
   { id: 'microphone', label: 'Microphone', why: 'So you can talk instead of type. Listens only when you press the talk keys.',
     steps: ['In the list that opened, find Just Click and turn its switch on.'] },
   { id: 'accessibility', label: 'Accessibility', why: 'Optional. So Pip can click and type when you say yes.', optional: true,
     steps: ['In the list that opened, find Just Click and turn its switch on. macOS may ask for your Mac password.', 'Come back here. This card says when it works.'] },
 ];
 const PERMS_SPOKEN = 'Your Mac asks you to allow each of these. I only look when you ask me to.';
-const PERMS_RESTARTING = 'Got it. I am restarting so I can see your screen, and I will carry on from here.';
+// Said before macOS shows its box, so the box is expected: on the screen's row from the start, aloud when
+// Allow is pressed, and again once the switch is on and the box is up.
+const PERMS_BOX_SOON = 'Heads up: your Mac will show a box. Press Quit & Reopen. I close for a moment and come right back.';
+const PERMS_BOX_NOW = 'Press Quit & Reopen in the box your Mac shows. No box? Press Restart Just Click.';
+const PERMS_BOX_SPOKEN = 'Turn on Just Click in the list. When your Mac shows a box, press Quit and Reopen. I will come right back.';
+const PERMS_RESTARTING = 'Press Quit & Reopen now. If you do not see it, I restart by myself in a few seconds.';
 const PERMS_UPDATED = 'This is a new version of me, and your Mac treats it as a new app. The switches can look on and still belong to the old version. Press Allow on each one here, and I sort that out.';
 const PERMS_UPDATED_SPOKEN = 'I was updated, so your Mac needs you to allow these again.';
 const PERMS_SCREEN_AGAIN = 'Still off after the restart. Try again: I clear the old switch so macOS asks fresh.';
@@ -315,7 +320,7 @@ function permsCard(info = {}) {
   const rows = list.map((p) => {
     const on = isOn(p), next = !!doing && doing.id === p.id;
     let word = '', action = { id: 'tour-perm-' + p.id, label: 'Allow' };
-    if (on && p.id === 'screen' && now.screen) { word = 'Allowed. Restart me to use it'; action = { id: 'tour-perm-restart', label: 'Restart Just Click' }; }
+    if (on && p.id === 'screen' && now.screen) { word = 'On. One restart to go'; action = { id: 'tour-perm-restart', label: 'Restart Just Click' }; }
     else if (on && p.id === 'microphone') {
       const m = works.microphone;
       word = m === 'heard' ? 'Works. I heard you.' : m === 'checking' ? 'Say something now.' : m === 'silent' ? 'Allowed, but I heard nothing. Check which microphone is picked in System Settings, Sound.'
@@ -328,7 +333,10 @@ function permsCard(info = {}) {
     else if (before[p.id]) { word = 'Still off'; action = { id: 'tour-perm-' + p.id, label: 'Try again' }; }
     else if (info.updated && !p.optional) word = 'Off for this version';
     if (action) action.primary = next || action.id === 'tour-perm-restart';
-    return { id: p.id, label: p.label, why: p.why, on, next, warn: on && ['no', 'silent', 'failed'].includes(works[p.id]), word, steps: !on && next && asked[p.id] ? p.steps : [], action };
+    const steps = !on && next && asked[p.id] ? p.steps : [];
+    // The steps say it too, so the heads-up makes way for them.
+    const box = p.id !== 'screen' ? '' : on ? (now.screen ? PERMS_BOX_NOW : '') : steps.length ? '' : PERMS_BOX_SOON;
+    return { id: p.id, label: p.label, why: p.why, box, on, next, warn: on && ['no', 'silent', 'failed'].includes(works[p.id]), word, steps, action };
   });
   const count = rows.filter((r) => r.on).length, all = count === rows.length;
   const enough = list.every((p) => p.optional || isOn(p)), restartWanted = rows.some((r) => r.action && r.action.id === 'tour-perm-restart');
@@ -393,4 +401,4 @@ function cachedLines(mac = process.platform === 'darwin') {
 
 module.exports = { aiFirst, HELLO_LINE, HELLO_UNTYPED_LINE, HELLO_ACTIONS, STEP, OF, QUESTIONS, HANDS_LINES, TRY_CHIPS, FIRST_WINS, firstWins, GUIDE_DEMO_LINE, guideChip, HANDS_CARD, HANDS_DONE_LINE, HANDS_UNSURE_LINE, NOT_ENGLISH_LINE, VOICE_MB, VOICE_LANDED_LINE, VOICE_FAILED_LINE, DASHBOARD_STOPS, DASHBOARD_DONE_LINE, DASHBOARD_TUCK, DASHBOARD_FAILED_LINE, HOME_CHANGED_LINE, AI_OK_LINE, readMs, lineCapMs,
   shouldShow, onFirstWindow, englishLocale, nameFrom, typedName, hearFor, UNSTICK_MS, stuck, unstuck, keycaps, skipStep, order, firstStep, nextStep, place, stepWords, keyActions, keyRecordCard, STOP_SPOKEN, STOP_DONE_LINE, STOP_WAYS, continueActions, qaRows, homeChoices, sharingToggle, progressOf, card, tuckLine, spokenLines, cachedLines,
-  DICTATE_PRACTICE, DICTATE_DONE_LINE, DICTATE_MISSED_LINE, dictateCard, PERMS, PERMS_SPOKEN, PERMS_UPDATED_SPOKEN, PERMS_SCREEN_AGAIN, PERMS_RESTARTING, permsCard };
+  DICTATE_PRACTICE, DICTATE_DONE_LINE, DICTATE_MISSED_LINE, dictateCard, PERMS, PERMS_SPOKEN, PERMS_UPDATED_SPOKEN, PERMS_SCREEN_AGAIN, PERMS_BOX_SOON, PERMS_BOX_NOW, PERMS_BOX_SPOKEN, PERMS_RESTARTING, permsCard };
