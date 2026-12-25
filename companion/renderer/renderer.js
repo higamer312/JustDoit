@@ -387,10 +387,13 @@
   // start and end come from the utterance's own events. A cancel fires `error`,
   // not `end`, and some voices fire neither, hence both handlers and a timer.
   let speakingNow = false, speakWatch = null;
+  // The lesson card lights up the sentence being said, and its Stop is the one Stop.
+  const lessonCard = window.JcLessonCard ? window.JcLessonCard.create({ el: $('#lesson-card'), nus, stop: () => $('#stop-now').click(), changed: () => syncKnotUi() }) : null;
   function setSpeaking(on) {
     clearTimeout(speakWatch); speakWatch = null;
     if (speakingNow === on) return;
     speakingNow = on;
+    if (lessonCard) lessonCard.speaking(on);
     if (on && typeof trMark === 'function') trMark('speech');
     syncKnotUi();
   }
@@ -430,6 +433,7 @@
   // A sentence began to play (or will never be played): its marks go down now.
   function sentenceStarted(key) {
     if (key == null) return;
+    if (lessonCard) lessonCard.said(key);
     sayWaiting.delete(key);
     const waiting = marksWaiting.get(key);
     if (waiting) { marksWaiting.delete(key); drawMarks(waiting); }
@@ -1282,7 +1286,7 @@
     // The game on: the whole screen is the court (play.js).
     if (play && play.active) return true;
     const el = document.elementFromPoint(cssX, cssY);
-    return !!(el && el.closest && el.closest('#knot-shell, #island .tp, #panel-wrap, #settings-scrim, #onboard-scrim, #daily-line, #guide-bubble, #keep-chip, #quick-ask, #knot-hint, #tour, #tour-tuck, #notch-panel') || overPillAt(cssX, cssY));
+    return !!(el && el.closest && el.closest('#knot-shell, #island .tp, #panel-wrap, #settings-scrim, #onboard-scrim, #daily-line, #guide-bubble, #keep-chip, #quick-ask, #knot-hint, #lesson-card, #tour, #tour-tuck, #notch-panel') || overPillAt(cssX, cssY));
   }
   // Main says when a finger is in use: the overlay then stays click-through, so a
   // tap off the controls reaches the app, and taps on them come by the touch pad.
@@ -1335,7 +1339,7 @@
   // A finger has no hover, so on a touchscreen an invisible window catches taps on
   // these controls and they arrive here (companion/src/touch-pad.js). The same list
   // as overUIAt and overPillAt. Nothing runs without a touchscreen.
-  const TOUCH_CONTROLS = '#play-hud, #knot-shell, #island .tp, #panel-wrap, #settings-scrim, #onboard-scrim, #daily-line, #guide-bubble, #keep-chip, #quick-ask, #knot-hint, #tour, #tour-tuck, #island.live, #knot-panel, #knot-menu, #notch-panel, #stop-now';
+  const TOUCH_CONTROLS = '#play-hud, #knot-shell, #island .tp, #panel-wrap, #settings-scrim, #onboard-scrim, #daily-line, #guide-bubble, #keep-chip, #quick-ask, #knot-hint, #lesson-card, #tour, #tour-tuck, #island.live, #knot-panel, #knot-menu, #notch-panel, #stop-now';
   if (navigator.maxTouchPoints > 0 && nus.touchPadRects && window.NusTouchForward) {
     const padZoom = () => Math.pow(1.2, (nus.getZoomLevel && nus.getZoomLevel()) || 0);
     const padForward = window.NusTouchForward.create({ doc: document, view: window, zoom: padZoom });
@@ -3059,7 +3063,7 @@
   const STOPPABLE = new Set(['transcribing', 'reading', 'thinking', 'unwinding', 'pointing']);
   let stopTimer = null, stopWanted = false;
   function stoppable(state) {
-    return !pttHeld && (state === 'thinking' || busy || speakingNow || handsState.active || captureOn() || STOPPABLE.has(guideState));
+    return !pttHeld && (state === 'thinking' || busy || speakingNow || (lessonCard && lessonCard.busy()) || handsState.active || captureOn() || STOPPABLE.has(guideState));
   }
   // Beside the Knot on whichever side is free: off the screen's edge, and off
   // the card that is up. In the island it hangs off the pill's right end.
@@ -3070,7 +3074,7 @@
     const mx = r.left + (r.right - r.left) / 2, my = r.top + (r.bottom - r.top) / 2;
     const spots = islandOn ? [[r.right + STOP_GAP, my - h / 2], [r.left - STOP_GAP - w, my - h / 2]]
       : [[mx - w / 2, r.bottom + 14], [mx - w / 2, r.top - h - 14], [r.left - STOP_GAP - w, my - h / 2], [r.right + STOP_GAP, my - h / 2]];
-    const cards = [bubble, quickAsk, knotHint, keepChip, tourEl].filter((el) => isShown(el)).map((el) => el.getBoundingClientRect());
+    const cards = [bubble, quickAsk, knotHint, keepChip, tourEl, $('#lesson-card')].filter((el) => isShown(el)).map((el) => el.getBoundingClientRect());
     const fits = ([x, y]) => x >= 4 && y >= 4 && x + w <= W - 4 && y + h <= H - 4 && !cards.some((c) => x < c.right && x + w > c.left && y < c.bottom && y + h > c.top);
     const [x, y] = spots.find(fits) || spots[0];
     stopNow.style.left = Math.round(Math.max(4, Math.min(W - w - 4, x))) + 'px';

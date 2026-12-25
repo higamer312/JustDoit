@@ -35,6 +35,10 @@ const { bitmapHash } = require('./src/guide/verify');
 const { parsePointReply } = require('./src/guide/pointing');
 const { captureDisplay } = require('./src/screen');
 const { Assignment, classifyAsk } = require('./src/guide/assignment');
+const { Tutor } = require('./src/tutor/session');
+const { tutorWords, wantsAnswer } = require('./src/tutor/words');
+const { EVERYWHERE: SCHOOL_RULE } = require('./src/tutor/rules');
+const { resolveMark } = require('./src/guide/marks');
 const { createAssignmentRouter, earlyVoiceCommand } = require('./src/guide/assignment-router');
 const { captureAssignment, imageRect } = require('./src/guide/assignment-capture');
 const { observeLook } = require('./src/guide/look-performance');
@@ -233,8 +237,11 @@ function appGuide() {
       : 'Hold ' + chord + ' to talk, or press it to toggle when open mic is on. Ctrl+Shift+T selects what is under the cursor to ask about. ') +
     'Ctrl+Shift+Space shows or hides Pip, and Ctrl+Shift+X hides it at once. ' +
     'The dashboard has Home, Saved, Files, and Settings. Home shows what Pip is doing and opens My week. Saved holds kept walkthroughs, routines, and notes, as a list or a map. Files holds the folders Pip reads. ' +
+    'For schoolwork: "help me with this problem" opens the lesson card beside their work, with one hint at a time; "next step", "show me the full working" and "check my work" go on from there; "homework mode" also notices the next problem by itself. The school level and the rule for each class are in Settings, Schoolwork. ' +
     PLAN_GUIDE + ' ' +
-    'The tray opens the dashboard and has Quit. Closing the dashboard leaves Pip and hotkeys running. There is no plan source yet.';
+    'The tray opens the dashboard and has Quit. Closing the dashboard leaves Pip and hotkeys running. There is no plan source yet.' +
+    // Rides on every answer, so a plain question is no way round the hints (src/tutor).
+    '\n\n' + SCHOOL_RULE;
   // On a Mac: Control+Shift for the three hotkeys, the menu bar icon for the tray.
   return IS_MAC ? MacWords.macText(guide) : guide;
 }
@@ -702,7 +709,7 @@ function maybeSendDailyLine() {
 // own: the greeting, a check-in, a page being watched.
 function nothingGoingOn() {
   if (!win || win.isDestroyed() || !win.isVisible()) return false;
-  return !(state.capturing || state.busy || (guide && guide.active()) || (agent && agent.active()) || activeNudge || (assignment && assignment.showing()) || harness.active || selection || tour);
+  return !(state.capturing || state.busy || (guide && guide.active()) || (agent && agent.active()) || activeNudge || (assignment && assignment.showing()) || (tutor && tutor.showing()) || harness.active || selection || tour);
 }
 async function quietTick() {
   if (!nothingGoingOn()) return;
@@ -756,7 +763,7 @@ let rtShowing = null;
 let rtAutostartPending = false;
 let rtMilestonePending = 0;
 function rtFree() {
-  if (rtShowing || tour || selection || knotBusyWithSomething()) return false;
+  if (rtShowing || tour || selection || knotBusyWithSomething() || (tutor && tutor.showing())) return false;
   return !!(win && !win.isDestroyed() && win.isVisible());
 }
 // The person is at the computer: input in the last minute.
@@ -2203,6 +2210,8 @@ function stopEverything(why) {
   quietly('tasks', () => { if (tasks) for (const t of tasks.list()) if (['queued', 'preparing', 'running', 'verifying', 'needs_input'].includes(t.state)) tasks.cancel(t.id, why).catch(() => {}); });
   quietly('routine', () => { clearTimeout(rtRoutineTimer); rtRoutineTimer = null; rtRoutineRun++; rtRoutineLiveUntil = 0; });
   quietly('greeting', () => { clearTimeout(greetTimer); greetTimer = null; if (rtShowing) rtEnd('dismissed'); if (activeNudge) endNudge(why); });
+  // While something runs, Stop ends that and leaves the lesson to read; on a quiet card it closes it.
+  quietly('tutor', () => { if (tutor) tutor.stop(escBusy && ['button', 'esc', 'voice', 'menu', 'dashboard'].includes(why)); });
   quietly('assignment', () => { if (assignment && (assignment.isOn() || assignment.showing())) assignmentOff(); });
   quietly('guide', () => { if (guide && guide.active()) guide.dismiss(why); guideDismiss(why); });
   quietly('capture', () => setCapturing(false));
@@ -2502,6 +2511,8 @@ function applySettingsPatch(patch) {
   if (patch && Object.prototype.hasOwnProperty.call(patch, 'voice')) { try { const st = getVoice().status(); send('voice:state', st); if (st.installed) getVoice().warm(); } catch (_) { /* no voice */ } }
   // The speech model switch: off lets its memory go at once.
   if (patch && Object.prototype.hasOwnProperty.call(patch, 'speechModel')) { try { getParakeet().settingChanged(); } catch (_) { /* whisper answers */ } }
+  // Schoolwork: the card on screen follows a new rule, text size or voice at once.
+  if (tutor && patch && Object.prototype.hasOwnProperty.call(patch, 'tutor')) tutor.refresh();
   // The dictation switch: the probe starts or stops watching the Win keys at once.
   if (patch && Object.prototype.hasOwnProperty.call(patch, 'dictation')) { applyProbeBase(); routeLog('dictation ' + (dictationOn() ? 'on' : 'off') + ' (' + dictWhy() + ')'); }
   if (STANDALONE) {
@@ -2668,6 +2679,7 @@ function registerIpc() {
     else guideDismiss(reason);
   });
   companionIpc.on('companion:stop', () => stopEverything('button'));
+  companionIpc.on('companion:tutor', (event, p) => { if (isTrustedCompanionWebContents(event.sender)) tutorCard(p); });
   companionIpc.on('companion:guide:warm', () => warmGuideBrain());
   companionIpc.on('companion:guide:dismiss', (_e, p) => {
     if (rtShowing) rtEnd('dismissed');
@@ -2735,6 +2747,7 @@ function registerIpc() {
       // The typed answer to "What do you open first every day?", and the typed
       // words about routines and watches, whether or not quick commands are on.
       if (!(agent && agent.active())) {
+        if (tutorFromWords(p.text, p.source || 'typed', Date.now())) return;
         if (morningAskPending() && await morningAnswer(p.text, p.source || 'typed', Date.now())) return;
         if (await routineFromWords(p.text, p.source || 'typed', Date.now())) return;
         if (await watchFromWords(p.text, p.source || 'typed', Date.now())) return;
@@ -4069,6 +4082,10 @@ let assignmentTimer = null;
 let assignmentPulseTimer = null;
 let problemGate = null;
 let assignmentBubbleRect = null;
+let tutorRect = null;            // the lesson card, the same way
+// What of ours lies over the homework. A capture that leaves our window out has nothing to paint
+// over; from macOS 15.4 the system captures it all the same, so there the card is always painted out.
+function homeworkRect() { return (tutorRect && (IS_MAC || !captureHidden()) ? tutorRect : null) || assignmentBubbleRect; }
 let hintRect = null;             // the Knot's hint box, in screen DIPs, masked out of model screenshots
 let knotPanelRect = null;        // the hover panel beside the free Knot, the same way
 let assignmentPaintId = 0;
@@ -4099,9 +4116,10 @@ function getAssignment() {
       const buf = cap.image.resize({ width: FRAME_W, height: FRAME_H, quality: 'good' }).toBitmap();
       if (buf.length < FRAME_W * FRAME_H * 4) return null;
       const cells = grayCells(buf, FRAME_W, FRAME_H);
-      if (assignmentBubbleRect) {
+      const ours = homeworkRect();
+      if (ours) {
         const b = cap.display.bounds;
-        const box = imageRect(assignmentBubbleRect, { x: b.x, y: b.y }, { width: b.width, height: b.height }, { width: FRAME_W, height: FRAME_H });
+        const box = imageRect(ours, { x: b.x, y: b.y }, { width: b.width, height: b.height }, { width: FRAME_W, height: FRAME_H });
         if (box) for (let y = box.y; y < box.y + box.height; y++) for (let x = box.x; x < box.x + box.width; x++) cells[y * FRAME_W + x] = 0;
       }
       // The Knot's own corner is not the screen: with protection off it is in
@@ -4115,7 +4133,7 @@ function getAssignment() {
       for (let y = y0; y < y0 + mh; y++) for (let x = x0; x < x0 + mw; x++) cells[y * FRAME_W + x] = 0;
       return { cells };
     },
-    capture: (opts = {}) => captureAssignment({ foreground: front, bubbleRect: assignmentBubbleRect, model: !!opts.model, captureDisplay: captureAssignmentDisplay, electron: { screen, nativeImage } }),
+    capture: (opts = {}) => captureAssignment({ foreground: front, bubbleRect: homeworkRect(), model: !!opts.model, captureDisplay: captureAssignmentDisplay, electron: { screen, nativeImage } }),
     warm: () => getReflex().warm(),
     observeLook: reason => observeLook(m => console.log('[assignment] ' + m), reason),
     ocr: (cap) => ocrJpeg(cap.jpeg, capturesDir(), textReader()),
@@ -4149,8 +4167,10 @@ function getAssignment() {
         return { x: (p.x - d.x) / d.width, y: (p.y - d.y) / d.height };
       } catch (_) { return null; }
     },
-    idle: () => Boolean(win && !win.isDestroyed() && win.isVisible()) && !(guide && guide.active()) && !selection && !harness.active,
+    idle: () => Boolean(win && !win.isDestroyed() && win.isVisible()) && !(guide && guide.active()) && !(tutor && tutor.working()) && !selection && !harness.active,
     send,
+    // The tutor reads the problem and puts it on the lesson card (src/tutor); this side only notices it.
+    onProblem: () => getTutor().notice(),
     paint: assignmentPaint,
     // Every solve is kept on this machine, so a wrong answer can be traced.
     record: (rec) => {
@@ -4232,6 +4252,7 @@ async function assignmentRoute(text, source) {
   if (!decision) return false;
   const kind = decision.intent;
   console.log('[assignment] command ' + JSON.stringify({ intent: kind, source: source || 'voice', confidence: decision.confidence, addressed: decision.addressed, ms: decision.ms, selectionOpen: !!selection, micHeld: !!ptt.held }));
+  const T = getTutor();
   if (kind === 'where_is') {
     if (!a.isOn()) return false;
     a.covered();
@@ -4245,9 +4266,10 @@ async function assignmentRoute(text, source) {
   // normal route (live 2026-10-13: "help me understand the problem on screen"
   // was logged not_for_me at confidence 0 and vanished).
   if (kind === 'not_for_me') { if (a.isOn() && OPEN_MIC && source !== 'typed') { restoreKnotStateAfterAssignment(); return true; } routeLog('assignment router passed on it'); return false; }
-  if (kind === 'unknown') { if (!a.isOn()) { routeLog('assignment router unsure, mode off: the ask goes on'); return false; } flash('Please say assignment mode, answers only, or repeat your question.', 4000); return true; }
+  if (kind === 'unknown') { if (!a.isOn()) { routeLog('assignment router unsure, mode off: the ask goes on'); return false; } routeLog('homework mode: not its words, the ask goes on'); return false; }
   if (['next', 'back', 'done'].includes(kind)) {
-    if (kind === 'done') a.action('solve-done'); else a.step(kind === 'back' ? -1 : 1);
+    if (!T.showing()) return false;
+    T.action(kind === 'done' ? 'close' : kind);
     restoreKnotStateAfterAssignment();
     return true;
   }
@@ -4256,19 +4278,107 @@ async function assignmentRoute(text, source) {
   console.log('[assignment] handoff ' + JSON.stringify({ selectionOpen: !!selection, micHeld: !!ptt.held, guideActive: !!(guide && guide.active()) }));
   // Turning the mode on reads the problem, and so does a question about it.
   if (!['mode_off', 'voice_off', 'voice_on', 'answers_only', 'walkthrough_on'].includes(kind)) sayAck('reading', source || 'voice', assignmentHeardAt);
-  if (kind === 'mode_on') assignmentOn(source).catch((e) => console.log('[assignment] ' + e.message));
-  else if (kind === 'mode_off') assignmentOff();
-  else if (kind === 'voice_off' || kind === 'voice_on') a.setVoice(kind === 'voice_on');
+  // The problem itself goes on the lesson card (src/tutor); the mode is what notices the next one.
+  if (kind === 'mode_on') { if (classifyAsk(text) === 'on') assignmentOn(source, { solve: false }).catch((e) => console.log('[assignment] ' + e.message)); T.help(); }
+  else if (kind === 'mode_off') { assignmentOff(); T.close(); }
+  else if (kind === 'voice_off' || kind === 'voice_on') { if (T.showing()) saveTutor({ voice: kind === 'voice_on' }); else a.setVoice(kind === 'voice_on'); }
   else if (kind === 'answers_only' || kind === 'walkthrough_on') {
     // "Walk me through it" with the mode off is the guide's phrase, after a
     // pointed answer or a selection (live 2026-11-03: it switched homework mode
     // on, which then read every window he opened). Only "walkthrough mode on"
     // starts the mode cold.
     if (kind === 'walkthrough_on' && !a.isOn() && !/mode/i.test(text)) { routeLog('walk me through: the guide, not homework mode'); return false; }
-    a.setStyle(kind === 'answers_only' ? 'answers' : 'walkthrough', source);
-    if (!a.isOn()) assignmentOn(source, { solve: false }).catch((e) => console.log('[assignment] ' + e.message));
+    if (!a.isOn() && /mode/i.test(text)) assignmentOn(source, { solve: false }).catch((e) => console.log('[assignment] ' + e.message));
+    if (kind === 'answers_only') tutorFull(); else T.help();
   }
-  else a.ask(text, source).catch((e) => console.log('[assignment] ' + e.message));
+  else if (wantsAnswer(text)) tutorFull(text);
+  else if (T.showing()) T.ask(text);
+  else T.help(text);
+  restoreKnotStateAfterAssignment();
+  return true;
+}
+
+// -------- the tutor: hints first, on a card beside the work (src/tutor) --------
+let tutor = null;
+function getTutor() {
+  if (tutor) return tutor;
+  tutor = new Tutor({
+    settings: () => store.getSettings().tutor,
+    front: () => getGuide().foreground(),
+    capture: async () => {
+      const cursor = getAssignment().d.cursor();
+      let cap = null;
+      try { cap = await getAssignment().d.capture({ model: true }); } catch (e) { console.log('[tutor] window capture: ' + e.message); }
+      // No window in front to cut out (a Mac without its eyes): the whole screen, our own things painted out.
+      if (!cap || !cap.dataUrl) cap = await guideCapture();
+      return cap && cap.dataUrl ? { dataUrl: cap.dataUrl, cursor } : null;
+    },
+    complete: ({ system, text, image, signal, onDelta }) => {
+      const llm = drawFakeBrain() || planLlm();
+      return llm.complete({ system, turns: [{ role: 'user', text }], imageDataUrl: image, effort: image ? 'medium' : 'low', ...(image ? { model: solveModelFor('checker') } : {}), signal, onDelta });
+    },
+    send: (channel, payload) => { send(channel, payload); if (channel === 'tutor:view') tutorShown(payload); },
+    stopVoice: () => hushSpeech('tutor'),
+    mark: tutorMark,
+    record: (rec) => { getLedger().record({ feature: 'solve', provider: planLlm().provider, outcome: rec.outcome, ms: rec.ms, note: 'tutor ' + rec.kind + ', ' + rec.rule }); if (rec.outcome === 'ok') noteWin('solve'); },
+    log: (m) => console.log('[tutor] ' + m),
+  });
+  return tutor;
+}
+let tutorMarked = false;
+function tutorShown(view) {
+  if (!view) tutorRect = null;
+  if (tutorMarked && (!view || view.phase !== 'checked')) { tutorMarked = false; send('guide:marks:clear', { sessionId: 'tutor', why: 'card' }); }
+}
+// Their first wrong line, marked where it is written, when something here can read the screen's words.
+async function tutorMark(line) {
+  if (!getGuide().drawOn()) return;
+  const gen = tutor.gen, cap = await guideCapture(), words = cap ? await guideWords(cap) : null;
+  if (!words || gen !== tutor.gen || !tutor.showing()) return;
+  const originPhys = screenPoints().dipToScreen({ x: cap.display.bounds.x, y: cap.display.bounds.y });
+  const m = resolveMark({ shape: 'wrong', target: { kind: 'words', text: line } }, { elements: [], ocr: words, cap, originPhys });
+  if (!m) { routeLog('tutor: could not place the wrong line'); return; }
+  tutorMarked = true;
+  const bright = captureBrightness(cap, m.rects[0]);
+  send('guide:marks', { sessionId: 'tutor', sid: null, marks: [{ shape: m.shape, rects: m.rects.map(physRectToWindow), verified: m.verified, light: bright != null && bright > 0.55 }] });
+}
+function saveTutor(patch) { applySettingsPatch({ tutor: { ...store.getSettings().tutor, ...patch } }); }
+// "Just the answer": the whole working, where the class allows it.
+function tutorFull(question) { const t = getTutor(); if (!t.action('full')) { if (!t.showing() || !t.lesson) t.help(question || '', { want: 'full' }); } }
+// The card's own buttons and question box, and where it sits.
+function tutorCard(p) {
+  if (!p || typeof p !== 'object' || !isOn()) return;
+  if (p.action === 'rect') {
+    const r = p.rect;
+    if (!r) { tutorRect = null; return; }
+    if (!win || win.isDestroyed() || !['x', 'y', 'w', 'h'].every((k) => Number.isFinite(r[k])) || r.w <= 0 || r.h <= 0) return;
+    const b = win.getBounds();
+    tutorRect = { x: b.x + r.x, y: b.y + r.y, w: Math.min(b.width, r.w), h: Math.min(b.height, r.h) };
+    return;
+  }
+  if (p.action === 'voice') { const on = store.getSettings().tutor?.voice === false; if (!on) hushSpeech('tutor'); saveTutor({ voice: on }); return; }
+  if (p.action === 'settings') { if (hooks.showSettings) hooks.showSettings('schoolwork'); return; }
+  if (typeof p.action === 'string') { noteAsk(); getTutor().action(p.action, typeof p.text === 'string' ? p.text.slice(0, 500) : undefined); }
+}
+// "Check my work", "give me a hint", and while a lesson is up "next step" or "why is that?".
+// Read by code, before anything that would look for a control to point at. true = taken.
+function tutorFromWords(text, source, heardAt) {
+  if ((agent && agent.active()) || tour || selection) return false;
+  const t = getTutor();
+  if (t.hearClass(text)) return true;
+  const w = tutorWords(text, { showing: t.showing(), kept: t.kept() });
+  if (!w) return false;
+  if (guidePointing() && ['next', 'back', 'close'].includes(w.act)) return false;
+  // The open mic hears the whole room: a question there may be for someone else.
+  if (w.act === 'ask' && openMicSource(source)) return false;
+  routeLog('-> tutor ' + w.act + ': "' + String(text).slice(0, 80) + '"');
+  noteAsk();
+  const reads = ['check', 'help', 'nextproblem'].includes(w.act);
+  if (reads) { releaseAssignmentSelection(); sayAck('reading', source, heardAt); }
+  if (w.act === 'check') t.check(); else if (w.act === 'reopen') t.reopen(); else if (w.act === 'ask') t.ask(w.text);
+  else if (w.act === 'help') { if (wantsAnswer(w.text)) t.help(w.text, { want: 'full' }); else t.help(w.text); }
+  else if (w.act === 'full') tutorFull(); else t.action(w.act);
+  restoreKnotStateAfterAssignment();
   return true;
 }
 
@@ -4311,6 +4421,7 @@ function overlayMasks() {
     const km = KNOT_MASK_DIP * Math.max(1, KNOT_SCALE[knotSize()] || 1);
     if (knotAt) masks.push(rect(b.x + knotAt.x - km, b.y + knotAt.y - km, b.x + knotAt.x + km, b.y + knotAt.y + km));
     if (assignmentBubbleRect) masks.push(rect(assignmentBubbleRect.x, assignmentBubbleRect.y, assignmentBubbleRect.x + assignmentBubbleRect.w, assignmentBubbleRect.y + assignmentBubbleRect.h));
+    if (tutorRect) masks.push(rect(tutorRect.x, tutorRect.y, tutorRect.x + tutorRect.w, tutorRect.y + tutorRect.h));
     if (hintRect) masks.push(rect(hintRect.x, hintRect.y, hintRect.x + hintRect.w, hintRect.y + hintRect.h));
     if (knotPanelRect) masks.push(rect(knotPanelRect.x, knotPanelRect.y, knotPanelRect.x + knotPanelRect.w, knotPanelRect.y + knotPanelRect.h));
   } catch (_) { /* a display went away mid-read */ }
@@ -4770,7 +4881,7 @@ function getListener() {
         routeUtterance(text, 'voice', meta.heardAt, meta.seg);
         return true;
       },
-      onPartial: (text, meta) => { showHeard(text); if (ptt.heldText || heardBack(text) || selection || assignment?.isOn() || classifyAsk(text, false)) return; if (morningAskPending() || layerWords(text)) return; if (parseRecallAsk(text)) { warmRecallBrain(); return; } earlyGuideRead(text, 'voice'); if (!state.busy && !ownPath(text) && !handsClaims(text) && !handsFollowUp(text) && !(agent && agent.active())) getReflex().handle(text, { final: false, uttId: meta && meta.seg, keyed: !OPEN_MIC }).catch(() => {}); },
+      onPartial: (text, meta) => { showHeard(text); if (ptt.heldText || heardBack(text) || selection || assignment?.isOn() || classifyAsk(text, false)) return; if (tutorWords(text, { showing: Boolean(tutor && tutor.showing()) })) return; if (morningAskPending() || layerWords(text)) return; if (parseRecallAsk(text)) { warmRecallBrain(); return; } earlyGuideRead(text, 'voice'); if (!state.busy && !ownPath(text) && !handsClaims(text) && !handsFollowUp(text) && !(agent && agent.active())) getReflex().handle(text, { final: false, uttId: meta && meta.seg, keyed: !OPEN_MIC }).catch(() => {}); },
       // Names whisper should know: the product, and the people and courses in memory.
       vocabulary: () => whisperVocabulary(),
       // The optional engine for finished sentences; nothing changes until it is on and loaded.
@@ -5330,7 +5441,7 @@ function sayShort(line, source, heardAt, what) {
 // that the word answers (a walkthrough winds up on "thanks", a card waits
 // for a yes or no), in which case it goes the old way.
 function knotBusyWithSomething() {
-  return Boolean((guide && guide.active()) || (agent && (agent.active() || agent.asking())) || activeNudge || (assignment && assignment.showing()) || harness.active || state.busy);
+  return Boolean((guide && guide.active()) || (agent && (agent.active() || agent.asking())) || activeNudge || (assignment && assignment.showing()) || (tutor && tutor.working()) || harness.active || state.busy);
 }
 
 // -------- the acknowledgement --------
@@ -6080,6 +6191,8 @@ async function routeUtterance(text, source, heard, uttId, assignmentAlreadyCheck
   // "Good job", "thanks", "that was fast": one word back, no model. More words
   // after it ("thanks, now open Word") drop the small talk and route the rest.
   { const st = knotBusyWithSomething() ? null : smallTalk(text); if (st) { if (!st.rest) { sayShort(st.line, source, heardAt, 'small talk'); return; } routeLog('small talk dropped, rest "' + st.rest.slice(0, 80) + '"'); text = st.rest; } }
+  // "Check my work", "give me a hint": the tutor and its lesson card.
+  if (tutorFromWords(text, source || 'voice', heardAt)) return;
   // "Remember how I did that", "do my morning routine", "stop doing that every
   // morning", "watch my Gmail for OA", "stop watching for OA": routines and
   // watches, read by code. Ahead of the stop check below, which would take

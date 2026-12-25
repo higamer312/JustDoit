@@ -262,7 +262,7 @@ test('the voice serves ready-made lines from the files and makes them at install
 test('the reply after an ack queues behind it; without an ack a new reply still cuts in', () => {
   const body = ui.slice(ui.indexOf('  let companionVoiceEnabled ='), ui.indexOf('  async function runMode('));
   const spoken = []; let cancels = 0;
-  const ctx = { settings: { speakReplies: true }, pttHeld: false, voice: null, plainify: (t) => t, Date,
+  const ctx = { window: {}, settings: { speakReplies: true }, pttHeld: false, voice: null, plainify: (t) => t, Date,
     SpeechSynthesisUtterance: function (t) { this.text = t; }, speechSynthesis: { cancel() { cancels++; }, speak: (u) => spoken.push(u) },
     nus: { on() {} }, syncKnotUi() {}, setTimeout, clearTimeout };
   vm.runInNewContext(body, ctx);

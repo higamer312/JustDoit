@@ -17,3 +17,13 @@
   State colours live in `companion/renderer/knot-spec.js`; a test keeps the CSS equal to them.
 - Keep `LICENSE`, `THIRD-PARTY.md` and the credit to the original in the README and in Settings.
 - Tests: `npm test`. Run the app without its first hello: `npm run smoke`.
+
+## The tutor
+
+- `companion/src/tutor/` is homework help: `rules.js` (school levels, what each class allows), `request.js` (what
+  the AI is asked), `leak.js` (cuts a hint that gives the answer away), `words.js` (what a student says to it),
+  `session.js` (one problem, one hint at a time). `companion/renderer/lesson-card.js` draws the card and
+  `companion/home/schoolwork.js` the settings.
+- The answer stays in the main process. The card is sent only what was asked for and what the class rule allows, so
+  never send a whole lesson to a window. `companion/test/tutor.test.js` works a full problem set to check this.
+- Homework mode (`companion/src/guide/assignment.js`) only notices the next problem and hands it to the tutor.

@@ -133,6 +133,8 @@ const DEFAULTS = {
   // Date (YYYY-MM-DD) the proactive daily line was last shown, so it fires
   // once per day and never nags.
   lastDailyLine: '',
+  // Schoolwork (src/tutor/rules.js): school level, the rule for each class, reading aloud, text size.
+  tutor: { ...require('./tutor/rules').DEFAULTS },
   // The off switch (menu bar icon, or Settings). Off stays off across launches
   // until the person turns it back on. pausedUntil: off, but only until then (ms).
   companionEnabled: true,

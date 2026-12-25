@@ -25,6 +25,7 @@ if (!app.requestSingleInstanceLock()) { app.quit(); return; }
 require('../companion/src/lag').install({ version: app.isPackaged ? app.getVersion() : 'dev' });
 let home = null, companion = null, folders = null, databaseReady = false;
 const { VOICES } = require('../companion/src/voice/catalog');
+const school = require('../companion/src/tutor/rules');
 const { createAutostart, isLoginLaunch } = require('./autostart');
 // A second copy the person started (the shortcut, with Nus already in the tray) opens the dashboard
 // and is a real action. One that Windows started at sign-in is neither: it is ignored (src/autostart.js).
@@ -97,7 +98,8 @@ function publicSettings() {
   const s = store.getSettings();
   let dictation = { on: false, why: '', keys: 'Ctrl + Win' };
   try { if (companion && companion.dictation) dictation = companion.dictation(); } catch (_) { /* the switch shows off */ }
-  return { ...s, openMic: s.openMic ?? (process.env.NUS_REFLEX_OPENMIC === '1'), _dictation: dictation };
+  return { ...s, openMic: s.openMic ?? (process.env.NUS_REFLEX_OPENMIC === '1'), _dictation: dictation,
+    tutor: school.normalize(s.tutor), _school: { levels: school.LEVELS, rules: school.RULES, maxClasses: school.MAX_CLASSES } };
 }
 // Start with Windows: a login item that runs this exe with --autostart, under one fixed name
 // (src/autostart.js). Only a packaged build registers one; a dev run would register electron.exe.
@@ -117,6 +119,8 @@ function settingsPatch(patch) {
   if (typeof patch.startWithWindows === 'boolean') clean.startWithWindows = patch.startWithWindows;
   // Dictation (Ctrl + Win): set here, it wins over the install's half of the 0.1.37 test.
   if (typeof patch.dictation === 'boolean') clean.dictation = patch.dictation;
+  // Schoolwork: level, rules, text size. Only what rules.js knows is ever kept.
+  if (patch.tutor && typeof patch.tutor === 'object') clean.tutor = school.normalize({ ...store.getSettings().tutor, ...patch.tutor });
   // The feed titles the focus guard closes: short words, at most 20, deduplicated.
   if (Array.isArray(patch.focusGuardFeeds) || typeof patch.focusGuardFeeds === 'string') clean.focusGuardFeeds = normalizeFeeds(patch.focusGuardFeeds);
   // The voice: the system one, '' for the one the app ships with, or a named one (companion/src/voice/catalog.js).

@@ -49,6 +49,9 @@ After you turn on the screen permission, macOS offers **Quit & Reopen**. Choose 
 Hold **Option+Shift+Space**, ask something about what is on your screen, and let go. Or click Pip and type.
 To use other keys, open **Settings**, **Talking with Pip**, press **Change**, and press the new keys.
 
+For homework, say "help me with this problem". Pip gives one hint at a time on a card beside your work. Say "check my
+work" to have your own lines checked. Set your level and what each class allows in **Settings**, **Schoolwork**.
+
 ## Stop it, pause it, turn it off
 
 | To do this | Do this |
