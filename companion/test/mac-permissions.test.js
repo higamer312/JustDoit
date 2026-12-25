@@ -18,7 +18,7 @@ test('the card: a switch each, what it is for, and Allow beside each one still o
   assert.equal(c.step, T.STEP.mic, 'on the microphone card\'s number, which the Mac skips: the dots do not move');
   assert.equal(c.of, T.OF);
   assert.deepEqual(words(c), ['screen: [tour-perm-screen]', 'microphone: [tour-perm-microphone]', 'accessibility: [tour-perm-accessibility]']);
-  assert.match(c.rows[1].why, /only while you hold the keys/i, 'the microphone is for the talk key, never a room mic');
+  assert.match(c.rows[1].why, /only when you press the talk keys/i, 'the microphone is for the talk key, never a room mic');
   assert.match(c.rows[2].why, /^Optional\./);
   assert.deepEqual(c.rows.map((r) => r.next), [true, false, false], 'one at a time, the screen first');
   assert.ok(c.rows.every((r) => !r.steps.length), 'no steps before macOS has been asked');

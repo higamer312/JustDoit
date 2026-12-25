@@ -280,7 +280,7 @@ function card(step, info = {}) {
 const PERMS = [
   { id: 'screen', label: 'Screen Recording', why: "So Pip can see the problem you're asking about.",
     steps: ['In the list that opened, find Just Click and turn its switch on.', 'macOS offers Quit & Reopen. Press it, and I carry on from here.'] },
-  { id: 'microphone', label: 'Microphone', why: 'So you can talk instead of type. Listens only while you hold the keys.',
+  { id: 'microphone', label: 'Microphone', why: 'So you can talk instead of type. Listens only when you press the talk keys.',
     steps: ['In the list that opened, find Just Click and turn its switch on.'] },
   { id: 'accessibility', label: 'Accessibility', why: 'Optional. So Pip can click and type when you say yes.', optional: true,
     steps: ['In the list that opened, find Just Click and turn its switch on. macOS may ask for your Mac password.', 'Already on from an earlier copy? Turn it off, then on again.'] },

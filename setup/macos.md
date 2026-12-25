@@ -4,7 +4,7 @@ About ten minutes. Do the steps in order.
 
 ## 1. Check your Mac
 
-Apple menu, **About This Mac**. You need a chip that starts with **Apple M** and macOS 12 or newer.
+Apple menu, **About This Mac**. You need a chip that starts with **Apple M** and macOS 13 or newer.
 
 ## 2. Install Just Click
 
@@ -17,32 +17,32 @@ Apple menu, **About This Mac**. You need a chip that starts with **Apple M** and
 
 Only do this for a copy you got from the Just Click page itself. You do it once for each new version.
 
-## 3. Pick what Pip runs on
+## 3. Give it permission
 
-Open **Settings**, **What Pip runs on**, and set up one of these:
+When Just Click first opens, Pip shows the first three on one card, with the steps for each. Press **Allow**, turn on Just Click in the list that opens, and the card moves to the next one. To see it again, click Pip in the menu bar, then **Mac permissions**. You can change your mind later in **System Settings**, **Privacy & Security**.
+
+| Permission | What it is for | If you say no |
+|---|---|---|
+| Screen & System Audio Recording | Seeing what you ask about | Pip answers without seeing your screen |
+| Microphone | Hearing your question when you press the talk key | You can still type |
+| Accessibility | Clicking and typing, only when you ask Pip to do something for you | Pip still answers and points |
+| Automation (TextEdit) | The short hello on the first start | The hello is skipped |
+
+After you turn on the screen permission, macOS offers **Quit & Reopen**. Choose it.
+
+## 4. Pick what Pip runs on
+
+Pip asks for this next. You can also open **Settings**, **What Pip runs on**, at any time. Set up one of these:
 
 | Choice | What you need |
 |---|---|
-| Claude Code | A paid Claude plan, and macOS 13 or newer |
+| Claude Code | A paid Claude plan |
 | ChatGPT Codex | A ChatGPT plan |
 | Free, with OpenCode | Nothing. The free models change and have limits |
 
 1. Click **Install**. Terminal opens and shows the official command. Press Return to run it.
 2. Back in Just Click, click **Sign in** and finish in your browser. OpenCode has no sign-in.
 3. Click **Test it**.
-
-## 4. Give it permission
-
-Pip shows the first three on one card, with the steps for each. Press **Allow**, turn on Just Click in the list that opens, and the card moves to the next one. To see it again, click Pip in the menu bar, then **Mac permissions**. You can change your mind later in **System Settings**, **Privacy & Security**.
-
-| Permission | What it is for | If you say no |
-|---|---|---|
-| Screen & System Audio Recording | Seeing what you ask about | Pip answers without seeing your screen |
-| Microphone | Hearing your question while you hold the talk key | You can still type |
-| Accessibility | Clicking and typing, only when you ask Pip to do something for you | Pip still answers and points |
-| Automation (TextEdit) | The short hello on the first start | The hello is skipped |
-
-After you turn on the screen permission, macOS offers **Quit & Reopen**. Choose it.
 
 ## 5. Try it
 
