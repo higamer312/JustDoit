@@ -61,18 +61,20 @@ test('the idle unload is five minutes', () => {
   assert.equal(PARAKEET_IDLE_UNLOAD_MS, 5 * 60 * 1000);
 });
 
-test('unset means Parakeet now; only "whisper" or NUS_PARAKEET=0 keeps Whisper, and none of them download on a press', async () => {
+test('only a yes turns Parakeet on: unset keeps Whisper even with a copy on disk, and nothing downloads on a press', async () => {
   let fetched = 0;
   const fetchFn = async () => { fetched++; };
-  // Unset and installed: Parakeet loads (the default from 0.1.31).
+  const chosen = rig({ fetchFn });
+  assert.equal(await chosen.p.warm(), true);
+  assert.equal(chosen.p.ready(), true);
+  chosen.p.close();
+  // Never chosen (an earlier build fetched it by itself): the files stay, unused.
   const unset = rig({ speechModel: null, fetchFn });
-  assert.equal(await unset.p.warm(), true);
-  assert.equal(unset.p.ready(), true);
-  unset.p.close();
-  // Off, not installed, or the env switch: no worker.
+  assert.deepEqual([unset.p.status().on, unset.p.status().installed], [false, true]);
+  // Never chosen, off, not installed, or the env switch: no worker.
   const old = process.env.NUS_PARAKEET;
   try {
-    for (const r of [rig({ speechModel: 'whisper', fetchFn }), rig({ installed: false, fetchFn }), (() => { process.env.NUS_PARAKEET = '0'; return rig({ speechModel: null, fetchFn }); })()]) {
+    for (const r of [unset, rig({ speechModel: 'whisper', fetchFn }), rig({ installed: false, fetchFn }), (() => { process.env.NUS_PARAKEET = '0'; return rig({ fetchFn }); })()]) {
       assert.equal(await r.p.warm(), false);
       assert.equal(r.p.ready(), false);
       await assert.rejects(r.p.transcribe(Buffer.alloc(4)), /not loaded/);
@@ -87,15 +89,17 @@ test('unset means Parakeet now; only "whisper" or NUS_PARAKEET=0 keeps Whisper, 
 test('autoInstall: fetches once in the background when chosen and missing; never when off, present, or already fetching; never throws', async () => {
   const okHash = async () => PARAKEET_MODEL.sha256;
   let fetched = 0;
-  const r2 = rig({ speechModel: null, installed: false, fetchFn: async (url, file) => { fetched++; fs.writeFileSync(file, 'archive'); }, hashFn: okHash, unpackFn: async () => writeModel(r2.userData) });
+  const r2 = rig({ installed: false, fetchFn: async (url, file) => { fetched++; fs.writeFileSync(file, 'archive'); }, hashFn: okHash, unpackFn: async () => writeModel(r2.userData) });
   await Promise.all([r2.p.autoInstall(), r2.p.autoInstall()]);
   assert.equal(fetched, 1, 'two calls, one download');
   assert.equal((await r2.p.autoInstall()).installed, true);
   assert.equal(fetched, 1, 'present: nothing more');
-  const off = rig({ speechModel: 'whisper', installed: false, fetchFn: async () => { fetched++; } });
-  await off.p.autoInstall();
-  assert.equal(fetched, 1, 'off: no download');
-  const broken = rig({ speechModel: null, installed: false, fetchFn: async () => { throw new Error('offline'); } });
+  for (const speechModel of ['whisper', null]) {
+    const off = rig({ speechModel, installed: false, fetchFn: async () => { fetched++; } });
+    await off.p.autoInstall();
+    assert.equal(fetched, 1, 'off, or never chosen: no download');
+  }
+  const broken = rig({ installed: false, fetchFn: async () => { throw new Error('offline'); } });
   const st = await broken.p.autoInstall();
   assert.equal(st.installed, false, 'a failed download is a status, not a throw');
   const main = read('companion/index.js');
@@ -322,7 +326,7 @@ test('the setting, the Settings row and the talk key are wired through', () => {
 test('autoInstall: a file that fails its hash is not fetched again by itself for the same pin; the switch still can, and a new pin clears it', async () => {
   let fetched = 0;
   const badHash = async () => 'f'.repeat(64);
-  const r = rig({ speechModel: null, installed: false, fetchFn: async (url, file) => { fetched++; fs.writeFileSync(file, 'archive'); }, hashFn: badHash });
+  const r = rig({ installed: false, fetchFn: async (url, file) => { fetched++; fs.writeFileSync(file, 'archive'); }, hashFn: badHash });
   await r.p.autoInstall();
   assert.equal(fetched, 1);
   await r.p.autoInstall();

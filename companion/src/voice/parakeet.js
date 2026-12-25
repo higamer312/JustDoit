@@ -1,6 +1,6 @@
 'use strict';
-// NVIDIA Parakeet v3, the engine for finished sentences (the default from
-// 0.1.31; Settings can turn it off). The
+// NVIDIA Parakeet v3, an optional engine for finished sentences: off, and never
+// downloaded, until the person turns it on in Settings (Aarish, 2026-12-24). The
 // model is a one-time download (pinned file, checked by hash), kept under
 // userData, and until it is there, or if it is switched off, whisper answers
 // exactly as before. Off or not installed there is no worker and no memory.
@@ -62,10 +62,9 @@ function createParakeet({ userData, root, settings, log = () => {}, spawnFn = sp
   const dir = path.join(home, model.folder);
   let worker = null, loaded = false, loading = null, idleTimer = null, seq = 0, decoding = null, downloading = null, loadFailures = 0;
 
-  // The default from 0.1.31 (Pranav 2026-11-20, "just switch to parakeet"): unset
-  // means Parakeet; only an explicit 'whisper' (the Settings switch off) or
-  // NUS_PARAKEET=0 keeps Whisper writing down finished sentences.
-  function chosen() { const s = settings.get(); return process.env.NUS_PARAKEET !== '0' && !(s && s.speechModel === 'whisper'); }
+  // Only a yes from the person counts: unset means Whisper, which comes with the app.
+  // A copy an earlier build downloaded by itself stays on disk, unused, until then.
+  function chosen() { const s = settings.get(); return process.env.NUS_PARAKEET !== '0' && Boolean(s && s.speechModel === 'parakeet'); }
   function installed() {
     return Object.entries(model.files).every(([name, size]) => {
       try { return fs.statSync(path.join(dir, name)).size === size; } catch (_) { return false; }
@@ -84,8 +83,8 @@ function createParakeet({ userData, root, settings, log = () => {}, spawnFn = sp
   }
   function announce() { try { onState(status()); } catch (_) { /* a listener, never a failure */ } }
 
-  // The download without a click, now that Parakeet is the default: once per
-  // start, in the background, only while it is chosen and not yet there. Whisper
+  // The download without a click, for someone who chose Parakeet and whose files
+  // are gone: once per start, in the background. Whisper
   // answers everything until it lands. Never throws; a dropped connection waits
   // for the next start. A file that fails its hash is not fetched again by
   // itself for the same pin: upstream re-uploaded this model on 2026-11-07, and

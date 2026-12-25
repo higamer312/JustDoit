@@ -118,7 +118,7 @@ jobs:
         run: node scripts/fetch-voice.js
 
       - name: Mac tests
-        run: node --test companion/test/mac-hands.test.js companion/test/mac-beta.test.js companion/test/screen-points.test.js companion/test/whisper-runnable.test.js companion/test/tour.test.js companion/test/listen.test.js companion/test/listen-resident.test.js
+        run: node --test companion/test/mac-hands.test.js companion/test/mac-beta.test.js companion/test/mac-dictation.test.js companion/test/mac-release.test.js companion/test/screen-points.test.js companion/test/whisper-runnable.test.js companion/test/tour.test.js companion/test/listen.test.js companion/test/listen-resident.test.js
 
       - name: Whole test suite (report only; some tests are Windows-shaped)
         continue-on-error: true

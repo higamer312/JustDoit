@@ -31,6 +31,7 @@ body.settings-view main > header { max-width: 680px; margin-left: auto; margin-r
 .settings .key-live.recording { color: var(--jc-highlight); }
 .settings #mic-note { display: block; margin: 6px 0; }
 .settings .memory-import { margin: 12px 0; }
+.settings .memory-import[hidden] { display: none; }
 
 /* What Pip runs on: one tile a plan. Ivory edge: the one in use. */
 .plan-list { display: flex; flex-direction: column; gap: 12px; margin: 14px 0; }

@@ -23,6 +23,10 @@ const VK = { control: 17, lcontrol: 162, rcontrol: 163, alt: 18, lalt: 164, ralt
 const WIN_VKS = [VK.lwin, VK.rwin];
 const DICTATE_KEYS = 'Control+Win';
 const DICTATE_KEYCAPS = ['Ctrl', 'Win'];
+// A Mac has no Win key and no probe to watch two modifiers held alone, so there it is an ordinary
+// global shortcut: the talk key's Option+Shift with D for dictation. macOS uses neither of these
+// itself (support.apple.com/102650); the second is for a Mac where another app holds the first.
+const MAC_DICTATE_KEYS = ['Alt+Shift+D', 'Control+Shift+D'];
 // The split: half of installs, from the install id, so the server can work out
 // the same half from the install_id it already stores (no new prop is sent).
 // SQL twin: get_byte(sha256(convert_to(install_id || '|dictate-0137', 'UTF8')), 0) % 2 = 0.
@@ -121,6 +125,32 @@ function focusTakesText(f, opts) {
   if (web && second && !blind) return { text: 'no', why: 'no box in focus (' + type + ')' };
   return { text: 'unknown', why: type || 'no focus', retry: web && !second };
 }
+// The same question on a Mac, from the Swift helper's 'ax.focused' (role and frame, never the text).
+// Only plain controls are a no: web apps and Electron describe their boxes loosely, and here the
+// person pressed three keys on purpose, so anything unclear goes ahead.
+const MAC_TEXT_ROLES = ['AXTextField', 'AXTextArea', 'AXComboBox', 'AXSearchField'];
+const MAC_NEVER_ROLES = ['AXButton', 'AXCheckBox', 'AXRadioButton', 'AXPopUpButton', 'AXMenuButton', 'AXMenuItem', 'AXMenuBarItem', 'AXSlider', 'AXImage', 'AXLink'];
+function macFocusTakesText(r, selfPid) {
+  if (!r || typeof r !== 'object') return { text: 'unknown', why: 'no answer' };
+  const el = r.element;
+  if (r.secureInput || (el && el.isPassword)) return { text: 'no', why: 'password' };
+  if (!el) return { text: 'unknown', why: 'no focus' };
+  if (selfPid && Number(el.pid) === Number(selfPid)) return { text: 'ours', why: 'nus in front' };
+  if (MAC_TEXT_ROLES.includes(el.role)) return { text: 'yes', why: el.role };
+  if (MAC_NEVER_ROLES.includes(el.role)) return { text: 'no', why: el.role };
+  return { text: 'unknown', why: el.role || 'no role' };
+}
+// The Mac helper types nothing while a key is down, and letting go of Option ends a dictation with
+// Shift often still held. So a refusal before the first character is asked again for a moment.
+async function pasteWhenLetGo(request, { stillOn = () => true, waitMs = 150, maxMs = 4000, now = () => Date.now(), wait = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  const until = now() + maxMs;
+  for (;;) {
+    const r = await request();
+    if (!(r && r.stopped === 'person' && !r.chars) || now() >= until) return r;
+    await wait(waitMs);
+    if (!stillOn()) return { ok: false, how: 'none', error: 'stopped' };
+  }
+}
 // Does this verdict start a dictation? tourDictating: the tour's dictation card is up.
 function gateOpens(verdict, tourDictating) {
   const t = verdict && verdict.text;
@@ -146,8 +176,8 @@ function textToPaste(text, target, prev, now) {
 // that was Nūs itself (a tour card, the dashboard), the window behind it.
 // fg: the probe's answer for the front window, behind: its answer ignoring our pid.
 function pickTarget(fg, behind, selfPid) {
-  if (fg && fg.hwnd && Number(fg.pid) !== Number(selfPid)) return { hwnd: fg.hwnd, process: fg.process || '', title: fg.title || '', behindSelf: false };
-  if (behind && behind.hwnd && Number(behind.pid) !== Number(selfPid)) return { hwnd: behind.hwnd, process: behind.process || '', title: behind.title || '', behindSelf: true };
+  if (fg && fg.hwnd && Number(fg.pid) !== Number(selfPid)) return { hwnd: fg.hwnd, pid: fg.pid, process: fg.process || '', title: fg.title || '', behindSelf: false };
+  if (behind && behind.hwnd && Number(behind.pid) !== Number(selfPid)) return { hwnd: behind.hwnd, pid: behind.pid, process: behind.process || '', title: behind.title || '', behindSelf: true };
   return null;
 }
 
@@ -172,4 +202,4 @@ function checkLine(d) {
   });
 }
 
-module.exports = { VK, WIN_VKS, DICTATE_KEYS, DICTATE_KEYCAPS, ARM_SALT, TAP_MS, MAX_MS, JOIN_MS, armOf, enabled, why, createDictateChord, focusTakesText, gateOpens, tidy, textToPaste, pickTarget, outcomeOf, checkLine };
+module.exports = { VK, WIN_VKS, DICTATE_KEYS, DICTATE_KEYCAPS, MAC_DICTATE_KEYS, ARM_SALT, TAP_MS, MAX_MS, JOIN_MS, armOf, enabled, why, createDictateChord, focusTakesText, macFocusTakesText, pasteWhenLetGo, gateOpens, tidy, textToPaste, pickTarget, outcomeOf, checkLine };
