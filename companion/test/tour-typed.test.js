@@ -29,7 +29,7 @@ test('the typed cards wait for what they ask for, whether or not a microphone wo
   assert.equal(T.hearFor(T.STEP.questions), 'q1');
   assert.equal(T.hearFor(T.STEP.mic), null);
   const key = T.card(T.STEP.key, { caps: typedCaps });
-  assert.deepEqual(key.input, { action: 'tour-name', placeholder: 'Your name', label: 'Continue' });
+  assert.deepEqual(key.input, { action: 'tour-name', placeholder: 'Your name' });
   assert.match(key.body, /type your name/);
   const q = T.card(T.STEP.questions, { caps: typedCaps });
   assert.equal(q.input.action, 'tour-answer');
@@ -90,7 +90,7 @@ test('the hello line is spoken, in our voice, and the log says how (Pranav\'s tr
 
 test('the name card always offers typing, even with a working microphone, and a typed name corrects a misheard one', () => {
   const spoken = T.card(T.STEP.key, { caps: Object.assign({}, typedCaps, { whisper: true }) });
-  assert.deepEqual(spoken.input, { action: 'tour-name', placeholder: 'Or type your name', label: 'Continue' });
+  assert.deepEqual(spoken.input, { action: 'tour-name', placeholder: 'Or type your name' });
   assert.equal(spoken.chip, 'My name is ...', 'speaking stays the main way');
   const idx = read('companion/index.js');
   assert.match(idx, /' Not quite\? Say it again, or type it below\.'/);

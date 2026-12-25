@@ -225,7 +225,8 @@ function card(step, info = {}) {
       // Typing is always offered (Pranav, 2026-11-11: "even if someone's mic works, give them the
       // option to type their name just in case it doesn't pick it up correctly"). A typed name
       // replaces a misheard one and moves on.
-      input: typed ? { action: 'tour-name', placeholder: 'Your name', label: 'Continue' } : { action: 'tour-name', placeholder: 'Or type your name', label: 'Continue' }, actions: keyActions(caps, true) });
+      // No button of its own: the card's Continue sends what is typed, so there is only one.
+      input: { action: 'tour-name', placeholder: typed ? 'Your name' : 'Or type your name' }, actions: keyActions(caps, true) });
   }
   if (step === STEP.questions) {
     const typed = caps.whisper === false;

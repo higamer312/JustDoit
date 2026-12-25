@@ -5790,7 +5790,9 @@ function tourAskAi() {
 function tourPublicState() {
   const p = hooks.tourPrefs ? hooks.tourPrefs.get() : {};
   const real = !!tour && !tour.permsOnly;   // the tray's permissions card is not a tour
-  return { show: Tour.shouldShow(p), done: p.tour_done === true, running: real, step: real ? tour.step : 0, of: Tour.OF };
+  // The count the cards show. The hello and the permissions card have none, so Home says none either.
+  const at = real && !tour.perms ? Tour.place(tour.step, tour.caps) : null;
+  return { show: Tour.shouldShow(p), done: p.tour_done === true, running: real, step: at ? at.n : 0, of: at ? at.of : 0 };
 }
 function tourNotifyHome() { if (typeof hooks.onTourState === 'function') { try { hooks.onTourState(tourPublicState()); } catch (_) { /* the dashboard may be closed */ } } }
 // Says one line. The promise is true once it was heard to its end and a breath has passed (or, with

@@ -111,7 +111,7 @@ test('every step has a path with nothing set up, and the card says so', () => {
   assert.equal(cards[0].note, 'Just Click speaks English for now.', 'a non-English locale gets one line, never a translation');
   assert.equal(T.card(1, { caps: full }).note, '');
   assert.match(cards[1].body, /type your name instead/);
-  assert.deepEqual(cards[1].input, { action: 'tour-name', placeholder: 'Your name', label: 'Continue' });
+  assert.deepEqual(cards[1].input, { action: 'tour-name', placeholder: 'Your name' });
   assert.match(cards[2].status, /Type your answer/);
   assert.match(cards[6].body, /I need a plan to answer with\. I will show you on the dashboard/);
   assert.deepEqual(cards[6].actions, [{ id: 'tour-show', label: 'Show me', primary: true }]);
@@ -243,12 +243,12 @@ test('the sheet morphs in place, folds into the tuck in one motion, and never hi
 test('the dashboard\'s Get started is one card that starts the tour, and the window is the dashboard everywhere a person reads it', () => {
   const home = read('companion/home/index.html'), hjs = read('companion/home/home.js'), pre = read('companion/home/preload.js'), main = read('src/main-companion.js');
   assert.match(home, /<article class="glass card tour-card" id="tour-card">/);
-  assert.match(home, /A few minutes with Pip: your AI plan, the keys that call him, a first question, how to stop him, and this dashboard\./);
+  assert.match(home, /A few minutes with Pip: your AI plan, the keys that call him, and how to stop him\./);
   for (const id of ['tour-start', 'tour-skip', 'tour-state']) assert.match(home, new RegExp('id="' + id + '"'), id);
   assert.doesNotMatch(home, /start-use-claude|start-gemini-key|start-try|start-ask/, 'the three steps are gone');
   assert.doesNotMatch(home.slice(home.indexOf('id="view-start"'), home.indexOf('id="view-saved"')), /—/);
   assert.match(hjs, /api\.tourState\(\)/); assert.match(hjs, /api\.tourStart\(\)/); assert.match(hjs, /api\.tourSkip\(\)/);
-  assert.match(hjs, /step '\+st\.step\+' of '\+\(st\.of\|\|11\)/, 'the dashboard\'s count follows the tour');
+  assert.match(hjs, /step '\+st\.step\+' of '\+st\.of/, 'the dashboard\'s count follows the tour');
   assert.doesNotMatch(hjs, /startState|startTry|startAsk|startClaude|startGemini/);
   for (const ch of ['tour:state', 'tour:start', 'tour:skip']) { assert.match(pre, new RegExp("invoke\\('" + ch + "'"), ch); assert.match(main, new RegExp("handle\\('home:" + ch + "'"), ch); }
   assert.match(pre, /'home:tour'/);

@@ -269,7 +269,7 @@ test('the review\'s tour fixes: reopened from Home, Not now, the tray card, a la
   const main = read('companion/index.js');
   assert.match(main, /function tourStart\(from\) \{\s*\/\/[^\n]*\n\s*if \(tour && tour\.permsOnly\) tourPermsClose\(\);\s*\/\/[^\n]*\n\s*if \(tour && tour\.perms\) \{ tourPermsCard\(tour\.permsSame\); return; \}/, 'Home\'s Show the tour with the card up: the card again, with its timer and flags');
   assert.match(main, /function tourLater\(\) \{\s*if \(!tour\) return;\s*tourPermsStop\(\);/, 'Not now leaves no timer and no tour picked up at the next launch');
-  assert.match(main, /const real = !!tour && !tour\.permsOnly;[^\n]*\n\s*return \{ show: Tour\.shouldShow\(p\), done: p\.tour_done === true, running: real, step: real \? tour\.step : 0, of: Tour\.OF \};/, 'the tray card is not a running tour');
+  assert.match(main, /const real = !!tour && !tour\.permsOnly;[^\n]*[\s\S]{0,300}running: real,/, 'the tray card is not a running tour');
   assert.match(main, /if \(tour !== T \|\| !T\.perms\) return;[^\n]*\n\s*if \(tourPermStatus\(T\)\[which\] !== 'granted'\) shell\.openExternal/, 'a late answer from macOS never lands on the next card');
 });
 

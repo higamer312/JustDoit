@@ -453,7 +453,7 @@
   // -------- Get started: the tour (companion/src/tour.js, run by the Knot) --------
   // One card. The tour itself runs on the overlay, over the person's screen.
   function paintStartNav(st){$('#tour-card').hidden=!(st&&(st.show||st.running));}
-  function paintTour(st){paintStartNav(st);$('#tour-state').textContent=st.running?'The tour is running on your screen, step '+st.step+' of '+(st.of||11)+'.':st.done?'Tour done. Quick tour in the corner starts it again.':'';$('#tour-start').textContent=st.running?'Show the tour':st.done?'Take it again':'Start the tour';$('#tour-skip').hidden=!!(st.done||st.running);}
+  function paintTour(st){paintStartNav(st);$('#tour-state').textContent=st.running?'The tour is running on your screen'+(st.step?', step '+st.step+' of '+st.of:'')+'.':st.done?'Tour done. Quick tour in the corner starts it again.':'';$('#tour-start').textContent=st.running?'Show the tour':st.done?'Take it again':'Start the tour';$('#tour-skip').hidden=!!(st.done||st.running);}
   async function renderStart(){paintTour(await api.tourState());}
   $('#tour-start').onclick=e=>run(async()=>{paintTour(await api.tourStart());},e.currentTarget);
   $('#tour-skip').onclick=e=>run(async()=>{paintTour(await api.tourSkip());await setView('start');},e.currentTarget);

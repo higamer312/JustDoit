@@ -109,3 +109,24 @@ test('a line is heard to its end before the next: nothing in the intro follows o
   assert.doesNotMatch(main, /setTimeout\([^\n]*tourSay\(/);
   for (const line of T.cachedLines(true)) assert.ok(T.lineCapMs(line) > T.readMs(line) + 5000, line);
 });
+
+test('Home counts the tour as the cards do, and says no number where they show none', () => {
+  const main = read('index.js'), home = read('home/home.js');
+  const pub = main.slice(main.indexOf('function tourPublicState()'), main.indexOf('function tourNotifyHome()'));
+  assert.match(pub, /Tour\.place\(tour\.step, tour\.caps\)/);
+  assert.doesNotMatch(pub, /Tour\.OF/);
+  assert.match(home, /\(st\.step\?', step '\+st\.step\+' of '\+st\.of:''\)/);
+});
+
+test('the name card has one Continue: the box has no button, and Continue sends what is typed', () => {
+  for (const caps of [mac, Object.assign({}, mac, { whisper: false })]) assert.equal(T.card(S.key, { caps }).input.label, undefined);
+  const r = read('renderer/renderer.js');
+  assert.match(r, /a\.id === 'tour-next' && tourTyped\(\)\) \{ trMid\.querySelector\('\.tr-input'\)\.requestSubmit\(\)/);
+});
+
+test('the Mac hello waits for a TextEdit that is only just starting, and logs what macOS said', () => {
+  const H = require('../src/mac-hello'), script = H.SCRIPT.join('\n');
+  assert.ok(script.indexOf('launch') < script.indexOf('make new document'));
+  assert.match(script, /k is not in \{-600, -609\}/, 'a refusal is never asked again');
+  assert.match(H.readResult(1, '', 'execution error: TextEdit got an error: Application isn\u2019t running. (-600)').why, /^TextEdit not available: .*\(-600\)$/);
+});
