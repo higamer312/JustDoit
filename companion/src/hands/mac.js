@@ -4,7 +4,7 @@
 // that are plain Node here: the app list, launching, file search, and the Accessibility card.
 //
 // Slice 1 and 2 of ventures/nus/conditor/mac-beta/HANDS-ON-MAC-ESTIMATE.md: Hands clicks by the
-// screenshot's x and y (no control list yet; that is slice 3), opens apps and sites, and types.
+// screenshot's x and y and by the controls the Accessibility API lists, opens apps and sites, and types.
 //
 // Coordinates. The agent works in the screenshot's pixels on the display's origin (what
 // screen-points.js calls screen space, the Windows probe's physical pixels). The helper works in
@@ -109,7 +109,7 @@ function axToElement(el) {
 // sidecar: createProbe({ exe }) started on the helper. Ops keep their Windows names; mouse
 // coordinates go out in points and frames come back in screen pixels.
 const POINT_OPS = new Set(['mouse.click', 'mouse.move', 'mouse.scroll', 'ax.frompoint']);
-const MAC_OPS = new Set(['ping', 'fg', 'win.activate', 'mouse.click', 'mouse.move', 'mouse.scroll', 'mouse.drag', 'keys.press', 'keys.text', 'ax.focused', 'ax.frompoint', 'keys.media', 'win.snap']);
+const MAC_OPS = new Set(['ping', 'fg', 'win.activate', 'mouse.click', 'mouse.move', 'mouse.scroll', 'mouse.drag', 'keys.press', 'keys.text', 'ax.focused', 'ax.frompoint', 'ax.list', 'mouse.count', 'keys.media', 'win.snap']);
 function outbound(points, op, params) {
   const q = Object.assign({}, params || {});
   if (POINT_OPS.has(op) && q.x != null && q.y != null) Object.assign(q, pointToMac(points, q.x, q.y));
@@ -129,6 +129,7 @@ function inbound(points, op, r) {
   if (out.rect) out.rect = rectToScreen(points, out.rect);
   if (out.under && out.under.rect) out.under = Object.assign({}, out.under, { rect: rectToScreen(points, out.under.rect) });
   if (out.element && out.element.rect) out.element = Object.assign({}, out.element, { rect: rectToScreen(points, out.element.rect) });
+  for (const key of ['elements', 'containers']) if (Array.isArray(out[key])) out[key] = out[key].filter((e) => e && e.rect).map((e) => Object.assign({}, e, { rect: rectToScreen(points, e.rect) }));
   // An app with no window on screen (TextEdit on its file sheet a moment before it draws) still
   // counts as the front app: its pid stands in for a window number.
   if (op === 'fg' && !out.hwnd && out.ok && out.pid) out.hwnd = 'pid:' + out.pid;
@@ -149,16 +150,44 @@ function createMacHands({ sidecar, points }) {
     },
   };
 }
-// What actions.js calls `probe` (reads only): the front window, the field with focus and the
-// control under a point, from the same helper. No control list (uia.list) until slice 3.
-function createMacProbe(hands) {
+// What actions.js and the guide call `probe` (reads only): the front window, the field with focus,
+// the control under a point and the list of controls, from the same helper.
+// selfPid: Just Click's own windows are never read.
+const LIST_MAX = 150, LIST_BUDGET_MS = 900;
+function listed(el) {
+  const e = axToElement(el);
+  return Object.assign(e, { id: el.id, automationId: String(el.automationId || '') }, el.state ? { state: String(el.state) } : {});
+}
+// The control a saved step or a label names: the same scores as the Windows helper (100 the name,
+// 80 begins with it, 60 holds it), a matching kind breaking a tie.
+function findByName(elements, name, type) {
+  const norm = (s) => String(s || '').toLowerCase().replace(/[…]|\.\.\.$/g, '').replace(/\s+/g, ' ').trim();
+  const want = norm(name);
+  let best = null, score = 0;
+  if (!want) return { element: null, score };
+  for (const e of elements) {
+    const n = norm(e.name);
+    const s = !n ? 0 : n === want ? 100 : n.startsWith(want) ? 80 : n.includes(want) ? 60 : 0;
+    if (s && (s > score || (s === score && type && e.type === type && best.type !== type))) { best = e; score = s; }
+  }
+  return { element: best, score };
+}
+function createMacProbe(hands, { selfPid = -1 } = {}) {
+  const list = async (params, ms) => {
+    const p = params || {};
+    const r = await hands.request('ax.list', { pid: p.pid, selfPid, max: p.max || LIST_MAX, budgetMs: Math.min(p.budgetMs || LIST_BUDGET_MS, LIST_BUDGET_MS) }, ms || 3000);
+    if (!r || !r.ok) throw new Error((r && r.error) || 'the controls could not be read');
+    return Object.assign({}, r, { elements: (r.elements || []).map(listed) });
+  };
   return {
-    available: true,
-    request(op, params, ms) {
+    get available() { return hands.available !== false; },
+    async request(op, params, ms) {
       if (op === 'fg') return hands.request('fg', params, ms);
       if (op === 'uia.focused') return hands.request('ax.focused', {}, ms).then((r) => ({ element: axToElement(r && r.element) }));
-      if (op === 'uia.frompoint') return hands.request('ax.frompoint', { x: params && params.x, y: params && params.y }, ms).then((r) => ({ element: axToElement(r && r.element) }));
-      return Promise.reject(new Error(op + ' is not on a Mac yet'));
+      if (op === 'uia.frompoint') return hands.request('ax.frompoint', Object.assign({ x: params && params.x, y: params && params.y }, selfPid > 0 ? { ignorePid: selfPid } : {}), ms).then((r) => ({ element: axToElement(r && r.element) }));
+      if (op === 'uia.list') return list(params, ms);
+      if (op === 'uia.find') { const r = await list(params, ms); return findByName(r.elements, params && params.name, params && params.type); }
+      throw new Error(op + ' is not on a Mac yet');
     },
   };
 }

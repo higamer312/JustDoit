@@ -19,7 +19,8 @@ const MAX_AGE_MS = 4000;
 const REKICK_MS = 2000;
 
 // front(): the window in front where there is no probe to ask (a Mac, src/eyes/mac.js).
-function createSnapshotter({ probe, front, capture, selfPid, now, log }) {
+// reader(): reads the controls there instead of a probe (a Mac with Accessibility on), or null.
+function createSnapshotter({ probe, front, reader, capture, selfPid, now, log }) {
   const clock = now || (() => Date.now());
   const say = log || (() => {});
   let snap = null;       // { at, fg, cap, list }
@@ -46,8 +47,9 @@ function createSnapshotter({ probe, front, capture, selfPid, now, log }) {
     let uiaMs = 0, capMs = 0;
     const p = live();
     const tu = clock();
-    const listP = p && fg
-      ? p.request('uia.list', { hwnd: fg.hwnd, max: 150, budgetMs: 1200 }, 3000).then((r) => { uiaMs = clock() - tu; return r; }, (e) => { say('snapshot uia.list failed: ' + e.message); return null; })
+    const lister = p || (typeof reader === 'function' ? reader() : null);
+    const listP = lister && fg
+      ? lister.request('uia.list', { hwnd: fg.hwnd, pid: fg.pid, max: 150, budgetMs: 1200 }, 3000).then((r) => { uiaMs = clock() - tu; return r; }, (e) => { say('snapshot uia.list failed: ' + e.message); return null; })
       : Promise.resolve(null);
     const tc = clock();
     const cap = await Promise.resolve().then(() => capture()).then((c) => { capMs = clock() - tc; return c; }, (e) => { say('snapshot capture failed: ' + e.message); return null; });
