@@ -34,21 +34,17 @@ const RIGS = {
     const input = log.find((m) => m.method === 'turn/start').params.input, image = input.find((c) => c.type === 'image');
     return { system: log.find((m) => m.method === 'thread/start').params.baseInstructions, text: input.find((c) => c.type === 'text').text, image: image && image.url };
   } },
-  opencode2: { make: require('../../src/plans/opencode').createOpenCodePlan, fake: { version: 'opencode v2.6.7' }, seen: (log) => {
-    const { text, files } = log.find((m) => /\/prompt$/.test(m.call)).body;
-    return { system: log.find((m) => /instructions/.test(m.call)).body.value, text, image: files && files[0].uri };
-  } },
   opencode: { make: require('../../src/plans/opencode').createOpenCodePlan, seen: (log) => {
-    const { system, parts } = log.find((m) => /prompt_async/.test(m.call)).body, image = parts.find((p) => p.type === 'file');
-    return { system, text: parts.find((p) => p.type === 'text').text, image: image && image.url };
+    const { text, files } = log.find((m) => /\/prompt$/.test(m.call)).body, { value } = log.find((m) => /instructions/.test(m.call)).body;
+    return { system: value.slice(value.indexOf('\n\n') + 2), text, image: files && files[0].uri };
   } },
 };
 
 async function through(id, reply, use) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jc-same-')), file = path.join(dir, 'log'), script = path.join(__dirname, 'fake-' + id.replace('2', '') + '.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jc-same-')), file = path.join(dir, 'log'), script = path.join(__dirname, 'fake-' + id + '.js');
   fs.writeFileSync(file, '');
   const plan = RIGS[id].make({ baseDir: dir, finder: { path: async () => script, forget() {} }, prewarm: false,
-    env: () => ({ ...toolEnv(), FAKE: JSON.stringify({ reply, ...RIGS[id].fake }), LOG: file }), spawn: (cmd, args, o) => spawn(process.execPath, [cmd, ...args], o) });
+    env: () => ({ ...toolEnv(), FAKE: JSON.stringify({ reply }), LOG: file }), spawn: (cmd, args, o) => spawn(process.execPath, [cmd, ...args], o) });
   try { return await use(plan, () => RIGS[id].seen(fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)))); } finally { plan.close(); }
 }
 
@@ -82,11 +78,11 @@ const FEATURES = {
 };
 
 test('every tool in the catalog is held to this', () => {
-  assert.deepEqual(Object.keys(RIGS).filter((id) => id !== 'opencode2'), Object.keys(PLANS));
+  assert.deepEqual(Object.keys(RIGS), Object.keys(PLANS));
   for (const p of Object.values(PLANS)) for (const key of ['name', 'title', 'tool', 'short', 'command', 'company', 'needs', 'install', 'update', 'help']) assert.ok(p[key], p.id + ' has no ' + key);
 });
 
-const title = (id) => (id === 'opencode2' ? 'OpenCode 2' : PLANS[id].name);
+const title = (id) => PLANS[id].name;
 for (const id of Object.keys(RIGS)) {
   for (const [name, f] of Object.entries(FEATURES)) {
     test(title(id) + ': ' + name, { skip: SKIP }, async () => {

@@ -2,19 +2,19 @@
 // OpenCode, the free option: no paid plan and no sign-in. `opencode serve` runs
 // on this computer only, behind a password made for each start.
 //
-// Lock-down: every permission is denied, so the model is offered no tools; and
-// the tool lives in a home folder of the app's own, because with the person's
-// own one it started their MCP servers and read their instruction files
-// (checked on opencode 1.19.6, 2026-12-25). OpenCode 1 and 2 are spoken to in
-// different ways: opencode-api.js. Each conversation is deleted once it
-// is answered.
+// Lock-down: OpenCode asks before every tool and this app always says no, so nothing it
+// asks for is ever done (opencode-api.js says why the tools are not simply taken away);
+// an answer in which something did run is thrown away. The tool lives in a home folder of
+// the app's own, because with the person's own one it started their MCP servers and read
+// their instruction files (checked on 1.19.6, 2026-12-25). Each conversation is deleted
+// once it is answered.
 //
 // Pure Node: spawn and fetch are injected for tests.
 const { spawn: nodeSpawn, execFile } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const { apiFor } = require('./opencode-api');
+const api = require('./opencode-api');
 
 const IS_WIN = process.platform === 'win32';
 const FIRST_OUTPUT_MS = 60000;
@@ -24,6 +24,8 @@ const REQUEST_MS = 15000;
 const VERSION_MS = 15000;
 // OpenCode 2 answers before its list of models is ready.
 const MODELS_MS = 10000;
+// How many tools one answer may ask for, and be refused, before it is given up.
+const MAX_REFUSED = 3;
 const IDLE_MS = 10 * 60 * 1000;
 
 // The only free models offered: the ones https://opencode.ai/docs/zen says keep
@@ -82,17 +84,6 @@ function createOpenCodePlan({ finder, baseDir, env, log = () => {}, spawn = node
     }));
   }
 
-  // On its first start OpenCode installs a plugin package (about 150 MB) into its
-  // settings folder, and answers nothing until that ends: over a minute, seen on
-  // 1.19.6. This app uses no plugins. A folder that says the package is already
-  // there is left alone (packages/core/src/npm.ts, install).
-  function noPluginInstall() {
-    const dir = path.join(home, 'config', 'opencode');
-    fs.mkdirSync(path.join(dir, 'node_modules'), { recursive: true });
-    const lock = path.join(dir, 'package-lock.json');
-    if (!fs.existsSync(lock)) fs.writeFileSync(lock, JSON.stringify({ name: 'just-click', lockfileVersion: 3, packages: { '': { dependencies: { '@opencode-ai/plugin': '*' } } } }));
-  }
-
   // Which OpenCode this is, asked before each start: an update can change everything.
   function versionOf(cliPath, cwd, e) {
     return new Promise((resolve) => {
@@ -115,18 +106,17 @@ function createOpenCodePlan({ finder, baseDir, env, log = () => {}, spawn = node
     await endLeftover();
     const cwd = path.join(home, 'empty');
     fs.mkdirSync(cwd, { recursive: true });
-    noPluginInstall();
     const password = crypto.randomBytes(24).toString('hex');
     const own = { ...env(), HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, 'config'), XDG_DATA_HOME: path.join(home, 'data'), XDG_STATE_HOME: path.join(home, 'state'), XDG_CACHE_HOME: path.join(home, 'cache'),
       OPENCODE_DISABLE_PROJECT_CONFIG: '1', OPENCODE_DISABLE_CLAUDE_CODE: '1', OPENCODE_DISABLE_EXTERNAL_SKILLS: '1' };
-    const { api, version, old, newer } = apiFor(await versionOf(cliPath, cwd, own));
+    const { version, old, newer } = api.readVersion(await versionOf(cliPath, cwd, own));
     log('version ' + (version || 'unknown'));
-    if (old) throw fail('cli_unsupported', 'OpenCode ' + version);
-    // It does not understand this app: updating it only helps when it is the older of the two.
-    const strange = newer ? 'cli_too_new' : 'cli_unsupported';
+    if (old || newer) throw fail(old ? 'cli_unsupported' : 'cli_too_new', 'OpenCode ' + version);
+    // Without a version there is no telling whether it asks before every tool.
+    if (!version) throw fail('cli_spawn_failed', 'OpenCode did not say its version');
     const e = { ...own, ...api.env(password), OPENCODE_CONFIG_CONTENT: JSON.stringify({ ...api.config(provider, allowed), ...extraConfig }) };
     const child = launch(cliPath, api.args, cwd, e);
-    const s = { child, asks: new Set(), dead: false, events: new AbortController(), model: null, api };
+    const s = { child, asks: new Set(), dead: false, events: new AbortController(), model: null };
     try { if (child.pid) fs.writeFileSync(pidFile, String(child.pid)); } catch {}
     let out = '';
     const base = await new Promise((resolve, reject) => {
@@ -134,7 +124,7 @@ function createOpenCodePlan({ finder, baseDir, env, log = () => {}, spawn = node
       const read = (d) => { out = (out + d).slice(-4000); const m = /http:\/\/127\.0\.0\.1:\d+/.exec(out); if (m) { clearTimeout(timer); resolve(m[0]); } };
       child.stdout.on('data', read); child.stderr.on('data', read);
       child.on('error', (err) => { clearTimeout(timer); finder.forget(); reject(fail('cli_spawn_failed', err.message)); });
-      child.on('close', () => { clearTimeout(timer); s.kill && s.kill('cli_failed', 'OpenCode closed'); reject(fail(/(unknown|unrecognized) (argument|command|flag|option)/i.test(out) ? strange : 'cli_spawn_failed', 'OpenCode ' + version + ' did not start: ' + out.trim().slice(-240))); });
+      child.on('close', () => { clearTimeout(timer); s.kill && s.kill('cli_failed', 'OpenCode closed'); reject(fail(/(unknown|unrecognized) (argument|command|flag|option)/i.test(out) ? 'cli_unsupported' : 'cli_spawn_failed', 'OpenCode ' + version + ' did not start: ' + out.trim().slice(-240))); });
     });
     const headers = { authorization: 'Basic ' + Buffer.from('opencode:' + password).toString('base64'), 'content-type': 'application/json' };
     s.kill = (code, detail) => {
@@ -156,12 +146,12 @@ function createOpenCodePlan({ finder, baseDir, env, log = () => {}, spawn = node
       }
       const raw = await r.text();
       let json = null; try { json = raw ? JSON.parse(raw) : null; } catch {}
-      if (!r.ok) throw fail(r.status === 404 && !json ? strange : 'cli_failed', 'OpenCode ' + version + ' ' + method + ' ' + route.replace(/ses_\w+/, 'id') + ' ' + r.status + ': ' + raw);
+      if (!r.ok) throw fail(r.status === 404 && !json ? 'cli_unsupported' : 'cli_failed', 'OpenCode ' + version + ' ' + method + ' ' + route.replace(/ses_\w+/, 'id') + ' ' + r.status + ': ' + raw);
       return json;
     };
     try {
       const events = await fetch(base + api.events, { headers, signal: s.events.signal });
-      if (!events.ok) throw fail(strange, 'OpenCode ' + version + ': no event stream');
+      if (!events.ok) throw fail('cli_unsupported', 'OpenCode ' + version + ': no event stream');
       listen(s, events.body);
     } catch (err) { s.kill('cli_failed', ''); throw err.code && err.detail != null ? err : fail('cli_failed', err.message); }
     server = s;
@@ -173,7 +163,6 @@ function createOpenCodePlan({ finder, baseDir, env, log = () => {}, spawn = node
   async function listen(s, body) {
     const utf8 = new TextDecoder();
     let buf = '';
-    const kinds = new Map();
     try {
       for await (const chunk of body) {
         buf += utf8.decode(chunk, { stream: true });
@@ -182,7 +171,7 @@ function createOpenCodePlan({ finder, baseDir, env, log = () => {}, spawn = node
         for (const block of blocks) {
           const data = block.split(/\r?\n/).filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim()).join('');
           let ev; try { ev = JSON.parse(data); } catch { continue; }
-          const said = s.api.read(ev, kinds);
+          const said = api.read(ev);
           for (const a of [...s.asks]) if (said && said.id && a.id === said.id) a.event(said);
         }
       }
@@ -199,7 +188,7 @@ function createOpenCodePlan({ finder, baseDir, env, log = () => {}, spawn = node
   async function modelFor(s) {
     const until = Date.now() + MODELS_MS;
     while (!s.model) {
-      const models = await s.api.models(s.call, provider);
+      const models = await api.models(s.call, provider);
       s.model = pickModel(models, allowed);
       if (s.model || models.length || Date.now() > until) break;
       await new Promise((r) => setTimeout(r, 200));
@@ -212,7 +201,7 @@ function createOpenCodePlan({ finder, baseDir, env, log = () => {}, spawn = node
     if (signal && signal.aborted) return Promise.resolve({ error: 'aborted' });
     return new Promise((resolve) => {
       const wasUp = Boolean(server), a = { id: '', end, event };
-      let done = false, s = null, text = '', first = null;
+      let done = false, s = null, text = '', first = null, refused = 0;
       const total = setTimeout(() => end({ error: 'cli_timeout', detail: 'the answer did not finish in time' }), TIMEOUT_MS);
       const waitForWord = () => { clearTimeout(first); first = setTimeout(() => { if (!text) end({ error: 'cli_timeout', detail: 'no answer started in time' }); }, FIRST_OUTPUT_MS); };
       const stop = () => end({ error: 'aborted' });
@@ -235,10 +224,10 @@ function createOpenCodePlan({ finder, baseDir, env, log = () => {}, spawn = node
         const model = await modelFor(s);
         if (done) return;
         if (!model) { end({ error: 'no_free_model' }); return; }
-        const id = await s.api.create(s.call, { provider, model });
+        const id = await api.create(s.call, { provider, model });
         if (done) { clear(s, id); return; }
         a.id = id;
-        await s.api.send(s.call, id, { prompt: String(prompt), system: o.system, image: o.image, provider, model });
+        await api.send(s.call, id, { prompt: String(prompt), system: o.system, image: o.image, provider, model });
         // Stopped while it was being sent: it may have started after the first stop.
         if (done) clear(s, id);
       })().catch((e) => end({ error: e.code || 'cli_failed', detail: e.detail || e.message }));
@@ -248,7 +237,11 @@ function createOpenCodePlan({ finder, baseDir, env, log = () => {}, spawn = node
         const words = String((e.error && ((e.error.data && e.error.data.message) || e.error.message || e.error.name)) || '').slice(0, 300);
         if (e.kind === 'text') { clearTimeout(first); text += e.delta; if (onDelta) onDelta(e.delta); }
         else if (e.kind === 'thinking') { if (!text) waitForWord(); }
-        else if (e.kind === 'tool') end({ error: 'cli_ran_tools' });
+        else if (e.kind === 'ran') end({ error: 'cli_ran_tools' });
+        else if (e.kind === 'asks') {
+          if (++refused > MAX_REFUSED) { end({ error: 'cli_ran_tools', detail: 'kept asking for tools' }); return; }
+          api.refuse(s.call, a.id, e.request).catch((err) => end({ error: err.code || 'cli_failed', detail: err.detail || err.message }));
+        }
         else if (e.kind === 'failed') end({ error: classify(e.error), detail: words });
         else if (e.kind === 'retry') {
           // It retries by itself. A used-up limit will not come back while the person waits.
@@ -260,8 +253,8 @@ function createOpenCodePlan({ finder, baseDir, env, log = () => {}, spawn = node
   }
   async function clear(s, id) {
     if (s.dead) return;
-    try { await s.api.stop(s.call, id); } catch { if (!s.dead) { s.kill('cli_failed', 'did not stop'); return; } }
-    try { await s.api.remove(s.call, id); } catch { /* the next start is clean either way */ }
+    try { await api.stop(s.call, id); } catch { if (!s.dead) { s.kill('cli_failed', 'did not stop'); return; } }
+    try { await api.remove(s.call, id); } catch { /* the next start is clean either way */ }
   }
 
   async function status() {
