@@ -13,7 +13,8 @@ Apple menu, **About This Mac**. You need a chip that starts with **Apple M** and
 3. The first time, macOS says it could not verify the app, because this build is not signed with Apple yet.
    Click **Done**, not Move to Trash.
 4. Open **System Settings**, **Privacy & Security**, scroll down to **Security**, and click **Open Anyway** next
-   to Just Click. Confirm with your password or Touch ID.
+   to Just Click. Confirm with your password or Touch ID. The button is there for about an hour after you try to
+   open the app. If it is gone, open Just Click again.
 
 Only do this for a copy you got from the Just Click page itself. You do it once for each new version.
 
