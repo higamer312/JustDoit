@@ -442,12 +442,13 @@ test('with the task list off the home view says so and offers the switch', async
   assert.equal(r.$('#d-count').textContent, 'Nothing running');
 });
 
-test('the page: the live view first, the rail kept, and nothing calls itself Home', () => {
+test('the page: the live view first, and four sections in the rail', () => {
   const html = read('companion/home/index.html'), home = read('companion/home/home.js');
   const rail = html.slice(html.indexOf('<nav'), html.indexOf('</nav>'));
-  assert.deepEqual([...rail.matchAll(/data-view="(\w+)"/g)].map((m) => m[1]), ['start', 'mynus', 'saved', 'map', 'folders', 'settings']);
-  assert.match(rail, />Dashboard<\/button>/);
-  assert.doesNotMatch(html.replace(/<!--[\s\S]*?-->/g, ''), />[^<]*\bHome\b[^<]*</, 'the window is the dashboard');
+  assert.deepEqual([...rail.matchAll(/data-view="(\w+)"/g)].map((m) => m[1]), ['start', 'saved', 'folders', 'settings']);
+  assert.deepEqual([...rail.matchAll(/>(\w+)<\/button>/g)].map((m) => m[1]), ['Home', 'Saved', 'Files', 'Settings']);
+  // My week opens from Home and the map from Saved, so neither is lost.
+  assert.match(html, /<button type="button" id="d-week"/); assert.match(html, /<section id="view-saved"[\s\S]*id="map-stage"[\s\S]*id="view-folders"/);
   // Night (0.1.16): the rail carries the site's NŪS wordmark.
   assert.match(html, /<h1><img class="wordmark" src="wordmark\.png" alt="Just Click" \/><\/h1>/);
   assert.match(html, /<link rel="stylesheet" href="now\.css" \/>/);

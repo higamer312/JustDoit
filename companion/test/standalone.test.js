@@ -38,7 +38,7 @@ test('standalone renderer keeps desktop contracts and hides desktop-only copy', 
   const s=read('companion/renderer/renderer.js');assert.match(s,/_standalone/);assert.match(s,/desktopTour/);assert.match(s,/function showTourCard\(/);
   assert.match(read('companion/renderer/styles.css'),/html\.standalone \[data-desktop-only\]/);
   assert.match(read('companion/renderer/index.html'),/id="stop-now"/);assert.match(read('companion/renderer/index.html'),/data-desktop-only/);
-  const html=read('companion/home/index.html');for(const view of ['map','saved','folders','settings'])assert.ok(html.includes('data-view="'+view+'"'));
+  const html=read('companion/home/index.html');for(const view of ['start','saved','folders','settings'])assert.ok(html.includes('data-view="'+view+'"'));
   assert.doesNotMatch(read('companion/home/preload.js'),/companion:/);
   const main=read('companion/index.js');assert.match(main,/_founderTools/);assert.match(main,/if \(!ok\) reflexStarted = false/);assert.match(main,/Untrusted Companion caller/);
   assert.match(main,/image: imageDataUrl \|\| undefined/);assert.match(main,/desktopWarm/);assert.match(s,/settings:changed/);

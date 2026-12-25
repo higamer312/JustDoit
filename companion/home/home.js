@@ -8,7 +8,9 @@
   // My list: listCands is what the last paste gave (the page keeps the keys, the
   // boxes only hold the words and dates); listNow is the list as last painted.
   let listCands = [], listNow = null;
-  const titles = { start: 'Dashboard', mynus: 'My week', map: 'Map', saved: 'Saved', folders: 'Folders', settings: 'Settings' };
+  const titles = { start: 'Home', mynus: 'My week', saved: 'Saved', folders: 'Files', settings: 'Settings' };
+  // A page opened from inside a section keeps that section lit in the sidebar.
+  const SECTION = { mynus: 'start' };
   // Apple review fix 7: a plain "Saved" is a toast that fades after 3 s; an
   // error stays, next to the control that caused it when there is one.
   let toastTimer = null;
@@ -122,41 +124,54 @@
   });
   api.on('home:speech', v => paintSpeech(v));
   async function setView(next) {
+    if(next==='map'){savedMode('map');next='saved';}
     view = next;
+    const section=SECTION[next]||next;
     $$('.view').forEach(el => el.classList.toggle('active',el.id==='view-'+next));
-    $$('nav button').forEach(el => { el.classList.toggle('active',el.dataset.view===next); if(el.dataset.view===next)el.setAttribute('aria-current','page'); else el.removeAttribute('aria-current'); });
+    $$('nav button').forEach(el => { el.classList.toggle('active',el.dataset.view===section); if(el.dataset.view===section)el.setAttribute('aria-current','page'); else el.removeAttribute('aria-current'); });
     $('#view-title').textContent=titles[next];
     document.body.classList.toggle('home-view',next==='start');
     document.body.classList.toggle('mynus-view',next==='mynus');
     document.body.classList.toggle('settings-view',next==='settings');
     clearNotice(); toast('');
-    if(next==='start'){await renderStart();await homeView.refresh();}
+    if(next==='start'){await renderStart();await homeView.refresh();await renderWeekStrip();}
     else if(next==='settings')await settings();
-    else if(next==='saved')await renderSaved();
+    else if(next==='saved')await showSaved(savedMode());
     else if(next==='folders')await renderFolders();
     else if(next==='mynus')await renderMyNus();
-    else await renderMap();
   }
-  // My Nus (plan 2026-11-06): numbers about the person, worked out on this
-  // computer (companion/src/my-nus.js).
+  // My week: numbers about the person, worked out on this computer (companion/src/my-nus.js).
+  // A strip at the foot of Home opens the full page; Home stays lit in the sidebar.
+  const DAY_NAMES={Mon:'Monday',Tue:'Tuesday',Wed:'Wednesday',Thu:'Thursday',Fri:'Friday',Sat:'Saturday',Sun:'Sunday'};
+  const thingsDone=n=>n+' thing'+(n===1?'':'s')+' done';
+  const dayClass=d=>(d.used?' used':'')+(d.today?' today':'')+(d.future?' future':'');
+  async function renderWeekStrip(){
+    const s=await api.myNus();if(!s)return;
+    const used=s.week.filter(d=>d.used).length;
+    $('#d-week-days').innerHTML=s.week.map(d=>'<i class="'+dayClass(d).trim()+'">'+esc(d.day[0])+'</i>').join('');
+    $('#d-week-line').textContent=used||s.weekDone?thingsDone(s.weekDone)+', used '+used+' day'+(used===1?'':'s'):'Ask Pip something and your week starts here.';
+    $('#d-week').hidden=false;
+  }
   async function renderMyNus(){
     const s=await api.myNus(); if(!s)return;
     const st=await api.status().catch(()=>({}));
     const name=String((st&&st.name)||'').trim().split(/\s+/)[0];
-    $('#n-title').innerHTML=name?'Your week, <em>'+esc(name)+'.</em>':'Your <em>week.</em>';
+    $('#n-title').textContent=name?'Your week, '+name:'Your week';
     const hm=m=>m>=60?Math.floor(m/60)+'h '+(m%60?String(m%60).padStart(2,'0')+'m':''):m+'m';
     const stat=(b,span,small)=>'<div class="n-stat"><b>'+b+'</b><span>'+span+'</span>'+(small?'<small>'+small+'</small>':'')+'</div>';
     $('#n-stats').innerHTML=
-      stat(s.thingsDone,'things done for you',!s.thingsDone?'your first is one ask away':s.nextMilestone?(s.nextMilestone-s.thingsDone)+' to your '+s.nextMilestone+'th':'')+
+      stat(s.thingsDone,'thing'+(s.thingsDone===1?'':'s')+' done in all',!s.thingsDone?'your first is one ask away':s.nextMilestone?(s.nextMilestone-s.thingsDone)+' to your '+s.nextMilestone+'th':'')+
       stat((s.minutesBack?'~':'')+hm(s.minutesBack),'given back','an estimate')+
       stat(s.feedsBlocked,'feeds kept away',s.weekBlocked+' this week')+
       stat(s.streak.days,'workday'+(s.streak.days===1?'':'s')+' in a row',s.streak.forgiven?'1 day forgiven':'weekends never count');
-    $('#n-week').innerHTML=s.week.map((d,i)=>'<div class="n-day'+(d.used?' used':'')+(d.today?' today':'')+(d.future?' future':'')+'" style="left:calc(6px + (100% - 12px) * '+i+' / 6)"><i></i><span>'+esc(d.day)+'</span></div>').join('');
-    $('#n-uses').innerHTML=s.topUses.length?s.topUses.map(u=>'<li><span>'+esc(u.label)+'</span><span>'+u.count+'</span></li>').join(''):'<li><span class="muted">Ask me anything with the talk key and it shows up here.</span><span></span></li>';
-    const open={busiest_hour:s.busiestHour&&('Busiest hour: <b>'+esc(s.busiestHour)+'</b>'),best_day:s.bestDay&&('Best day: <b>'+esc(s.bestDay)+'</b>'),week_compare:s.weekCompare&&('This week <b>'+s.weekCompare.thisWeek+'</b>, last week <b>'+s.weekCompare.lastWeek+'</b>')};
-    $('#n-unlocks').innerHTML=s.unlocks.map(u=>'<li><span>'+(u.unlocked&&open[u.key]?open[u.key]:esc(u.label))+'</span><span>'+(u.unlocked?'unlocked':u.daysLeft+' more day'+(u.daysLeft===1?'':'s'))+'</span></li>').join('');
+    $('#n-week').innerHTML=s.week.map(d=>'<li class="n-day'+dayClass(d)+'" aria-label="'+(DAY_NAMES[d.day]||esc(d.day))+(d.today?', today':'')+': '+(d.future?'not here yet':d.used?thingsDone(d.wins):'not used')+'"><i aria-hidden="true">'+(d.used?d.wins:'')+'</i><span aria-hidden="true">'+(d.today?'Today':esc(d.day))+'</span></li>').join('');
+    $('#n-week-line').textContent=s.week.some(d=>d.used)?thingsDone(s.weekDone)+' this week. The number in each circle is that day\'s count.':'Ask Pip something and your week starts here.';
+    const row=(label,value,soft)=>'<li><span>'+label+'</span><b'+(soft?' class="soft"':'')+'>'+value+'</b></li>';
+    $('#n-uses').innerHTML=s.topUses.length?s.topUses.map(u=>row(esc(u.label),u.count)).join(''):'<li><span class="muted">Ask Pip anything and it shows up here.</span></li>';
+    const open={busiest_hour:s.busiestHour,best_day:s.bestDay,week_compare:s.weekCompare&&(s.weekCompare.thisWeek+', last week '+s.weekCompare.lastWeek)};
+    $('#n-unlocks').innerHTML=s.unlocks.map(u=>u.unlocked?row(esc(u.label),open[u.key]?esc(open[u.key]):'nothing yet',!open[u.key]):row(esc(u.label),'in '+u.daysLeft+' day'+(u.daysLeft===1?'':'s'),true)).join('');
     const k=s.kept||{};
-    $('#n-kept').innerHTML=[['Things I remember about you',k.memories],['Projects',k.projects],['Walkthroughs I can replay',k.walkthroughs],['Reminders waiting',k.reminders]].map(([l,n])=>'<li><span>'+l+'</span><span>'+(n||0)+'</span></li>').join('');
+    $('#n-kept').innerHTML=[['Things he remembers',k.memories],['Projects',k.projects],['Walkthroughs to replay',k.walkthroughs],['Reminders waiting',k.reminders]].map(([l,n])=>row(l,n||0)).join('');
     $('#n-share').onclick=()=>run(async()=>{
       if(document.fonts&&document.fonts.ready)await document.fonts.ready;
       const c=window.NusShare.draw(s,name);
@@ -165,13 +180,25 @@
       notice(r&&r.ok?'Copied. Paste it anywhere. A copy is in Pictures, Just Click.':'Could not copy the picture.');
     });
   }
+  // Saved is a list or a map of the same things. The switch's last side is remembered; a link to one
+  // thing opens the list without changing that.
+  function savedMode(next) {
+    try { if (next) localStorage.setItem('saved-view', next); return localStorage.getItem('saved-view') === 'map' ? 'map' : 'list'; } catch (_) { return next || 'list'; }
+  }
+  async function showSaved(mode) {
+    const map = mode === 'map';
+    $('#saved-map').hidden = !map; $('#saved-list-view').hidden = map;
+    $('#saved-intro').textContent = map ? 'Drag to arrange. Scroll to zoom. Pick one to open it.' : 'Everything you chose to keep.';
+    $$('[data-mode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
+    await (map ? renderMap() : renderSaved());
+  }
   async function setSaved(next) {
     saved = next;
     // "Look at the Knot" belongs to the press that showed it, not to the next visit.
     $('#morning-setup-note').hidden = true;
     $$('.saved-view').forEach(el=>el.classList.toggle('active',el.id==='saved-'+next));
     $$('[data-saved]').forEach(el=>{el.classList.toggle('active',el.dataset.saved===next);el.setAttribute('aria-selected',String(el.dataset.saved===next));});
-    await renderSaved();
+    await showSaved('list');
   }
   async function settings() {
     const [s,status,intents] = await Promise.all([api.settingsGet(),api.status(),api.intents()]);
@@ -398,6 +425,9 @@
     else {const item=node.type==='routine'?$$('[data-routine]').find(e=>e.dataset.routine===node.savedAt):$$('[data-app]').find(e=>e.dataset.app===node.app);item?.scrollIntoView({block:'center'});item?.classList.add('highlight');}
   });
   $$('nav button').forEach(b=>b.onclick=()=>run(()=>setView(b.dataset.view)));
+  $$('[data-mode]').forEach(b=>b.onclick=()=>run(()=>showSaved(savedMode(b.dataset.mode))));
+  $('#d-week').onclick=()=>run(()=>setView('mynus'));
+  $('#n-back').onclick=()=>run(()=>setView('start'));
   $$('[data-saved]').forEach(b=>b.onclick=()=>run(()=>setSaved(b.dataset.saved)));
   $$('[data-url]').forEach(b=>b.onclick=()=>run(()=>api.openExternal(b.dataset.url)));
   $('#show-knot').onclick=()=>run(()=>api.control('show'));
@@ -611,7 +641,7 @@
   api.on('home:tasks',p=>homeView.onTask(p));
   api.on('home:knot',w=>homeView.onKnot(w));
   api.on('home:voice',v=>homeView.onVoice(v));
-  window.addEventListener('focus',()=>run(async()=>{paintStatus(await api.status());if(view==='saved')await renderSaved();if(view==='settings')await settings();if(view==='start'){await renderStart();await homeView.refresh();}}));
+  window.addEventListener('focus',()=>run(async()=>{paintStatus(await api.status());if(view==='saved'&&!$('#saved-list-view').hidden)await renderSaved();if(view==='settings')await settings();if(view==='start'){await renderStart();await homeView.refresh();await renderWeekStrip();}}));
   // The mark in the rail is the Knot itself: the overlay's engine, body only, at
   // rest. The canvas is 116 px because that is the frame the engine draws. It
   // stops drawing while this window is hidden or in the background.

@@ -15,34 +15,29 @@
   <aside class="rail">
     <canvas id="brand-knot" class="brand-mark" aria-hidden="true"></canvas><h1><img class="wordmark" src="wordmark.png" alt="Just Click" /></h1><small class="version">Version <span id="app-version"></span></small>
     <nav aria-label="Main navigation">
-      <button data-view="start" id="nav-start" class="active" aria-current="page">Dashboard</button>
-      <button data-view="mynus" id="nav-mynus">My week</button>
-      <button data-view="saved">Saved</button>
-      <button data-view="map">Map</button>
-      <button data-view="folders">Folders</button>
-      <button data-view="settings">Settings</button>
+      <button data-view="start" id="nav-start" class="active" aria-current="page"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V20h-5.5v-5.5h-5V20H4z"/></svg>Home</button>
+      <button data-view="saved"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4h12v16l-6-4.5L6 20z"/></svg>Saved</button>
+      <button data-view="folders"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 6.5h6l2 2.5h9v10h-17z"/></svg>Files</button>
+      <button data-view="settings"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>Settings</button>
     </nav>
     <div class="rail-foot"><div class="rail-power"><div class="row-text"><span id="companion-state">Starting Pip</span><small id="rail-note"></small></div><button type="button" id="rail-toggle" class="switch" role="switch" aria-checked="true" aria-label="Turn Pip on or off"></button></div><button id="tutorial" class="quiet">Quick tour</button></div>
   </aside>
   <main>
-    <header><div><h2 id="view-title">Dashboard</h2></div><button id="show-knot">Show Pip</button></header>
+    <header><div><h2 id="view-title">Home</h2></div><button id="show-knot">Show Pip</button></header>
     <p id="notice" role="status" aria-live="polite"></p>
     <p id="toast" role="status" aria-live="polite" hidden></p>
-    <section id="view-map" class="view active" aria-label="Map">
-      <div class="view-intro"><p>Your folders, routines, and conversations, connected.<br><span class="muted">Drag to arrange. Scroll to zoom. Select a node to open it.</span></p><div class="map-tools"><button id="zoom-out" aria-label="Zoom out">−</button><span id="zoom-label">100%</span><button id="zoom-in" aria-label="Zoom in">+</button><button id="map-fit">Fit</button></div></div>
-      <div id="map-stage"><div id="map-world"><svg id="map-edges" aria-hidden="true"></svg><div id="map-nodes"></div></div></div>
-    </section>
     <section id="view-mynus" class="view" aria-label="My week">
-      <div class="n-head"><div class="n-eyebrow">My week</div><h2 class="n-title" id="n-title">Your <em>week.</em></h2><p class="n-sub">Worked out on this computer. Sent nowhere.</p></div>
+      <div class="n-head"><div><button type="button" id="n-back"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Home</button><h2 class="n-title" id="n-title">Your week</h2><p class="muted">Worked out on this computer. Sent nowhere.</p></div><button type="button" class="primary" id="n-share">Share my week</button></div>
+      <p class="muted" id="n-share-note" hidden>A picture of these numbers and Pip. Never your screen or what you asked.</p>
+      <section class="n-panel" aria-label="This week"><ol class="n-week" id="n-week"></ol><p class="muted" id="n-week-line"></p></section>
       <div class="n-stats" id="n-stats"></div>
-      <div class="n-eyebrow">This week</div>
-      <div class="n-week" id="n-week"></div>
       <div class="n-lower">
-        <div><div class="n-eyebrow">What you use me for</div><ul class="n-list" id="n-uses"></ul></div>
-        <div><div class="n-eyebrow">Coming up</div><ul class="n-list" id="n-unlocks"></ul><div class="n-eyebrow" style="margin-top:22px">What I keep for you</div><ul class="n-list" id="n-kept"></ul><div class="n-acts"><button type="button" class="primary" id="n-share">Share my week</button></div><p class="muted" id="n-share-note" hidden>A picture of these numbers and Pip. Never your screen or what you asked.</p></div>
+        <section><h3>What you ask Pip for</h3><ul class="n-list" id="n-uses"></ul></section>
+        <section><h3>Patterns</h3><ul class="n-list" id="n-unlocks"></ul></section>
+        <section><h3>What Pip keeps for you</h3><ul class="n-list" id="n-kept"></ul></section>
       </div>
     </section>
-    <section id="view-start" class="view" aria-label="Dashboard">
+    <section id="view-start" class="view active" aria-label="Home">
       <div class="d-scroll">
         <div class="d-strip">
           <div class="d-hello"><div id="d-greet"></div><div id="d-count"></div><div id="d-key"></div></div>
@@ -74,11 +69,19 @@
             <section class="d-sec" aria-label="Recent asks"><h3 class="d-h">Recent asks <button id="d-all-asks" type="button">All in Saved</button></h3><div id="d-asks" class="d-list"></div></section>
           </div>
         </div>
+        <button type="button" id="d-week" hidden><b>My week</b><span id="d-week-days" aria-hidden="true"></span><span id="d-week-line"></span><span class="d-week-go">See my week <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></span></button>
       </div>
       <div id="d-quick" role="group" aria-label="Quick options"></div>
     </section>
     <section id="view-saved" class="view" aria-label="Saved">
-      <div class="view-intro"><p>Everything you chose to keep.</p><button id="capture-toggle" hidden>Start listening</button></div>
+      <div class="view-intro"><p id="saved-intro">Everything you chose to keep.</p><button id="capture-toggle" hidden>Start listening</button><div class="view-switch" role="group" aria-label="View"><button type="button" data-mode="list" aria-pressed="true">List</button><button type="button" data-mode="map" aria-pressed="false">Map</button></div></div>
+      <div id="saved-map" hidden>
+        <div id="map-stage"><div id="map-world"><svg id="map-edges" aria-hidden="true"></svg><div id="map-nodes"></div></div>
+          <div id="map-key" hidden><svg width="28" height="2" aria-hidden="true"><path d="M0 1h28" stroke="currentColor" stroke-width="2" stroke-dasharray="5 6"/></svg>Similar names</div>
+          <div class="map-tools" role="group" aria-label="Zoom"><button type="button" id="zoom-out" aria-label="Zoom out">−</button><span id="zoom-label" aria-live="polite">100%</span><button type="button" id="zoom-in" aria-label="Zoom in">+</button><button type="button" id="map-fit">Fit</button></div>
+        </div>
+      </div>
+      <div id="saved-list-view">
       <section id="reminders-card" class="glass card reminders-card" aria-label="Reminders"><h3 class="card-label">Reminders</h3><div id="reminder-list"></div></section>
       <div class="saved-tabs" role="tablist"><button data-saved="history" class="active" role="tab">History</button><button data-saved="keeps" role="tab">Keeps</button><button data-saved="list" role="tab">My list</button><button data-saved="routines" role="tab">Routines</button><button data-saved="diary" role="tab">Diary</button><button data-saved="watches" role="tab">Watches</button><button data-saved="notes" role="tab">Notes</button><button data-saved="activity" role="tab">Activity</button></div>
       <div id="saved-history" class="saved-view active"><div class="history-list"><label for="history-search">Search transcripts</label><input id="history-search" type="search" placeholder="Find something you heard…"><div id="history-sessions"></div></div><article id="history-detail" class="glass card"><p class="empty">Select a conversation to read it here.</p></article></div>
@@ -92,8 +95,9 @@
       <div id="saved-watches" class="saved-view"><p class="muted watch-note">A watch reads a page you already have open. It never signs in anywhere. What it finds is kept on this computer, and goes to the AI only when you press Help me with this.</p><div id="watch-list"></div></div>
       <div id="saved-notes" class="saved-view"></div><div id="saved-activity" class="saved-view"></div>
       <div id="saved-foot"></div>
+      </div>
     </section>
-    <section id="view-folders" class="view" aria-label="Folders">
+    <section id="view-folders" class="view" aria-label="Files">
       <div class="view-intro"><p>A little context goes a long way.<br><span class="muted">Add PDF, Word, text, Markdown, and calendar files.</span></p><button id="add-folder" class="primary">+ Add folder</button></div>
       <p class="info">When a folder is on, short excerpts that fit your question go to your own Claude Code with it. Turn a folder off to stop using it. Up to 200 files per folder, 2 MB per file.</p><p id="indexing-status" role="status"></p><div id="folder-list"></div>
     </section>

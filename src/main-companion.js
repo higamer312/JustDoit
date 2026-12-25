@@ -383,7 +383,7 @@ app.whenReady().then(async () => {
       w.setBounds({ x, y, width, height });
       if (w.webContents.isLoading()) await new Promise(r => w.webContents.once('did-finish-load', r));
       await new Promise(r => setTimeout(r, 450));
-      const names = Array.isArray(views) && views.length ? views : ['saved', 'map', 'folders', 'settings'];
+      const names = Array.isArray(views) && views.length ? views : ['start', 'saved', 'folders', 'settings'];
       const r = await w.webContents.executeJavaScript('(' + ((list) => { const q = (s) => { const b = document.querySelector(s); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; }; const out = {}; for (const v of list) out[v] = q('nav button[data-view="' + v + '"]'); return { targets: out, rail: q('aside.rail') }; }).toString() + ')(' + JSON.stringify(names) + ')', true);
       if (!r || !r.targets) return null;
       const cb = w.getContentBounds(), off = o => (o ? { x: cb.x + o.x, y: cb.y + o.y, w: o.w, h: o.h } : null);
