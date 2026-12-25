@@ -76,7 +76,7 @@ test('the Mac tour offers explicit setup with disclosure, Settings offers cancel
 
 // Run the real plan manager with a private fake installer and the protocol
 // stand-in. No contacts with a provider or changes to the user's settings.
-function harness(t, how) {
+function harness(t, how, offered = true) {
   const dir = tmp(t), log = path.join(dir, 'requests');
   const Module = require('node:module'), load = Module._load;
   const entry = require.resolve('../../src/ai');
@@ -104,6 +104,7 @@ function harness(t, how) {
   let ai;
   try { ai = require(entry); } finally { Module._load = load; }
   t.after(() => { ai.shutdown(); delete require.cache[entry]; });
+  if (offered) fs.writeFileSync(path.join(dir, 'try-free-option'), '');
   ai.setPlan('codex');
   return { ai, log };
 }
@@ -114,11 +115,22 @@ test('only a successful fixed text probe replaces the old plan', unix, async t =
   assert.equal(r.ok, true);
   assert.equal(await ai.currentPlan(), 'opencode');
   const calls = fs.readFileSync(log, 'utf8').trim().split('\n').map(JSON.parse);
-  const sent = calls.find(c => /prompt_async/.test(c.call)).body;
-  assert.deepEqual(sent.parts, [{ type: 'text', text: 'Reply with exactly the word OK and nothing else.' }]);
+  const sent = calls.find(c => /\/prompt$/.test(c.call)).body;
+  assert.deepEqual(sent, { text: 'Reply with exactly the word OK and nothing else.' });
+});
+test('the free option is offered only where it is being tried', unix, async t => {
+  const off = harness(t, { reply: 'OK' }, false).ai;
+  off.setEnabled(false);
+  assert.deepEqual((await off.plans()).plans.map(p => p.id), ['claude', 'codex']);
+  off.setEnabled(true);
+  assert.deepEqual(await off.setupOpenCode(() => {}, off.setPlan), { ok: false, message: 'The free option is not available yet.' });
+  assert.equal(await off.currentPlan(), 'codex');
+  const on = harness(t, {}).ai;
+  on.setEnabled(false);
+  assert.ok((await on.plans()).plans.some(p => p.id === 'opencode'));
 });
 test('free quota, no eligible model and an invalid answer preserve the previous plan', unix, async t => {
-  for (const [how, code] of [[{ retry: 'Free usage exceeded' }, 'cli_spend_limit'], [{ models: {} }, 'no_free_model'], [{ reply: 'no' }, 'unexpected_reply']]) {
+  for (const [how, code] of [[{ retry: 'Free usage exceeded' }, 'cli_spend_limit'], [{ models: [] }, 'no_free_model'], [{ reply: 'no' }, 'unexpected_reply']]) {
     const { ai } = harness(t, how);
     const r = await ai.setupOpenCode(() => {}, ai.setPlan);
     assert.equal(r.error, code);

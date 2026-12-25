@@ -10,7 +10,7 @@ const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const { spawn } = require('node:child_process');
 const { createCodexPlan, pickModel: codexModel, classify: codexError } = require('../../src/plans/codex');
-const { V1: openCode1, V2: openCode2, apiFor } = require('../../src/plans/opencode-api');
+const openCode = require('../../src/plans/opencode-api');
 const { createOpenCodePlan, pickModel: freeModel, classify: openCodeError, ALLOWED_MODELS } = require('../../src/plans/opencode');
 const { createClaudePlan, readAuthStatus } = require('../../src/plans/claude');
 const { toolEnv } = require('../../src/plans/find');
@@ -33,8 +33,7 @@ function rig(kind, fake = {}) {
   return { dir, plan, pids, log: () => fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) };
 }
 
-const TWO = { version: 'opencode v2.6.7' };
-for (const [kind, fake, name = kind] of [['codex'], ['opencode'], ['opencode', TWO, 'opencode 2']]) {
+for (const [kind, fake, name = kind] of [['codex'], ['opencode']]) {
   test(name + ': the words arrive one by one, Stop ends them at once, and Off leaves nothing running', { skip: SKIP }, async () => {
     const r = rig(kind, fake);
     try {
@@ -131,54 +130,46 @@ test('codex: a ChatGPT sign-in is a plan, an API key is not, and only OpenAI pag
   try { const p = gone.plan.signIn({ signal: ctl.signal, openUrl: async () => ctl.abort() }); assert.equal((await p).error, 'aborted'); } finally { gone.plan.close(); }
 });
 
-test('opencode: its own home, everything denied, an allowed model, and the conversation deleted', { skip: SKIP }, async () => {
+test('opencode: its own home, asks before everything, an allowed model, and the conversation deleted', { skip: SKIP }, async () => {
   const r = rig('opencode');
   try { await r.plan.ask('Hi', { image: IMAGE, system: 'You are Pip.' }); await later(80); } finally { r.plan.close(); }
-  const [start, ...calls] = r.log();
+  const [start, ...calls] = r.log(), ask = [{ action: '*', resource: '*', effect: 'ask' }], sent = (re) => calls.find((c) => re.test(c.call)).body;
   assert.ok(start.env.HOME.startsWith(r.dir), 'not the person\'s own settings');
   assert.equal(start.env.KEY, '');
-  assert.deepEqual(start.env.CONFIG.permission, { '*': 'deny' });
-  assert.deepEqual(start.env.CONFIG.agent.pip.permission, { '*': 'deny' });
-  assert.equal(start.env.CONFIG.share, 'disabled');
-  assert.ok(start.args.includes('127.0.0.1') && start.args.includes('--pure'));
-  const sent = calls.find((c) => /prompt_async/.test(c.call)).body;
-  assert.equal(sent.model.modelID, 'hy4-flash-free', 'a free model that trains on people is passed over');
-  assert.deepEqual(sent.parts.map((p) => p.type), ['text', 'file']);
-  assert.equal(sent.system, 'You are Pip.');
-  assert.ok(calls.some((c) => c.call === 'DELETE /session/ses_1'));
-  const lock = JSON.parse(fs.readFileSync(path.join(r.dir, 'opencode-home', 'config', 'opencode', 'package-lock.json'), 'utf8'));
-  assert.ok(lock.packages[''].dependencies['@opencode-ai/plugin'], 'its first start does not install 150 MB and hang');
-});
-
-test('opencode 2: the same promises, in its own words', { skip: SKIP }, async () => {
-  const r = rig('opencode', TWO);
-  try { await r.plan.ask('Hi', { image: IMAGE, system: 'You are Pip.' }); await later(80); } finally { r.plan.close(); }
-  const [start, ...calls] = r.log(), all = [{ action: '*', resource: '*', effect: 'deny' }], sent = (re) => calls.find((c) => re.test(c.call)).body;
-  assert.ok(start.env.HOME.startsWith(r.dir), 'not the person\'s own settings');
-  assert.ok(start.args.includes('127.0.0.1') && !start.args.includes('--pure'), 'a flag it does not know makes it quit');
+  assert.ok(start.args.includes('127.0.0.1'));
   const c = start.env.CONFIG;
-  assert.deepEqual([c.share, c.update, c.permissions, c.agents.pip.permissions], ['disabled', 'disable', all, all]);
-  for (const action of ['tool.use', 'mcp.use', 'skill.use']) assert.ok(c.policies.some((p) => p.action === action && p.resource === '*' && p.effect === 'deny'), action);
-  assert.deepEqual(sent(/POST \/api\/session$/), { title: 'question', agent: 'pip', model: { providerID: 'opencode', id: 'hy4-flash-free' }, permissions: all });
-  assert.equal(sent(/instructions/).value, 'You are Pip.');
+  assert.deepEqual([c.share, c.update, c.permissions, c.agents], ['disabled', 'disable', ask, undefined]);
+  assert.ok(c.policies.some((p) => p.action === 'mcp.use' && p.resource === '*' && p.effect === 'deny'));
+  assert.deepEqual(sent(/POST \/api\/session$/), { title: 'question', model: { providerID: 'opencode', id: 'hy4-flash-free' }, permissions: ask }, 'a free model that trains on people is passed over');
+  assert.match(sent(/instructions/).value, /Do not use any tools[\s\S]*You are Pip\.$/);
   assert.deepEqual(sent(/prompt$/), { text: 'Hi', files: [{ uri: IMAGE, name: 'screen' }] });
   assert.ok(calls.some((x) => x.call === 'DELETE /api/session/ses_1'));
-  for (const [fake, want] of [[{ retry: 'Free usage limit reached' }, 'cli_spend_limit'], [{ error: { type: 'provider', message: 'overloaded', status: 503 } }, 'cli_busy'], [{ tool: true }, 'cli_ran_tools']]) {
-    const one = rig('opencode', { ...TWO, ...fake });
+});
+
+test('opencode: every tool it asks for is refused, and the answer still comes', { skip: SKIP }, async () => {
+  const r = rig('opencode', { asks: 2 });
+  try { assert.equal((await r.plan.ask('Hi')).text.trim(), 'w1 w2 w3 w4 w5'); } finally { r.plan.close(); }
+  assert.deepEqual(r.log().filter((c) => /permission/.test(c.call || '')).map((c) => [c.call, c.body.decision]),
+    [1, 2].map((n) => ['POST /api/session/ses_1/permission/per_' + n + '/reply', 'reject']));
+  for (const [fake, want] of [[{ asks: 99 }, 'cli_ran_tools'], [{ ran: true }, 'cli_ran_tools'], [{ retry: 'Free usage limit reached' }, 'cli_spend_limit'], [{ error: { type: 'provider', message: 'overloaded', status: 503 } }, 'cli_busy']]) {
+    const one = rig('opencode', fake);
     try { assert.equal((await one.plan.ask('Hi')).error, want); } finally { one.plan.close(); }
   }
 });
 
-test('opencode: too old, too new and broken are told apart, and the reason is kept for the log', { skip: SKIP }, async () => {
-  for (const [fake, want, why] of [[{ version: '1.2.27' }, 'cli_unsupported', /1\.2\.27/], [{ version: 'opencode v3.0.1', flag: '--hostname' }, 'cli_too_new', /3\.0\.1.*Unrecognized flag: --hostname/s], [{ quits: true }, 'cli_spawn_failed', /1\.19\.6 did not start: bad settings/]]) {
+test('opencode: too old, too new and broken are told apart, and only a checked version is started', { skip: SKIP }, async () => {
+  for (const [version, want] of [['1.19.6', 'cli_unsupported'], ['opencode v2.5.1', 'cli_unsupported'], ['opencode v2.7.0', 'cli_too_new'], ['opencode v3.0.1', 'cli_too_new'], ['', 'cli_spawn_failed']]) {
+    const r = rig('opencode', { version });
+    try { const s = await r.plan.status(); assert.equal(s.error, want, version); assert.match(s.detail, version ? /\d\.\d+\.\d/ : /did not say/); assert.deepEqual(r.log(), [], 'not started'); } finally { r.plan.close(); }
+  }
+  for (const [fake, want, why] of [[{ flag: '--hostname' }, 'cli_unsupported', /Unrecognized flag: --hostname/], [{ quits: true }, 'cli_spawn_failed', /2\.6\.7 did not start: bad settings/]]) {
     const r = rig('opencode', fake);
     try { const s = await r.plan.status(); assert.equal(s.error, want); assert.match(s.detail, why); } finally { r.plan.close(); }
   }
-  assert.deepEqual([apiFor('1.19.6').api, apiFor('opencode v2.6.7').api, apiFor('').api], [openCode1, openCode2, openCode2]);
 });
 
 test('opencode: no allowed model means no question; used up is said, not waited out', { skip: SKIP }, async () => {
-  const none = rig('opencode', { models: {} });
+  const none = rig('opencode', { models: [] });
   try { assert.equal((await none.plan.ask('Hi')).error, 'no_free_model'); assert.equal((await none.plan.status()).error, 'no_free_model'); assert.ok(!none.log().some((c) => /prompt/.test(c.call || ''))); } finally { none.plan.close(); }
   const used = rig('opencode', { retry: 'Free usage exceeded' });
   try { assert.equal((await used.plan.ask('Hi')).error, 'cli_spend_limit'); } finally { used.plan.close(); }
@@ -200,12 +191,9 @@ test('opencode: one left behind by a crash is ended before another starts', { sk
 test('models: codex takes its default if it can see; the free list is short and must cost nothing', () => {
   const eyes = { id: 'a', isDefault: true }, blind = { id: 'b', isDefault: true, inputModalities: ['text'] };
   assert.equal(codexModel([{ id: 'x' }, eyes]).id, 'a'); assert.equal(codexModel([blind, { id: 'c', hidden: true }]), null);
-  const id = ALLOWED_MODELS[0], model = { id, providerID: 'opencode', cost: { input: 0, output: 0 }, capabilities: { input: { image: true } } }, two = { cost: [{ input: 0, output: 0 }], capabilities: { input: ['text', 'image'] } };
-  return Promise.all([[openCode1, (o) => ({ providers: [{ id: 'opencode', models: { [id]: { ...model, ...o } } }] }), {}, { cost: { input: 1, output: 1 } }, { capabilities: { input: { image: false } } }],
-    [openCode2, (o) => ({ data: [{ ...model, ...two, ...o }] }), {}, { cost: [{ input: 1, output: 1 }] }, { capabilities: { input: ['text'] } }]].map(async ([api, answer, ...cases]) => {
-    const got = []; for (const o of cases) got.push(freeModel(await api.models(async () => answer(o), 'opencode')));
-    assert.deepEqual(got, [id, null, null], 'free and sees; no longer free; cannot see');
-  }));
+  const id = ALLOWED_MODELS[0], model = { id, providerID: 'opencode', cost: [{ input: 0, output: 0 }], capabilities: { input: ['text', 'image'] } };
+  return Promise.all([{}, { cost: [{ input: 1, output: 1 }] }, { cost: [] }, { capabilities: { input: ['text'] } }].map(async (o) => freeModel(await openCode.models(async () => ({ data: [{ ...model, ...o }] }), 'opencode'))))
+    .then((got) => assert.deepEqual(got, [id, null, null, null], 'free and sees; no longer free; no price given; cannot see'));
 });
 
 test('Claude Code: a plan sign-in is ready, a key or an old version is not taken for one', async () => {

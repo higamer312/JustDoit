@@ -26,6 +26,10 @@ function logAiError(code, detail) {
 const MAKE = { claude: createClaudePlan, codex: createCodexPlan, opencode: createOpenCodePlan };
 const made = {}, finders = {};
 let tools, setup;
+// Whether the free option is offered. Off until OpenCode says an app built on it may use its
+// free models (https://opencode.ai/docs/console/models/ does not). To try it on one computer,
+// put an empty file named try-free-option in the app's data folder.
+function freeOption() { return fs.existsSync(path.join(app.getPath('userData'), 'try-free-option')); }
 function openCodeTools() {
   return tools || (tools = managed.installer(path.join(app.getPath('userData'), 'companion')));
 }
@@ -119,7 +123,7 @@ async function planState(id) {
   return { ...base, state, error, planName: s.planName || '', resetLine: state === 'limit' && t ? resetLine(t.resetsAt, t.detail) : '' };
 }
 async function plans() {
-  const [current, list] = await Promise.all([currentPlan(), Promise.all(Object.keys(PLANS).map(planState))]);
+  const [current, list] = await Promise.all([currentPlan(), Promise.all(Object.keys(PLANS).filter((id) => !PLANS[id].free || chosen === id || freeOption()).map(planState))]);
   // Looking at Settings must not leave the other plans' processes running.
   for (const p of Object.values(made)) if (p.id !== current && !signingIn[p.id] && !(p.id === 'opencode' && setup)) p.close();
   return { current, chosen, plans: list };
@@ -230,6 +234,7 @@ function cancelOpenCode() { if (setup) setup.controller.abort(); }
 async function setupOpenCode(report, save) {
   const failed = message => ({ ok: false, message });
   if (!enabled) return failed('Turn Pip on first.');
+  if (!freeOption()) return failed('The free option is not available yet.');
   if (!managed.supported || process.env.NUS_DISABLE_CLI === '1') return failed('Automatic setup is unavailable on this Mac.');
   if (setup) return failed('OpenCode setup is already running.');
   const job = setup = { controller: new AbortController(), progress: '' };
@@ -264,4 +269,4 @@ async function setupOpenCode(report, save) {
   }
 }
 
-module.exports = { setupOpenCode, cancelOpenCode, status, plans, setPlan, currentPlan, signIn, cancelSignIn, inTerminal, complete, warm, testConnection, stopAll, setEnabled, shutdown };
+module.exports = { freeOption, setupOpenCode, cancelOpenCode, status, plans, setPlan, currentPlan, signIn, cancelSignIn, inTerminal, complete, warm, testConnection, stopAll, setEnabled, shutdown };

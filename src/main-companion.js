@@ -416,7 +416,7 @@ app.whenReady().then(async () => {
     // Card 7: is there a plan to answer with, and the same one-word test Settings runs.
     tourAi: () => ai.status(),
     tourTestPlan: () => testPlan(),
-    setupOpenCode, cancelOpenCode: ai.cancelOpenCode,
+    freeOption: ai.freeOption, setupOpenCode, cancelOpenCode: ai.cancelOpenCode,
     // Card 10: the dashboard on the far side of the screen from the Knot, and
     // where its rail buttons are, in screen pixels, so the Knot can point.
     tourDashboard: async ({ side, narrow, views } = {}) => {

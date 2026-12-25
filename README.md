@@ -3,8 +3,8 @@
 A screen companion for schoolwork on the Mac. Pip, a small golden eagle, sits on your screen. Hold a key
 and ask about what you see: Pip answers, points at the right place, or walks you through it step by step.
 
-Just Click runs on **your own AI plan**: Claude through Claude Code, or ChatGPT through Codex. With neither, it can
-use free models through OpenCode. There is no Just Click account to make, no API key to paste, and no usage tracking.
+Just Click runs on **your own AI plan**: Claude through Claude Code, or ChatGPT through Codex. A free
+option is planned. There is no Just Click account to make, no API key to paste, and no usage tracking.
 
 > **Early test version.** [Download Just Click for Mac](https://github.com/higamer312/JustDoit/releases).
 > Some parts are still being fixed. macOS blocks it the first time you open it: [the setup guide](setup/macos.md)
@@ -16,7 +16,6 @@ use free models through OpenCode. There is no Just Click account to make, no API
 - One of these. Just Click helps you install it and sign in, under Settings, **What Pip runs on**:
   - [Claude Code](https://code.claude.com/docs/en/setup), with a paid Claude plan
   - [ChatGPT Codex](https://learn.chatgpt.com/docs/cli), with a ChatGPT plan
-  - [OpenCode](https://opencode.ai/docs), free. Its free models change and have limits
 
 The three Mac permissions, picking your AI, and what to do when something is stuck:
 [the setup guide](setup/macos.md).
@@ -37,8 +36,7 @@ has the switch). Before any other test that does not allow help, turn it off or 
 ## What leaves your Mac
 
 When you ask something, your question and, if it is about your screen, a picture of it go to the
-company behind the plan you picked: Anthropic for Claude, OpenAI for ChatGPT, or, through OpenCode, the company
-running the free model. Just Click only uses free models that OpenCode says keep nothing and do not train on it. Turning speech into text, Pip's voice, and searching your own notes all happen on the Mac.
+company behind the plan you picked: Anthropic for Claude or OpenAI for ChatGPT. Turning speech into text, Pip's voice, and searching your own notes all happen on the Mac.
 
 ## Build from source
 

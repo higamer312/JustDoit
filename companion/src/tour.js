@@ -111,7 +111,7 @@ function aiFoundBody(id) {
   const p = PLANS[id] || PLANS.claude;
   return p.name + ' is on this computer. I ' + (p.free ? 'use its free models' : 'use your plan through it') + ', so there is no key to paste.' + aiLeaves(p.company);
 }
-const AI_MISSING_BODY = 'Use the Claude or ChatGPT plan you already pay for, or start free with OpenCode. I will help you set it up.' + aiLeaves('the company you pick');
+const AI_MISSING_BODY = 'Use the Claude or ChatGPT plan you already have. I will help you set it up.' + aiLeaves('the company you pick');
 const AI_OK_LINE = 'It works. I can answer and point now.';
 const HOME_CHANGED_LINE = 'You can change this later on the dashboard.';
 
@@ -240,7 +240,7 @@ function card(step, info = {}) {
     if (caps.freeSetup && (!caps.cli || caps.plan !== 'opencode')) return Object.assign(base, {
       kind: 'ai', title: 'Choose how I answer',
       body: (caps.cli ? PLANS[caps.plan].name + ' is available. ' : 'Use Claude Code or ChatGPT Codex with your plan. ') +
-        'Want a free option with no account? I recommend OpenCode. If you choose it, I’ll download it (65 MB) and test it. Free models change and have limits. Your questions and screenshots go to the provider you choose. ' + SETUP_NOTICE,
+        'Want a free option with no account? I recommend OpenCode. If you choose it, I’ll download it (114 MB) and test it. Free models change and have limits. Your questions and screenshots go to the provider you choose. ' + SETUP_NOTICE,
       spoken: 'I answer with your own AI plan. There is no key to paste.', status: '',
       actions: [
         ...(caps.cli ? [{ id: 'tour-test-ai', label: 'Test it' }] : []),

@@ -225,7 +225,7 @@ function send(channel, data) {
 
 const NO_SPEECH_COPY = 'The speech model is missing. Install the app again to put it back. Typing still works.';
 // What the Knot tells someone who asks what answers them, or about keys.
-const PLAN_GUIDE = 'Answers come through the plan picked in Settings under "What Pip runs on": Claude Code, ChatGPT Codex, or free models through OpenCode. No API key is used or needed. Talking is turned into text on this computer. ' +
+const PLAN_GUIDE = 'Answers come through the plan picked in Settings under "What Pip runs on": Claude Code or ChatGPT Codex. No API key is used or needed. Talking is turned into text on this computer. ' +
   (IS_MAC ? 'Quick commands that press a key, and Hands (clicking and typing in apps, a switch in Settings), need the Mac\'s Accessibility permission.' : 'Hands, clicking and typing in apps, is a switch in Settings.');
 // What the Companion knows about the app it lives in. Answers to "where is X"
 // come from here, never from squinting at a screenshot.
@@ -5667,7 +5667,7 @@ function tourCaps() {
   // mac: the Mac beta's cards (tour.js): no microphone card, no Hands card, typed asks.
   const mac = IS_MAC, macTyped = IS_MAC && !macSpeechReady();
   if (macTyped) whisper = false;
-  return { mac, macTyped, freeSetup: mac && process.arch === 'arm64' && !!hooks.setupOpenCode, whisper, source: false, cli: false, hands: probeReady(), english: Tour.englishLocale(app.getLocale()), ptt: ptt.accelerator || store.getSettings().shortcuts.ptt, device: '', desktopApp: !STANDALONE,
+  return { mac, macTyped, freeSetup: mac && process.arch === 'arm64' && !!hooks.freeOption && hooks.freeOption(), whisper, source: false, cli: false, hands: probeReady(), english: Tour.englishLocale(app.getLocale()), ptt: ptt.accelerator || store.getSettings().shortcuts.ptt, device: '', desktopApp: !STANDALONE,
     island: islandOn(), hideFromCapture: captureHidden(), captureForcedOff: Boolean(process.env.JARVIS_NO_PROTECT || process.env.NUS_NO_PROTECT), voice: tourVoiceInfo() };
 }
 // Is there a plan to answer with (Claude Code on this computer)? Asked once at

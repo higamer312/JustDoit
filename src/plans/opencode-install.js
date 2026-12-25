@@ -1,6 +1,6 @@
 'use strict';
 // Apple Silicon only. Pin both the upstream release ZIP and its single executable.
-// Updating the pin requires rechecking the isolation and permissions in opencode.js.
+// Before updating the pin, run scripts/check-opencode-lock.js and scripts/check-opencode.js on the new version.
 const fs = require('node:fs');
 const fsp = fs.promises;
 const path = require('node:path');
@@ -11,10 +11,10 @@ const { promisify } = require('node:util');
 
 const supported = process.platform === 'darwin' && process.arch === 'arm64';
 const release = {
-  version: '1.19.6',
-  bytes: 64493115,
-  archive: 'c0be3f34dde2fdcb31b25120f303c6ed5b69b828f16e5e0fbecff21a882adda1',
-  binary: 'caf965f08f58574a79a9b5b579856d1cf443e8ed55d310e3529ddd5ae8cf5698',
+  version: '2.6.7',
+  bytes: 113797936,
+  archive: 'd9e33dc8611784f98bfdf290a43fa3cd08c6c3da81e241bea583fe09c728ce51',
+  binary: 'c9590fb67689521185e5f7d640c34ac40a7bde4a4cd5bc11aefb5c73d78e2edc',
 };
 
 async function digest(file, signal) {
@@ -52,7 +52,7 @@ function installer(base, pin = release, request = globalThis.fetch) {
     try {
       const zip = path.join(stage, 'release.zip');
       const cli = path.join(stage, 'opencode');
-      const timeout = AbortSignal.any([signal, AbortSignal.timeout(180000)]);
+      const timeout = AbortSignal.any([signal, AbortSignal.timeout(600000)]);
       report('Downloading OpenCode…');
       const response = await request('https://github.com/anomalyco/opencode/releases/download/v' + pin.version + '/opencode-darwin-arm64.zip', { signal: timeout });
       if (!response.ok || !response.body) throw new Error('download');
