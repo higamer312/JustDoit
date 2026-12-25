@@ -23,7 +23,7 @@ Installing, the three Mac permissions, and what to do when something is stuck:
 
 | To do this | Do this |
 |---|---|
-| Stop what Pip is doing right now | The Stop button beside Pip, say "stop", or Control+Shift+X |
+| Stop what Pip is doing right now | The Stop button beside Pip, say "stop", or Esc |
 | Pause for an hour | Menu bar icon, **Pause for an hour** |
 | Turn it off | Menu bar icon, **Turn off**, or **On or off** in Settings |
 | Quit | Menu bar icon, **Quit** |

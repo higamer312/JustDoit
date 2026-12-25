@@ -46,13 +46,14 @@ After you turn on the screen permission, macOS offers **Quit & Reopen**. Choose 
 
 ## 5. Try it
 
-Hold **Control+Option+Space**, ask something about what is on your screen, and let go. Or click Pip and type.
+Hold **Option+Shift+Space**, ask something about what is on your screen, and let go. Or click Pip and type.
+To use other keys, open **Settings**, **Talking with Pip**, press **Change**, and press the new keys.
 
 ## Stop it, pause it, turn it off
 
 | To do this | Do this |
 |---|---|
-| Stop right now | The Stop button beside Pip, say "stop", or **Control+Shift+X** |
+| Stop right now | The Stop button beside Pip, say "stop", or **Esc** |
 | Pause for an hour | Menu bar icon, **Pause for an hour** |
 | Turn it off | Menu bar icon, **Turn off** |
 | Quit | Menu bar icon, **Quit** |

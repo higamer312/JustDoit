@@ -197,7 +197,6 @@
     paintPlan(status);
     $('#voice-status').textContent='Whisper engine: '+(status.voice.whisper?'found':'missing')+' · Speech model: '+(status.voice.model?'found':'missing');
     $('#ptt-live').textContent=chord(status.ptt.accelerator);
-    $('#ptt-input').placeholder=chord(status.ptt.accelerator);
     $('#open-mic').checked=!!s.openMic;
     fillMics(s);
     $('#persist-transcripts-home').checked=s.persistTranscripts!==false;
@@ -433,7 +432,30 @@
   $('#tour-skip').onclick=e=>run(async()=>{paintTour(await api.tourSkip());await setView('start');},e.currentTarget);
   api.on('home:tour',st=>{paintTour(st);});
   api.on('home:view',p=>run(async()=>{await setView(p&&(p.view==='settings'||p.view==='mynus')?p.view:view);const target=p&&(p.section==='plan'||p.section==='keys')?$('#plan-card'):null;if(target)target.scrollIntoView({block:'start',behavior:'smooth'});}));
-  $('#ptt-form').onsubmit=e=>{e.preventDefault();run(async()=>{const r=await api.setPtt($('#ptt-input').value);if(!r.ok)throw new Error(r.error||'No talk key could be registered.');await settings();notice(r.fallback?'Requested key was unavailable. Live key: '+chord(r.accelerator):'Talk key updated.');},e.submitter);};
+  // The keys that call Pip: press Change, then the new keys. talk-key.js reads and checks them; main
+  // checks again and says no if another app holds them.
+  const PTT_NOTE='Hold them in any app, talk, and let go to send.';
+  let pttRecording=false;
+  const pttRecord=on=>{pttRecording=on;api.recordPtt(on);$('#ptt-recording').hidden=!on;$('#ptt-change').hidden=on;$('#ptt-live').classList.toggle('recording',on);$('#ptt-note').textContent=on?(MAC_KEYS?'Press the new keys now, all together: two of Control, Option, Shift and Command, plus a letter or Space.':'Press the new keys now, all together.'):PTT_NOTE;};
+  const pttTake=accel=>run(async()=>{
+    const before=currentStatus&&currentStatus.ptt&&currentStatus.ptt.accelerator;
+    const r=await api.setPtt(accel);
+    if(!r.ok){$('#ptt-note').textContent=r.error||'Those keys could not be used. Try others.';return;}
+    if(r.fallback&&before&&before!==accel){await api.setPtt(before);$('#ptt-note').textContent='Another app already has those keys. Try others.';return;}
+    pttRecord(false);await settings();$('#ptt-note').textContent=r.warn||'Saved. '+PTT_NOTE;
+  });
+  $('#ptt-change').onclick=()=>pttRecord(true);
+  $('#ptt-cancel').onclick=()=>pttRecord(false);
+  $('#ptt-usual').onclick=()=>pttTake(currentStatus.ptt.usual);
+  window.addEventListener('blur',()=>{if(pttRecording)pttRecord(false);});
+  window.addEventListener('keydown',e=>{
+    if(!pttRecording||e.key==='Tab'||(e.key==='Enter'||e.key===' ')&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey)return;
+    e.preventDefault();e.stopPropagation();
+    if(e.key==='Escape'){pttRecord(false);return;}
+    if(e.repeat)return;
+    const k=window.NusTalkKey.fromEvent(e,MAC_KEYS);
+    if(k.error)$('#ptt-note').textContent=k.error;else if(k.accelerator)pttTake(k.accelerator);
+  },true);
   // Settings, Voice, Microphone (companion/renderer/mic-devices.js, the same list the Knot reads).
   // Picking one saves it; the Knot's open mic moves to it. Test opens it for a few seconds and
   // shows the level, so a silent one is plain before the first ask.

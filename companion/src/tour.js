@@ -21,8 +21,21 @@ const { SETUP_NOTICE } = require('./ai-notice');
 // No voice card (Pranav, 2026-11-11: "can we automatically equip the Fable voice? my friend agrees
 // the added step of the voice creates more friction"). Fable downloads by itself right after sign-in
 // (companion/index.js, voiceAutoEquip) and the Knot speaks with it from the next sentence on.
-const STEP = { hello: 0, mic: 1, key: 2, questions: 3, home: 4, sharing: 5, ai: 6, guide: 7, hands: 8, dashboard: 9, done: 10 };
+const STEP = { hello: 0, mic: 1, key: 2, questions: 3, home: 4, sharing: 5, ai: 6, guide: 7, hands: 8, dashboard: 9, done: 10,
+  // Stopping Pip (2026-12-25). Only on the Mac's way through, so the numbers above stay put.
+  stop: 11 };
 const OF = 10;
+// The Mac's way through the cards, after the hello and the permissions: the plan first, because
+// asking needs one; then the keys, a first question, and how to stop him. Where Pip sits and screen
+// sharing are in Settings, and the three questions are left out, so the intro stays short.
+const MAC_ORDER = [STEP.ai, STEP.key, STEP.guide, STEP.stop, STEP.dashboard, STEP.done];
+const FULL_ORDER = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+function order(caps) { return caps && caps.mac ? MAC_ORDER : FULL_ORDER; }
+function firstStep(caps) { return order(caps)[0]; }
+// The card after this one. From the hello (0), or a card not on this computer's way, the first.
+function nextStep(step, caps) { const o = order(caps); return o[Math.min(o.indexOf(step) + 1, o.length - 1)]; }
+// "Step 2 of 6": where a card is on this computer's way, not its own number. null: not counted.
+function place(step, caps) { const o = order(caps), i = o.indexOf(step); return i < 0 ? null : { n: i + 1, of: o.length }; }
 const QUESTIONS = [
   { q: 'What are you working on these days?', ack: 'Got it.', note: 'working on' },
   { q: 'What would you like to get done this week?', ack: 'Noted.', note: 'this week' },
@@ -125,12 +138,26 @@ function keycaps(accelerator, mac = false) {
   return String(accelerator || 'Control+Alt').split('+').map((k) => k.trim()).filter(Boolean).map((k) => (/^(control|ctrl)$/i.test(k) ? (mac ? 'Control' : 'Ctrl') : !mac && /^commandorcontrol$/i.test(k) ? 'Ctrl'
     : mac && /^commandorcontrol$/i.test(k) ? 'Command' : mac && /^alt$/i.test(k) ? 'Option' : /^return$/i.test(k) ? 'Enter' : k));
 }
-// The Mac beta has no microphone card (macOS asks for the microphone on the first press of the
-// talk key, not on a card at launch) and no Hands card: on a Mac Hands needs Accessibility, which is
-// asked for only when the person turns Hands on in Settings, never during the first start.
-function skipStep(step, caps = {}) {
-  if (!caps.mac) return false;
-  return step === STEP.mic || step === STEP.hands;
+// A card this computer's way leaves out. A Mac has no microphone card (the permissions card asks) and
+// no Hands card: Hands needs Accessibility, asked for only when the person turns Hands on.
+function skipStep(step, caps = {}) { return !!caps.mac && step !== STEP.hello && !order(caps).includes(step); }
+// The talk key card's buttons. On a Mac the keys can be changed right there.
+function keyActions(caps, disabled) { return (caps && caps.mac && !caps.macTyped ? [{ id: 'tour-key-change', label: 'Use other keys' }] : []).concat(continueActions(disabled)); }
+// While the next keys pressed become the talk key. picked: the keys now shown; problem: why the last try was not taken.
+function keyRecordCard(caps = {}, problem = '') {
+  return { recording: true, body: 'Press the keys you want, all together. Two of Control, Option, Shift and Command, plus a letter or Space.', keys: keycaps(caps.ptt, caps.mac),
+    status: problem || 'Press your keys now. Esc keeps the ones above.', actions: [{ id: 'tour-key-default', label: 'Use the usual keys' }, { id: 'tour-key-keep', label: 'Keep these' }] };
+}
+// Stopping Pip: practised on the card, then the ways that last longer.
+const STOP_SPOKEN = 'I can go on a bit. So here is the important one. Press Escape and I stop, even in the middle of a word. Go on, try it now. I will just carry on for a bit, about nothing much, really.';
+const STOP_DONE_LINE = 'Stopped. Esc does that whenever I am talking, thinking, pointing or clicking.';
+const STOP_WAYS = [
+  { keys: ['Esc'], text: 'Stops what I am doing right now.' },
+  { label: 'Stop', text: 'The red button beside me does the same.' },
+  { label: 'Menu bar', text: 'Click my icon to pause me for an hour or turn me off.' },
+];
+function doneWays(caps) {
+  return (caps.macTyped ? [] : [{ keys: keycaps(caps.ptt, true), text: 'Hold and talk, let go to send.' }]).concat([{ label: 'Click me', text: 'Type instead.' }, { keys: ['Esc'], text: 'Stop me.' }]);
 }
 const continueActions = (disabled) => [{ id: 'tour-next', label: 'Continue', primary: true, disabled: !!disabled }];
 // A waiting Continue lights by itself after this long, so no card can hold the tour hostage (friend
@@ -176,7 +203,7 @@ function progressOf(voice) {
 function card(step, info = {}) {
   const caps = info.caps || {}, name = String(info.name || '').trim();
   // No progress line for the voice download on the cards: it is not the person's business on a first run.
-  const base = { step, of: OF, skip: step < OF, note: '', progress: null };
+  const base = { step, of: OF, place: place(step, caps), skip: step !== STEP.done, note: '', progress: null };
   if (step === STEP.hello) {
     // "That was me" only once something was really typed: the card can be drawn while the hello is still
     // running (a second start of the tour), and a hello that typed nothing must not claim it (a tester, 2026-11-15).
@@ -194,7 +221,7 @@ function card(step, info = {}) {
       // Typing is always offered (Pranav, 2026-11-11: "even if someone's mic works, give them the
       // option to type their name just in case it doesn't pick it up correctly"). A typed name
       // replaces a misheard one and moves on.
-      input: typed ? { action: 'tour-name', placeholder: 'Your name', label: 'Continue' } : { action: 'tour-name', placeholder: 'Or type your name', label: 'Continue' }, actions: continueActions(true) });
+      input: typed ? { action: 'tour-name', placeholder: 'Your name', label: 'Continue' } : { action: 'tour-name', placeholder: 'Or type your name', label: 'Continue' }, actions: keyActions(caps, true) });
   }
   if (step === STEP.questions) {
     const typed = caps.whisper === false;
@@ -220,13 +247,15 @@ function card(step, info = {}) {
     if (caps.hands) return Object.assign(base, { kind: 'hands', title: 'I can use the mouse too', body: 'Say yes on the card and I will open Notepad and type a short list while you watch. Press Esc to stop me at any time.', spoken: 'I can use the mouse too. Say yes on the card and watch.', status: '', actions: [] });
     return Object.assign(base, { kind: 'hands', title: 'I can use the mouse too', body: 'I cannot use the mouse on this Mac yet.', spoken: 'I cannot use the mouse on this Mac yet.', status: '', actions: continueActions(false) });
   }
+  if (step === STEP.stop) return Object.assign(base, { kind: 'stop', title: 'Stop me any time', body: 'I am talking on purpose. Press Esc now, or the red Stop button beside me.', spoken: STOP_SPOKEN,
+    ways: STOP_WAYS.map((w) => Object.assign({}, w)), status: 'Waiting for you', actions: continueActions(true) });
   if (step === STEP.dashboard) return Object.assign(base, { kind: 'dashboard', title: 'The dashboard', body: 'Everything I keep and every setting lives on the dashboard. Here it is, beside this card.', spoken: 'Last thing: the dashboard, where everything lives.', status: '', actions: continueActions(true) });
   const title = name ? "That's it, " + name + '.' : "That's it.";
   // Inside the desktop app the Knot's tour hands over to the desktop's own tour.
   const tries = firstWins(caps).map((w, i) => ({ id: 'tour-try-' + w.struggle, label: w.label, primary: i === 0 }));
   const actions = (caps.desktopApp ? [{ id: 'tour-desktop', label: 'Tour the desktop app' }] : []).concat(tries, [{ id: 'tour-finish', label: 'Just explore' }]);
-  if (caps.macTyped) return Object.assign(base, { kind: 'done', title, body: 'Click me any time, in any app, and type a question. Or pick one and I will do it right now.', spoken: title + ' Click me any time and ask. Or pick one, and I will do it now.', status: '', actions });
-  if (caps.mac) return Object.assign(base, { kind: 'done', title, body: 'Hold these keys any time, in any app, ask, and let go. Or click me and type. Or pick one and I will do it right now.', spoken: title + ' Hold these keys any time and ask. Or pick one, and I will do it now.', keys: keycaps(caps.ptt, caps.mac), status: '', actions });
+  if (caps.macTyped) return Object.assign(base, { kind: 'done', title, ways: doneWays(caps), body: 'Click me any time, in any app, and type a question. Or pick one and I will do it right now.', spoken: title + ' Click me any time and ask. Or pick one, and I will do it now.', status: '', actions });
+  if (caps.mac) return Object.assign(base, { kind: 'done', title, ways: doneWays(caps), body: 'Hold the keys, ask, and let go, in any app. Or pick one and I will do it right now.', spoken: title + ' Hold these keys any time and ask. Or pick one, and I will do it now.', status: '', actions });
   return Object.assign(base, { kind: 'done', title, body: 'Hold these keys any time, in any app, and ask. Or pick one and I will do it right now.', spoken: title + ' Hold these keys any time and ask. Or pick one, and I will do it now.', keys: keycaps(caps.ptt, caps.mac), status: '', actions });
 }
 
@@ -303,15 +332,17 @@ function dictateCard(info = {}) {
 }
 
 // The one line the tuck shows while a demo has the screen.
-function tuckLine(step, text) { return 'Step ' + step + ' of ' + OF + '. ' + text; }
+function stepWords(step, caps) { const p = place(step, caps); return p ? 'Step ' + p.n + ' of ' + p.of : ''; }
+function tuckLine(step, text, caps) { return stepWords(step, caps) + '. ' + text; }
 
 // Every spoken line of a whole run, for the length check and for warming the
 // Knot's line cache so each card's line starts as the card does.
 function spokenLines(caps) {
   const out = [];
-  for (let s = 1; s <= OF; s++) out.push(card(s, { caps, name: 'Maya' }).spoken);
-  out.push('Loud and clear.', 'Hi, Maya. That key works anywhere.');
-  for (const q of QUESTIONS) out.push(q.q, q.ack);
+  for (const s of order(caps)) out.push(card(s, { caps, name: 'Maya' }).spoken);
+  if (!(caps && caps.mac)) out.push('Loud and clear.');
+  out.push('Hi, Maya. That key works anywhere.');
+  if (!(caps && caps.mac)) for (const q of QUESTIONS) out.push(q.q, q.ack);
   out.push('Thank you.', HOME_CHANGED_LINE, GUIDE_DEMO_LINE, HANDS_DONE_LINE, HANDS_UNSURE_LINE, 'Another time.', AI_OK_LINE, DASHBOARD_DONE_LINE);
   for (const s of DASHBOARD_STOPS) out.push(s.line);
   return out;
@@ -325,10 +356,10 @@ function cachedLines(mac = process.platform === 'darwin') {
   lines.add(HELLO_LINE); lines.add(HELLO_UNTYPED_LINE);
   if (!mac) { lines.add(dictateCard({ caps }).spoken); lines.add(DICTATE_DONE_LINE); }
   const extras = mac ? [{ source: false }, { cli: true }, { macTyped: true, whisper: false }] : [{ source: false }, { cli: true }, { hands: false }, { whisper: false }];
-  for (const extra of extras) for (let s = 1; s <= OF; s++) { const c = Object.assign({}, caps, extra); if (!skipStep(s, c)) lines.add(card(s, { caps: c }).spoken); }
+  for (const extra of extras) { const c = Object.assign({}, caps, extra); for (const s of order(c)) lines.add(card(s, { caps: c }).spoken); }
   return [...lines].filter(Boolean);
 }
 
 module.exports = { aiFirst, HELLO_LINE, HELLO_UNTYPED_LINE, HELLO_ACTIONS, STEP, OF, QUESTIONS, HANDS_LINES, TRY_CHIPS, FIRST_WINS, firstWins, GUIDE_DEMO_LINE, guideChip, HANDS_CARD, HANDS_DONE_LINE, HANDS_UNSURE_LINE, NOT_ENGLISH_LINE, VOICE_MB, VOICE_LANDED_LINE, VOICE_FAILED_LINE, DASHBOARD_STOPS, DASHBOARD_DONE_LINE, DASHBOARD_TUCK, DASHBOARD_FAILED_LINE, HOME_CHANGED_LINE, AI_OK_LINE,
-  shouldShow, onFirstWindow, englishLocale, nameFrom, typedName, hearFor, UNSTICK_MS, stuck, unstuck, keycaps, skipStep, continueActions, qaRows, homeChoices, sharingToggle, progressOf, card, tuckLine, spokenLines, cachedLines,
+  shouldShow, onFirstWindow, englishLocale, nameFrom, typedName, hearFor, UNSTICK_MS, stuck, unstuck, keycaps, skipStep, order, firstStep, nextStep, place, stepWords, keyActions, keyRecordCard, STOP_SPOKEN, STOP_DONE_LINE, STOP_WAYS, continueActions, qaRows, homeChoices, sharingToggle, progressOf, card, tuckLine, spokenLines, cachedLines,
   DICTATE_PRACTICE, DICTATE_DONE_LINE, DICTATE_MISSED_LINE, dictateCard, PERMS, PERMS_SPOKEN, PERMS_SCREEN_AGAIN, permsCard };

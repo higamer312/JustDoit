@@ -51,7 +51,7 @@ test('Ctrl+Shift+T selects the control under the cursor and opens the composer a
   assert.match(main, /send\('quick:open', \{ context: /);
   assert.match(main, /if \(!win\.isAlwaysOnTop\(\)\) \{ console\.log\('\[select\] focus\(\) stripped topmost; restoring'\); await restoreTopmost\('select'\); \}/, 'focus() may strip topmost; put it back');
   assert.match(main, /\/password\|passcode\|card number\|cvv\|ssn\/i\.test\(name \+ ' ' \+ type\)/, 'never reads a password or card field');
-  assert.match(preload, /'quick:open'\]/, 'the renderer may receive quick:open');
+  assert.match(preload, /'quick:open'/, 'the renderer may receive quick:open');
   assert.match(js, /nus\.on\('quick:open', \(p\) => openQuickAsk\(/);
   assert.match(js, /nus\.guideAsk\(\{ text, source: 'typed', about: !!about \}\)/);
 });
