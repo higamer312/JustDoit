@@ -33,7 +33,7 @@ const { createProactive } = require('./src/proactive');
 const { cleanTranscript, classifyUtterance, saysStop } = require('./src/guide/voice');
 const { bitmapHash } = require('./src/guide/verify');
 const { parsePointReply } = require('./src/guide/pointing');
-const { captureDisplay } = require('./src/screen');
+const { captureDisplay, screenAllowed } = require('./src/screen');
 const { Assignment, classifyAsk } = require('./src/guide/assignment');
 const { Tutor } = require('./src/tutor/session');
 const { tutorWords, wantsAnswer } = require('./src/tutor/words');
@@ -2024,7 +2024,7 @@ async function runFeature(mode, userText) {
     if (def.needsScreen) {
       try { imageDataUrl = await captureScreenshot(); }
       catch (e) {
-        send('status', { message: STANDALONE && !IS_MAC ? 'Screen capture is unavailable. Check Windows capture permissions and try again.' :'Screen capture needs permission. Grant Screen Recording to Just Click in System Settings.' });
+        send('status', { message: STANDALONE && !IS_MAC ? 'Screen capture is unavailable. Check Windows capture permissions and try again.' :'I cannot see your screen yet. In the menu bar, click my icon, choose Mac permissions, and press Allow beside Screen Recording.' });
       }
     }
 
@@ -5801,9 +5801,10 @@ function macScreenReset() {
 }
 // macOS tells a running app the screen answer it had at launch, so a switch turned on after that looks
 // off until a restart, and the card kept saying Open Settings (first run on a Mac, 2026-12-25). A
-// fresh helper process gets today's answer. Asked only while the card is up and after an Allow.
-async function macScreenLook(T) {
-  if (T.screenLooking || T.screenOn || !(T.permsAsked.screen || T.permsBefore.screen) || macPermStatus().screen === 'granted') return;
+// fresh helper process gets today's answer. Asked only while the card is up, after an Allow or as part
+// of one (`now`).
+async function macScreenLook(T, now = false) {
+  if (T.screenLooking || T.screenOn || !(now || T.permsAsked.screen || T.permsBefore.screen) || macPermStatus().screen === 'granted') return;
   const bin = Eyes.eyesPath({ resourcesPath: process.resourcesPath, appRoot: path.join(__dirname, '..') });
   if (!bin) return;
   T.screenLooking = true;
@@ -5871,9 +5872,12 @@ async function tourPermAsk(which) {
     try { await require('electron').systemPreferences.askForMediaAccess('microphone'); } catch (e) { routeLog('tour: microphone ask failed: ' + ((e && e.message) || String(e))); }
   } else if (which === 'screen' && before !== 'granted') {
     if (hooks.tourPrefs) hooks.tourPrefs.set('perms_screen_asked', true);
-    await macScreenReset();
+    // Already on for this very copy (turned on by hand, not yet restarted): clearing it now would turn it
+    // off again and macOS would ask once more. The card offers the restart instead.
+    await macScreenLook(T, true).catch(() => { T.screenLooking = false; });
+    if (!T.screenOn) await macScreenReset();
     // Electron can reject with a bare string rather than an Error, so the words are kept either way.
-    try { await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1, height: 1 } }); } catch (e) { routeLog('tour: screen ask failed: ' + ((e && e.message) || String(e))); }
+    if (!T.screenOn) try { await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1, height: 1 } }); } catch (e) { routeLog('tour: screen ask failed: ' + ((e && e.message) || String(e))); }
   }
   // Asking puts Just Click in the Accessibility list, so the person only has to flip its switch.
   else if (which === 'accessibility' && before !== 'granted') { try { require('electron').systemPreferences.isTrustedAccessibilityClient(true); } catch (_) { /* older Electron */ } }
@@ -7602,6 +7606,7 @@ function initCompanion(providedHooks = {}) {
   session.defaultSession.setPermissionCheckHandler((webContents, permission) => allowMedia(webContents, permission));
   session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
     if (!isTrustedCompanionUrl(request?.frame?.url)) { callback(); return; }
+    if (!screenAllowed()) { callback(); return; }   // src/screen.js: never bring up macOS's question from here
     desktopCapturer.getSources({ types: ['screen'] }).then((sources) => {
       if (sources.length) callback({ video: sources[0], audio: 'loopback' });
       else callback();

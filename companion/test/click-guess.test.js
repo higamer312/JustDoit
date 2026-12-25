@@ -45,11 +45,11 @@ test('near() gives a little room around the control', () => {
   assert.ok(!near({ x: 60, y: 98 }, rect));
 });
 
-test('the guide uses the guess only where the host says so, and the Mac capture line names System Settings', () => {
+test('the guide uses the guess only where the host says so, and the Mac capture line leads to our own permissions card', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'guide', 'session.js'), 'utf8');
   assert.match(src, /if \(!probe\) \{ this\.watchWithoutProbe\(\); return; \}/);
   assert.match(src, /if \(!this\.d\.guessClicks/);
-  assert.match(src, /Screen & System Audio Recording/);
+  assert.match(src, /choose Mac permissions, and press Allow beside Screen Recording/, 'the switch in System Settings can be on for an older copy');
   assert.match(src, /'I could not read the screen\. On Windows, allow screen capture for Just Click and try again\.'/, 'the Windows line is unchanged');
   const main = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8');
   assert.match(main, /guessClicks: IS_MAC,/);
