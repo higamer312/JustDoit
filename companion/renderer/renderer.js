@@ -971,6 +971,7 @@
     if (pttHeld && play && play.active) stopPlay('task');
     tourPtt(pttHeld);
     if (islandOn) syncKnotUi(); else syncIsland(lastIslandState);
+    if (syncStop) syncStop($('#toolbar').dataset.knotState);
     clearTimeout(micIdleTimer); micIdleTimer = null;
     // The talk key: a new ask is coming, and the screen it is about should be clean of the last one's marks.
     if (pttHeld) clearMarks(true);
@@ -1392,7 +1393,16 @@
     const add = (tag, cls, text) => { const el = document.createElement(tag); if (cls) el.className = cls; if (text != null) el.textContent = text; trMid.appendChild(el); return el; };
     if (card.kind === 'mic') { tourBars = add('canvas', 'tr-bars'); tourBars.width = 340; tourBars.height = 56; add('div', 'tr-note tr-device', 'Microphone: ' + (card.device || micLabel() || 'the Windows default')); add('div', 'tr-mics'); renderTourMics(); }
     if (card.keys && card.keys.length) { const k = add('div', 'tr-keys'); for (const key of card.keys) { const el = document.createElement('kbd'); el.textContent = key; k.appendChild(el); } }
+    if (card.recording) { const k = trMid.querySelector('.tr-keys'); if (k) k.classList.add('recording'); }
     if (card.chip) add('div', 'tr-chip', card.chip);
+    // Short rows, a key or a name and what it does: the ways to stop, and the last card's reminder.
+    if (card.ways) {
+      const list = add('dl', 'tr-ways');
+      for (const w of card.ways) {
+        const dt = document.createElement('dt'); for (const key of w.keys || []) { const el = document.createElement('kbd'); el.textContent = key; dt.appendChild(el); } if (w.label) dt.textContent = w.label;
+        const dd = document.createElement('dd'); dd.textContent = w.text; list.appendChild(dt); list.appendChild(dd);
+      }
+    }
     if (card.qa) { const list = add('div', 'tr-qa'); for (const row of card.qa) { const q = document.createElement('div'); q.className = 'tr-q' + (row.current ? ' on' : ''); q.textContent = row.q; list.appendChild(q); if (row.a) { const a = document.createElement('div'); a.className = 'tr-a'; a.textContent = 'You: ' + row.a; list.appendChild(a); } } }
     // Card 5: the two homes, each a small picture of the screen with the Knot in it.
     if (card.choices) {
@@ -1438,8 +1448,10 @@
   function renderTourActions(actions) { trActions.innerHTML = ''; for (const a of actions || []) trActions.appendChild(tourButton(a)); }
   function renderTourHead(card) {
     // The hello card comes before the counted cards: no step, no dots.
-    trKicker.textContent = card.step >= 1 ? 'Step ' + card.step + ' of ' + card.of : '';
-    trDots.innerHTML = ''; if (card.step >= 1) for (let i = 1; i <= card.of; i++) { const d = document.createElement('i'); if (i === card.step) d.className = 'on'; trDots.appendChild(d); }
+    // The permissions card comes before them too. card.place is where a card is on this computer's way.
+    const at = card.kind === 'perms' || card.step < 1 ? null : card.place || { n: card.step, of: card.of };
+    trKicker.textContent = at ? 'Step ' + at.n + ' of ' + at.of : '';
+    trDots.innerHTML = ''; if (at) for (let i = 1; i <= at.of; i++) { const d = document.createElement('i'); if (i === at.n) d.className = 'on'; trDots.appendChild(d); }
     renderTourProgress(card.progress);
   }
   // The voice download, a thin line under the dots while it runs.
@@ -1678,6 +1690,7 @@
       if (p.toggle) { tourCard.toggle = p.toggle; const b = trMid.querySelector('.tr-switch'); if (b) { b.classList.toggle('on', !!p.toggle.on); b.setAttribute('aria-checked', String(!!p.toggle.on)); } }
       let mid = false;
       if (p.qa) { tourCard.qa = p.qa; mid = true; }
+      if (p.recording !== undefined) { tourCard.recording = p.recording; tourCard.keys = p.keys; tourCard.chip = ''; tourCard.input = null; mid = true; }
       if (p.input !== undefined) { tourCard.input = p.input; mid = true; }
       if (p.rows) { tourCard.rows = p.rows; mid = true; }
       if (mid) renderTourMid(tourCard);
@@ -1697,9 +1710,21 @@
   }
   // The held key shows on the sheet while a card waits for words.
   function tourPtt(held) {
-    if (!tourCard || !isShown(tourEl) || (tourCard.kind !== 'key' && tourCard.kind !== 'questions' && tourCard.kind !== 'guide')) return;
+    if (!tourCard || tourCard.recording || !isShown(tourEl) || (tourCard.kind !== 'key' && tourCard.kind !== 'questions' && tourCard.kind !== 'guide')) return;
     trStatus.textContent = held ? 'Listening, release to send' : 'Thinking';
   }
+  // "Use other keys" on the talk key card: the next keys pressed are the new ones (talk-key.js).
+  window.addEventListener('keydown', (e) => {
+    if (!tourCard || !tourCard.recording || !isShown(tourEl)) return;
+    // Tab, and Enter or Space on their own, still work the card's buttons.
+    if (e.key === 'Tab' || ((e.key === 'Enter' || e.key === ' ') && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey)) return;
+    e.preventDefault(); e.stopPropagation();
+    if (e.repeat) return;
+    if (e.key === 'Escape') { tourSend('tour-key-keep'); return; }
+    const k = window.NusTalkKey.fromEvent(e, nus.platform === 'darwin');
+    if (k.error) trStatus.textContent = k.error;
+    else if (k.accelerator) tourSend('tour-key-set', k.accelerator);
+  }, true);
   // The mic card: the bars are the live level; half a second of voice lights Continue.
   function setTourMic(on) {
     on = !!on;
@@ -3052,7 +3077,15 @@
     stopNow.style.top = Math.round(Math.max(4, Math.min(H - h - 4, y))) + 'px';
   }
   let stopFollow = null;
+  // Esc does what Stop does, so main holds Esc for just as long, and while the talk key listens.
+  // Not for a recorded meeting: that would keep Esc from every other app for an hour.
+  let escWanted = false;
+  function syncEsc(state) {
+    const want = pttHeld || (stoppable(state) && !captureOn());
+    if (want !== escWanted) { escWanted = want; if (nus.guideAsk) nus.guideAsk({ action: 'stoppable', on: want }); }
+  }
   syncStop = (state) => {
+    syncEsc(state);
     const want = stoppable(state);
     if (want === stopWanted) return;
     stopWanted = want;
@@ -3060,12 +3093,12 @@
     if (!want) { stopNow.classList.add('hidden'); return; }
     stopTimer = setTimeout(() => { stopNow.classList.remove('hidden'); placeStop(); stopFollow = setInterval(placeStop, 200); }, STOP_AFTER_MS);
   };
+  function stopHere() { stopSpeaking(); clearAck(); setBusy(false); }
   stopNow.addEventListener('click', () => {
     if (nus.stopEverything) nus.stopEverything();
-    stopSpeaking();
-    clearAck();
-    setBusy(false);
+    stopHere();
   });
+  nus.on('stop:all', stopHere);
   // Main says when Hands has the mouse and when it is waiting on a card.
   // Hands start sounds as it takes the mouse, Hands stop as it gives it back
   // (right before the spoken "Done"); a run over 20 s also gets the two done
@@ -3303,7 +3336,7 @@
   document.body.appendChild(notchPanelEl);
   const npAsk = notchPanelEl.querySelector('.np-ask'), npRows = notchPanelEl.querySelector('.np-rows');
   const npTasks = notchPanelEl.querySelector('.np-tasks'), npFoot = notchPanelEl.querySelector('.np-foot');
-  let notchPanelOpen = false, notchList = null, notchKey = 'Control+Alt+Space';
+  let notchPanelOpen = false, notchList = null, notchKey = 'Alt+Shift+Space';
   if (nus.settingsGet) nus.settingsGet().then((s) => { if (s && s._ptt) notchKey = s._ptt; }).catch(() => {});
   nus.on('settings:changed', (s) => { if (s && s._ptt) notchKey = s._ptt; });
   function npLine(cls, text) { const n = document.createElement('div'); n.className = cls; n.textContent = text; return n; }

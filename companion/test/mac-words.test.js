@@ -111,8 +111,6 @@ test('the main process loads the same list, and its text pass knows the Mac keys
   for (const [win, mac] of cases) assert.equal(MW.macText(win), mac);
   for (const [, mac] of cases) assert.doesNotMatch(mac, /Windows|\bCtrl\b|\bPC\b|tray/, mac);
   assert.equal(MW.macText('Command+Shift+M works too.'), 'Command+Shift+M works too.', 'Mac words stay as they are');
-  // The Mac default line names the Mac's real fallbacks (CommandOrControl is Command there).
-  assert.match(MW.macText('Ctrl+Alt held together is the default. Typed chords also work: Ctrl+Alt+Space, Ctrl+Shift+M, Alt+Shift+Space, Ctrl+Alt+M.'), /Control\+Option\+K, Command\+Shift\+M\./);
 });
 
 test('the message pass changes words only: ids, urls and other fields stay, nested labels change', () => {

@@ -6,7 +6,7 @@ contextBridge.exposeInMainWorld('home', {
   sessions: () => invoke('sessions'), messages: id => invoke('messages',id), search: q => invoke('search',q), exportSession: id => invoke('session:export',id),
   keeps: () => invoke('keeps:list'), forgetKeep: key => invoke('keeps:forget',key), routines: () => invoke('routines:list'), deleteRoutine: at => invoke('routines:delete',at), notes: () => invoke('notes:list'),
   folders: () => invoke('folders:list'), addFolder: () => invoke('folders:add'), removeFolder: id => invoke('folders:remove',id), toggleFolder: (id,v) => invoke('folders:toggle',id,v), reindexFolder: id => invoke('folders:reindex',id),
-  intents: () => invoke('intents'), setPtt: v => invoke('ptt:set',v), openExternal: url => invoke('open-external',url),
+  intents: () => invoke('intents'), setPtt: v => invoke('ptt:set',v), recordPtt: on => invoke('ptt:record',on===true), openExternal: url => invoke('open-external',url),
   mapGet: () => invoke('map:get'), mapSet: (key,v) => invoke('map:set',key,v), control: action => invoke('control',action),
   memoryPanel: () => invoke('memory:panel'), memoryAdd: (key,v) => invoke('memory:add',key,v), memoryRemove: id => invoke('memory:remove',id),
   memoryImport: (source,text) => invoke('memory:import',source,text), memoryForgetSource: source => invoke('memory:forget-source',source), memoryPrompt: () => invoke('memory:prompt'),

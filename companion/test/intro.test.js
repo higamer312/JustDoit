@@ -1,0 +1,93 @@
+'use strict';
+// The Mac's intro (2026-12-25): its order, the keys that call Pip and changing them, and stopping him.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const T = require('../src/tour');
+const K = require('../renderer/talk-key');
+const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+const mac = { mac: true, macTyped: false, whisper: true, source: true, cli: true, aiKnown: true, ptt: 'Alt+Shift+Space' };
+const S = T.STEP;
+
+test('a Mac goes plan, keys, first question, stopping, dashboard, done; Windows keeps its ten', () => {
+  const walk = (caps) => { const out = []; let s = S.hello; do { s = T.nextStep(s, caps); out.push(s); } while (s !== S.done); return out; };
+  assert.deepEqual(walk(mac), [S.ai, S.key, S.guide, S.stop, S.dashboard, S.done]);
+  assert.deepEqual(walk({}), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  assert.equal(T.nextStep(S.done, mac), S.done, 'nothing after the last');
+  assert.equal(T.nextStep(S.sharing, mac), S.ai, 'a card that is not on the way leads back to the start of it');
+  assert.equal(T.firstStep(mac), S.ai);
+});
+
+test('the count is of the cards this computer shows', () => {
+  assert.deepEqual(T.card(S.key, { caps: mac }).place, { n: 2, of: 6 });
+  assert.deepEqual(T.card(S.done, { caps: mac }).place, { n: 6, of: 6 });
+  assert.deepEqual(T.card(S.key, { caps: {} }).place, { n: 2, of: 10 });
+  assert.equal(T.card(S.hello, { caps: mac }).place, null);
+  assert.equal(T.tuckLine(S.guide, 'Here.', mac), 'Step 3 of 6. Here.');
+});
+
+test('the stop card: practised on the spot, with the ways that last longer', () => {
+  const c = T.card(S.stop, { caps: mac });
+  assert.match(c.body, /Esc/); assert.match(c.body, /Stop button/);
+  assert.match(c.ways.map((w) => w.text).join(' '), /pause me for an hour or turn me off/);
+  assert.equal(c.actions.find((a) => a.id === 'tour-next').disabled, true);
+  assert.ok(T.stuck(c.actions), 'and it lights by itself, so nobody is held there');
+  assert.ok(c.spoken.length > 150, 'long enough to be cut off');
+  assert.ok(T.cachedLines(true).includes(c.spoken));
+  assert.ok(!T.cachedLines(false).includes(c.spoken));
+});
+
+test('the last card on a Mac sums up: the live keys, clicking, Esc', () => {
+  const ways = T.card(S.done, { caps: mac }).ways;
+  assert.deepEqual(ways[0].keys, ['Option', 'Shift', 'Space']);
+  assert.ok(ways.some((w) => (w.keys || [])[0] === 'Esc'));
+  assert.ok(!T.card(S.done, { caps: Object.assign({}, mac, { macTyped: true }) }).ways.some((w) => /Hold/.test(w.text)), 'no keys to hold when it cannot hear');
+});
+
+test('the talk key card offers other keys on a Mac that can hear, and only there', () => {
+  const has = (caps) => T.card(S.key, { caps }).actions.some((a) => a.id === 'tour-key-change');
+  assert.equal(has(mac), true); assert.equal(has({}), false); assert.equal(has(Object.assign({}, mac, { macTyped: true, whisper: false })), false);
+  const r = T.keyRecordCard(mac, 'No.');
+  assert.equal(r.status, 'No.'); assert.deepEqual(r.keys, ['Option', 'Shift', 'Space']);
+});
+
+test('keys are read by their place, because Option changes the letter a Mac types', () => {
+  const ev = (o) => Object.assign({ ctrlKey: false, altKey: false, shiftKey: false, metaKey: false }, o);
+  assert.deepEqual(K.fromEvent(ev({ code: 'KeyK', key: '˚', ctrlKey: true, altKey: true }), true), { accelerator: 'Control+Alt+K' });
+  assert.deepEqual(K.fromEvent(ev({ code: 'Space', key: ' ', altKey: true, shiftKey: true }), true), { accelerator: 'Alt+Shift+Space' });
+  assert.deepEqual(K.fromEvent(ev({ code: 'ShiftLeft', key: 'Shift', shiftKey: true }), true), { waiting: true });
+  assert.ok(K.fromEvent(ev({ code: 'ArrowUp', key: 'ArrowUp', altKey: true, shiftKey: true }), true).error);
+});
+
+test('Mac names are understood, in any order', () => {
+  assert.equal(K.normalize('Option + shift+space'), 'Alt+Shift+Space');
+  assert.equal(K.normalize('Shift+Cmd+m'), 'CommandOrControl+Shift+M');
+  assert.equal(K.words('Alt+Shift+Space', true), 'Option, Shift and Space');
+});
+
+test('keys that would take something away from every app are refused, with the reason', () => {
+  for (const bad of ['Shift+A', 'CommandOrControl+C', 'Alt+E', 'Control+Space', 'K', 'Control+Alt', 'CommandOrControl+Alt+Space', 'CommandOrControl+Shift+4']) assert.equal(K.check(bad, true).ok, false, bad);
+  assert.match(K.check('Command+Option+Space', true).error, /Finder search/);
+  for (const good of ['Alt+Shift+Space', 'Control+Shift+K', 'Control+F5']) assert.deepEqual(K.check(good, true), { ok: true }, good);
+  const old = K.check('Control+Option+Space', true);
+  assert.equal(old.ok, true); assert.match(old.warn, /keyboard language/);
+  assert.equal(K.check('Shift+A', false).ok, true, 'Windows has its own rules');
+});
+
+test('main: the Mac default is clear of macOS and of Pip\'s own keys', () => {
+  const main = read('index.js');
+  const usual = /const MAC_PTT_SHORTCUT = '([^']+)'/.exec(main)[1];
+  assert.deepEqual(K.check(usual, true), { ok: true });
+  const reserved = main.slice(main.indexOf('const RESERVED_SHORTCUTS'), main.indexOf('const KNOT_CORNERS'));
+  assert.ok(!reserved.includes("'" + usual.toLowerCase() + "'"));
+});
+
+test('Esc is Stop: held only while there is something to stop', () => {
+  const main = read('index.js'), ui = read('renderer/renderer.js');
+  assert.match(main, /if \(escBusy \|\| \(tour && tour\.stopPractice\)\) \{ stopEverything\('esc'\); send\('stop:all', \{\}\); return; \}/);
+  assert.match(main, /if \(on\) armEsc\(\); else releaseEsc\(\);/);
+  assert.match(main, /if \(!harness\.esc \|\| escBusy \|\|/, 'nothing else lets go of Esc while Pip is busy');
+  assert.match(ui, /const want = pttHeld \|\| \(stoppable\(state\) && !captureOn\(\)\);/);
+  assert.match(read('preload.js'), /'stop:all'/);
+});

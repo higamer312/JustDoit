@@ -288,6 +288,7 @@ function registerHomeIpc() {
   handle('home:folders:reindex', id => folders.reindex(String(id)));
   handle('home:intents', () => INTENTS);
   handle('home:ptt:set', value => companion.setPttShortcut(value));
+  handle('home:ptt:record', on => companion.recordPtt(on));
   handle('home:open-external', url => { if (!ALLOWED_EXTERNAL.has(url)) throw new Error('Link is not allowed.'); return shell.openExternal(url); });
   handle('home:map:get', () => { const p = api.getPreferences(); return { layout: p.companion_map_layout || {}, viewport: p.companion_map_viewport || null }; });
   handle('home:map:set', (key, value) => {

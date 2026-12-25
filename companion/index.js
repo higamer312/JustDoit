@@ -67,6 +67,7 @@ const handsConsent = require('./src/hands/consent');
 const MacHands = require('./src/hands/mac');
 const { systemFor: handsSystemFor } = require('./src/hands/prompt');
 const Tour = require('./src/tour');
+const TalkKey = require('./renderer/talk-key');
 const Hello = require('./src/hello');
 const { loadCatalog } = require('./src/reflex/catalog');
 const { normRectFromPhys: normRect } = require('./src/guide/verify');
@@ -2206,6 +2207,7 @@ function stopEverything(why) {
   quietly('guide', () => { if (guide && guide.active()) guide.dismiss(why); guideDismiss(why); });
   quietly('capture', () => setCapturing(false));
   if (!tour) restoreKnotState();
+  if (tour && tour.stopPractice) tourStopped();
 }
 // The talk key let go without sending: what was said is dropped, not written down.
 function pttCancel() {
@@ -2254,7 +2256,7 @@ function companionStatus() {
     guide: guide ? guide.status() : { state: 'idle' },
     walkthroughs: walkthroughs ? walkthroughs.list().length : 0,
     nudge: activeNudge ? activeNudge.key : null,
-    ptt: { accelerator: ptt.accelerator, held: ptt.held, fallbacks: PTT_FALLBACKS },
+    ptt: { accelerator: ptt.accelerator, held: ptt.held, fallbacks: PTT_FALLBACKS, usual: IS_MAC ? MAC_PTT_SHORTCUT : DEFAULT_PTT_SHORTCUT },
     reflex: { started: reflexStarted },
     voice: { whisper: !!findWhisper(app.getPath('userData')).exe, model: !!findWhisper(app.getPath('userData')).model, providers: createSTT(store.getSettings()).providers },
   };
@@ -2273,7 +2275,7 @@ function disableCompanion() {
   try { globalShortcut.unregisterAll(); } catch {}
   registeredAssistShortcut = null;
   ptt.accelerator = null;
-  harness.esc = false;
+  harness.esc = false; escBusy = false; homeKeyRecording = false;
   if (tour) { const T = tour; tour = null; if (T.perms) { try { tourPermsStop(); } catch (_) { /* no card */ } } }
   if (focusGuard && focusGuard.active()) focusGuard.stop('off');
   if (reminders) reminders.stop();
@@ -2442,7 +2444,7 @@ function registerShortcuts() {
   // Knot-mark visibility stays reachable from the desktop Knot pane.
   // A chord another app already owns registers as false; say so in the log
   // instead of silently leaving that feature dead.
-  const chord = (accel, fn) => { let ok = false; try { ok = globalShortcut.register(accel, fn); } catch (_) { ok = false; } if (!ok) console.log('[companion] shortcut unavailable: ' + accel); return ok; };
+  const chord = (accel, fn) => { let ok = false; try { ok = globalShortcut.register(accel, () => { if (keyRecording()) { tourKeyProblem('Pip already uses those for something else. Try others.'); return; } fn(); }); } catch (_) { ok = false; } if (!ok) console.log('[companion] shortcut unavailable: ' + accel); return ok; };
   // On a Mac these three are Control, not Command: Command+Shift+T reopens a closed tab in every
   // browser, and a global shortcut would take it from them. The Ctrl+Shift labels then say the truth.
   if (IS_MAC) { chord('Control+Shift+X', panicHide); chord('Control+Shift+Space', toggleOverlay); }
@@ -2530,10 +2532,13 @@ function applySettingsPatch(patch) {
 }
 
 function setPttShortcut(accelerator) {
-  const next = normalizeShortcut(accelerator);
+  // On a Mac the keys may be typed or recorded by their Mac names, and some already belong to macOS.
+  const next = IS_MAC ? TalkKey.normalize(accelerator) : normalizeShortcut(accelerator);
+  const checked = TalkKey.check(next, IS_MAC);
+  if (!checked.ok) return checked;
   const mods = Boolean(modifierChord(next));
-  if (!mods && (!/^(?:(?:CommandOrControl|Control|Alt|Shift)\+)+(?:Space|[A-Z0-9]|F(?:[1-9]|1[0-9]|2[0-4]))$/i.test(next) || next.length > 80)) return { ok: false, error: IS_MAC ? 'Use modifiers with a letter, number, Space, or function key, like Control+Option+Space.' : 'Use two modifiers on their own (Ctrl+Alt), or modifiers with a letter, number, Space, or function key.' };
-  if (mods && !probeReady()) return { ok: false, error: IS_MAC ? 'On a Mac the talk key needs a letter or Space with the modifiers, like Control+Option+Space.' : 'Holding modifiers on their own needs the Windows probe, which is not running. Pick a key with a letter or Space.' };
+  if (!mods && (!/^(?:(?:CommandOrControl|Control|Alt|Shift)\+)+(?:Space|[A-Z0-9]|F(?:[1-9]|1[0-9]|2[0-4]))$/i.test(next) || next.length > 80)) return { ok: false, error: IS_MAC ? 'Use modifiers with a letter, number, Space, or function key, like Option+Shift+Space.' : 'Use two modifiers on their own (Ctrl+Alt), or modifiers with a letter, number, Space, or function key.' };
+  if (mods && !probeReady()) return { ok: false, error: IS_MAC ? 'On a Mac the talk key needs a letter or Space with the modifiers, like Option+Shift+Space.' : 'Holding modifiers on their own needs the Windows probe, which is not running. Pick a key with a letter or Space.' };
   if (RESERVED_SHORTCUTS.has(next.toLowerCase()) && next.toLowerCase() !== LEGACY_PTT_SHORTCUT.toLowerCase() || next.toLowerCase() === String(registeredAssistShortcut).toLowerCase()) return { ok: false, error: 'That shortcut is reserved.' };
   if (ptt.held) pttStop('rebind');
   const previous = ptt.chord ? null : ptt.accelerator;
@@ -2543,7 +2548,7 @@ function setPttShortcut(accelerator) {
   registerPttShortcut();
   if (STANDALONE) send('settings:changed', { ...store.getSettings(), _standalone: true, _founderTools: FOUNDER, _ptt: ptt.accelerator });
   notifyDesktopState();
-  return { ok: !!ptt.accelerator, accelerator: ptt.accelerator, requested: next, fallback: ptt.accelerator !== next };
+  return { ok: !!ptt.accelerator, accelerator: ptt.accelerator, requested: next, fallback: ptt.accelerator !== next, warn: checked.warn || '' };
 }
 
 // -------- IPC (namespaced companion:*) --------
@@ -2696,6 +2701,8 @@ function registerIpc() {
     if (p && p.action === 'say-partial' && process.env.NUS_REFLEX_TEST === '1') { getReflex().handle(String(p.text || ''), { final: false }).catch(() => {}); return; }
     // What the pill says, for the dashboard's copy of it.
     if (p && p.action === 'knot-word') { noteKnotWord(p); return; }
+    // Something is running that Stop would end, or no longer: Esc is Pip's only for that long.
+    if (p && p.action === 'stoppable') { setEscBusy(p.on === true); return; }
     // Island in the notch (Mac): the panel a hover opens asks for the person's list.
     if (p && p.action === 'notch-list' && IS_MAC) { send('notch:list', notchListPayload()); return; }
     // The options menu's two rows that are not settings.
@@ -4727,11 +4734,13 @@ function stopProactive() {
 const SMOKE_RUN = process.argv.includes('--smoke');
 // macOS (the Mac beta): holding two modifiers on their own needs a key watcher, which on
 // Windows is the probe and on a Mac would be a native module plus the Input Monitoring
-// permission. So the Mac talk key is a normal hotkey, Control+Option+Space: hold it, talk,
+// permission. So the Mac talk key is a normal hotkey, Option+Shift+Space: hold it, talk,
 // and let go to send; the release is read from the modifier state (src/voice/mac-release.js,
 // no permission). A quick tap toggles instead: the next press sends (the no-probe path in pttStart).
 const DEFAULT_PTT_SHORTCUT = 'Control+Alt';
-const MAC_PTT_SHORTCUT = 'Control+Alt+Space';
+// Not Control+Option+Space, the key until 2026-12-25: that is macOS's own "next input source"
+// (support.apple.com/102650), which anyone typing in two languages uses, and VoiceOver's click.
+const MAC_PTT_SHORTCUT = 'Alt+Shift+Space';
 const LEGACY_PTT_SHORTCUT = 'CommandOrControl+Alt+Space';
 // A hold shorter than this with nothing heard is an app shortcut on the same
 // modifiers (Ctrl+Alt+T), not an ask: it ends without a word.
@@ -4878,7 +4887,7 @@ function restoreKnotState() {
 // talk key says so in one plain line, the microphone is never opened, and typing still works.
 const MAC_NO_SPEECH = 'Talking is not set up on this Mac. Click me and type your question.';
 const MAC_MIC_OFF = 'I cannot hear you: the microphone is off for Just Click. Turn it on in System Settings, Privacy & Security, Microphone, then press the keys again. You can still click me and type.';
-const MAC_MIC_ON = 'Thanks. Now hold Control, Option and Space, say your question, and let go to send.';
+const macMicOn = () => 'Thanks. Now hold ' + TalkKey.words(ptt.accelerator, true) + ', say your question, and let go to send.';
 const MAC_STT_FAILED = 'I could not turn that into words on this Mac. Click me and type your question.';
 const PTT_MISSED = IS_MAC ? 'I did not catch that. Hold the keys, speak, then let go.' : 'I did not catch that. Hold the key and speak.';
 function macSpeechReady() {
@@ -4898,7 +4907,7 @@ async function macMicAllowed() {
     routeLog('ptt: microphone ' + (ok ? 'allowed' : 'not allowed'));
     // Just allowed: the press that raised the question does not also start listening; the person
     // was reading a dialog, not talking. The next press does.
-    if (ok) { flash(MAC_MIC_ON, 7000); return false; }
+    if (ok) { flash(macMicOn(), 7000); return false; }
   } else routeLog('ptt: microphone is ' + st + ' for this app');
   flash(MAC_MIC_OFF, 10000);
   return false;
@@ -4936,6 +4945,8 @@ function startMacReleaseWatch() {
 }
 let macMicAsking = false;
 async function pttPressMac() {
+  // Choosing other keys (the intro, or Settings): pressing the present ones keeps them, and never listens.
+  if (keyRecording()) { if (tour && tour.keyRecording) tourKeyDone(''); return; }
   if (ptt.held) { pttStart(); return; }
   if (!macSpeechReady()) {
     if (Date.now() - (ptt.macNoteAt || 0) > 1500) { ptt.macNoteAt = Date.now(); routeLog('ptt: no speech engine on this Mac, typed only'); flash(MAC_NO_SPEECH, 6000); }
@@ -5448,6 +5459,9 @@ function tourWarmLines(why) {
   } catch (_) { /* no voice */ }
 }
 function tourCardOut(extra) {
+  tour.keyRecording = false;
+  tour.stopPractice = tour.step === Tour.STEP.stop;
+  if (tour.stopPractice) armEsc(); else releaseEsc();
   tour.caps.voice = tourVoiceInfo();
   const card = Object.assign(Tour.card(tour.step, { name: tour.name, caps: tour.caps, qa: tour.qa }), extra || {}, process.env.NUS_TOUR_TRACE === '1' ? { trace: true } : {});
   send('tour:card', card);
@@ -5639,9 +5653,8 @@ function tourStart(from) {
   if (tour && tour.perms) { tourPermsCard(tour.permsSame); return; }
   if (tour) { tourCardOut({ spoken: '' }); return; }
   tour = { step: from === 'hello' ? Tour.STEP.hello : 1, name: '', qa: Tour.QUESTIONS.map((q) => ({ q: q.q, a: '' })), hear: null, caps: tourCaps(), from: from || 'home', handsRunning: false, handsAbort: false, shown: false, voiceWas: null };
+  if (from !== 'hello') tour.step = Tour.firstStep(tour.caps);
   tour.voiceWas = tour.caps.voice.installed;
-  // A card this computer skips (the Mac's microphone card) is skipped at the start too, not only on Continue.
-  while (tour.step >= 1 && tour.step < Tour.OF && Tour.skipStep(tour.step, tour.caps)) tour.step += 1;
   // The card it starts on listens as it would after Continue (a Mac starts on the talk key's card, which hears the name).
   tour.hear = Tour.hearFor(tour.step);
   routeLog('tour start (' + tour.from + ')');
@@ -5748,7 +5761,7 @@ function tourHeard(text, source) {
     const typed = source === 'typed';
     const name = typed ? Tour.typedName(t) : Tour.nameFrom(t);
     // Not a name: say so, and Continue still works (a person is never held on this card).
-    if (!name) { send('tour:update', { status: typed ? 'Just your first name is fine. Or press Continue.' : 'I heard "' + t.slice(0, 60) + '". Hold the keys and say your name.', actions: Tour.continueActions(false) }); restoreKnotState(); return; }
+    if (!name) { send('tour:update', { status: typed ? 'Just your first name is fine. Or press Continue.' : 'I heard "' + t.slice(0, 60) + '". Hold the keys and say your name.', actions: Tour.keyActions(tour.caps, false) }); restoreKnotState(); return; }
     // The card keeps listening until Continue: a second try ("it's P-R-A-N-A-V")
     // replaces the name instead of going to the reflex layer, which typed it
     // into the window behind (live 2026-11-03).
@@ -5756,7 +5769,7 @@ function tourHeard(text, source) {
     tour.name = name;
     try { getMemory().add('name.full', name, 'tour'); getMemory().save(); } catch (e) { routeLog('tour: name not kept: ' + e.message); }
     const line = (again ? 'Got it, ' : 'Hi, ') + name + '. That key works anywhere.';
-    send('tour:update', { status: line + (typed ? '' : ' Not quite? Say it again, or type it below.'), actions: Tour.continueActions(false) });
+    send('tour:update', { status: line + (typed ? '' : ' Not quite? Say it again, or type it below.'), actions: Tour.keyActions(tour.caps, false) });
     tourSay(line); restoreKnotState();
     // Typed, with its own Continue pressed: the tour moves on by itself after the line.
     if (typed) { const T = tour, step = T.step; setTimeout(() => { if (tour === T && T.step === step) tourNext(); }, 1500); }
@@ -5777,6 +5790,43 @@ function tourHeard(text, source) {
     }
     restoreKnotState();
   }
+}
+// The talk key card's "Use other keys" (Mac): the next keys pressed on the card become the talk key.
+let homeKeyRecording = false;   // the same, in Settings
+function keyRecording() { return homeKeyRecording || !!(tour && tour.keyRecording); }
+function tourKeyRecord() {
+  if (!IS_MAC || tour.dictating) return;
+  hushSpeech('new keys');
+  clearTimeout(tour.unstickTimer);
+  tour.keyRecording = true;
+  send('tour:update', Tour.keyRecordCard(tour.caps));
+  // The card needs the keyboard to read the keys.
+  if (win && !win.isDestroyed()) { overlayMouse.set(false); win.focus(); if (!win.isAlwaysOnTop()) restoreTopmost('new keys'); }
+}
+function tourKeyProblem(text) { if (tour && tour.keyRecording) send('tour:update', Tour.keyRecordCard(tour.caps, text)); }
+// '' keeps the present keys. Keys another app holds leave the present ones as they were.
+function tourKeyDone(accelerator) {
+  const was = ptt.accelerator, wasChosen = (store.getSettings().shortcuts || {}).pttChosen === true;
+  let status = '';
+  if (accelerator && TalkKey.normalize(accelerator) !== was) {
+    const r = setPttShortcut(accelerator);
+    if (!r.ok || r.fallback) {
+      if (r.ok && was) { setPttShortcut(was); store.setSettings({ shortcuts: { pttChosen: wasChosen } }); }
+      tourKeyProblem(r.error || 'Another app already has those keys. Try others.');
+      return;
+    }
+    status = 'Those are my keys now. Try them: hold, say your name, let go.' + (r.warn ? ' ' + r.warn : '');
+  }
+  tour.caps.ptt = ptt.accelerator || tour.caps.ptt;
+  if (win && !win.isDestroyed()) win.blur();   // the keyboard goes back to the app behind
+  tourCardOut(Object.assign({ spoken: '' }, status ? { status } : {}, tour.name ? { actions: Tour.keyActions(tour.caps, false) } : {}));
+}
+// The stop card: they pressed Esc or Stop, and it worked.
+function tourStopped() {
+  tour.stopPractice = false;
+  releaseEsc();
+  clearTimeout(tour.unstickTimer);
+  send('tour:update', { status: Tour.STOP_DONE_LINE, actions: Tour.continueActions(false) });
 }
 // Card 5: the choice is the real setting, applied at once. The renderer moves
 // the Knot and the sheet follows it.
@@ -5822,7 +5872,7 @@ function tourFirstWin(struggle) {
       if (item) { noteWin('reminder'); setTimeout(() => flash('25 minutes, feeds closed. I will check in ' + whenLabel(item.at) + '.', 5000), 4500); }
     } else if (struggle === 'find_in_apps') routeUtterance('What is this window for, and where is the most useful button on it?', 'typed');
     else if (struggle === 'remember' && IS_MAC && !macSpeechReady()) flash('Click me and type "remember that" and anything. Like: remember that my exam is Friday.', 8000);
-    else if (struggle === 'remember' && IS_MAC) flash('Press Control, Option and Space, say "remember that" and anything, then press them again. Like: remember that my exam is Friday.', 8000);
+    else if (struggle === 'remember' && IS_MAC) flash('Hold ' + TalkKey.words(ptt.accelerator, true) + ', say "remember that" and anything, and let go. Like: remember that my exam is Friday.', 8000);
     else if (struggle === 'remember') flash('Hold ' + String(keys).replace(/\+/g, ' and ') + ' and say "remember that" and anything. Like: remember that my exam is Friday.', 8000);
   }, 700);
 }
@@ -5845,6 +5895,14 @@ function tourAction(action, text) {
   if (action === 'tour-mic-retry' && tour.step === S.mic) { tourCardOut({ spoken: '' }); return; }
   // No microphone that works: the talk key and the questions take typed answers instead.
   if (action === 'tour-mic-none' && tour.step === S.mic) { tour.caps.whisper = false; routeLog('tour: going on with no microphone'); tourNext(); return; }
+  if (/^tour-key-/.test(action) && tour.step === S.key) {
+    if (action === 'tour-key-change') { tourKeyRecord(); return; }
+    if (!tour.keyRecording) return;
+    if (action === 'tour-key-set') tourKeyDone(text);
+    else if (action === 'tour-key-default') tourKeyDone(MAC_PTT_SHORTCUT);
+    else if (action === 'tour-key-keep') tourKeyDone('');
+    return;
+  }
   if (action === 'tour-name' && tour.step === S.key) { tourHeard(text, 'typed'); return; }
   if (action === 'tour-answer' && tour.step === S.questions && /^q[123]$/.test(String(tour.hear))) { tourHeard(text, 'typed'); return; }
   if (action === 'tour-skip-questions' && tour.step === S.questions) { tour.hear = null; tourNext(); return; }
@@ -5861,6 +5919,7 @@ function tourAction(action, text) {
 // after the hello, then the tour picks up at card 1 and does not show the AI card again.
 function tourNextStep() {
   const S = Tour.STEP;
+  if (tour.caps.mac) return Tour.nextStep(tour.step, tour.caps);   // the plan is always first there
   if (tour.step === S.hello && !tour.aiFirstShown && Tour.aiFirst(tour.caps)) { tour.aiFirstShown = true; tour.aiFirstBack = true; return S.ai; }
   if (tour.step === S.ai && tour.aiFirstBack) { tour.aiFirstBack = false; return S.mic; }
   const next = tour.step + 1;
@@ -5878,14 +5937,11 @@ function tourNext() {
   // Dictation's card (0.1.37, its half of installs) comes once, after the talk key's.
   if (tour.step === Tour.STEP.key && !tour.dictateShown && dictationOn()) { tourDictateCard(); return; }
   tour.dictating = false;
-  if (tour.step >= Tour.OF) { tourEnd('done'); return; }
+  if (tour.step === Tour.STEP.done) { tourEnd('done'); return; }
   // A demo's thread winds back as the next card comes; the sheet is already up.
   if (guide && guide.active()) guide.dismiss('tour');
   else if (tour.shown) send('guide:done', { sessionId: null });
   tour.step = tourNextStep();
-  // The Mac beta skips the cards for what it does not have: the microphone check when it cannot
-  // hear words, and Hands. The step numbers stay the same so Windows is untouched.
-  while (tour.step < Tour.OF && Tour.skipStep(tour.step, tour.caps)) tour.step += 1;
   tour.hear = Tour.hearFor(tour.step);
   tour.shown = false;
   tourCardOut();
@@ -5898,24 +5954,24 @@ function tourNext() {
 function tourTargetShown() {
   if (!tour || tour.step !== Tour.STEP.guide || tour.shown) return;
   tour.shown = true;
-  send('tour:update', { tucked: true, text: Tour.tuckLine(tour.step, 'This is your real window.'), actions: Tour.continueActions(false) });
+  send('tour:update', { tucked: true, text: Tour.tuckLine(tour.step, 'This is your real window.', tour.caps), actions: Tour.continueActions(false) });
 }
 // No AI yet: the Knot shows the step on the dashboard's own Settings button.
 async function tourGuideDemo() {
   if (!hooks.tourHomeTarget) return;
-  send('tour:update', { tucked: true, text: Tour.tuckLine(tour.step, Tour.DASHBOARD_TUCK) });
+  send('tour:update', { tucked: true, text: Tour.tuckLine(tour.step, Tour.DASHBOARD_TUCK, tour.caps) });
   const t = await hooks.tourHomeTarget();
   if (!t || !t.button || !win || win.isDestroyed()) { send('tour:update', { tucked: false, status: 'I could not open the dashboard.', actions: Tour.continueActions(false) }); return; }
   const ob = win.getBounds();
   const rel = (r) => ({ x: r.x - ob.x, y: r.y - ob.y, w: r.w, h: r.h });
   tour.shown = true;
-  send('guide:target', { bbox: rel(t.button), region: rel(t.rail), window: undefined, task: 'guide', step: 1, kicker: 'step ' + tour.step + ' of ' + Tour.OF, instruction: Tour.GUIDE_DEMO_LINE, hint: '', actions: [{ id: 'tour-next', label: 'Continue', primary: true }], sessionId: null, seq: Date.now() });
+  send('guide:target', { bbox: rel(t.button), region: rel(t.rail), window: undefined, task: 'guide', step: 1, kicker: Tour.stepWords(tour.step, tour.caps).toLowerCase(), instruction: Tour.GUIDE_DEMO_LINE, hint: '', actions: [{ id: 'tour-next', label: 'Continue', primary: true }], sessionId: null, seq: Date.now() });
   tourSay(Tour.GUIDE_DEMO_LINE);
 }
 // Card 9: the sheet tucks away and the real ask-first card comes up by the Knot.
 function tourHandsCard() {
   if (!tour || tour.step !== Tour.STEP.hands) return;
-  send('tour:update', { tucked: true, text: Tour.tuckLine(tour.step, 'Nothing runs until you say yes.') });
+  send('tour:update', { tucked: true, text: Tour.tuckLine(tour.step, 'Nothing runs until you say yes.', tour.caps) });
   send('hands:state', { active: true, waiting: true });
   send('guide:bubble', { kicker: 'ask first', text: Tour.HANDS_CARD.title, hint: Tour.HANDS_CARD.hint, anchor: 'knot', task: 'hands', actions: [{ id: 'tour-hands-yes', label: 'Yes', primary: true }, { id: 'tour-hands-no', label: 'Not now' }], sessionId: null });
 }
@@ -5925,7 +5981,7 @@ async function tourHandsDemo() {
   T.handsRunning = true; T.handsAbort = false;
   armEsc();
   send('hands:state', { active: true, waiting: false });
-  send('tour:update', { tucked: true, text: Tour.tuckLine(T.step, 'Esc stops me.') });
+  send('tour:update', { tucked: true, text: Tour.tuckLine(T.step, 'Esc stops me.', T.caps) });
 
   const actions = buildActions(), ctx = {};
   let report = '', unsure = false;
@@ -5992,6 +6048,7 @@ function tourEnd(reason) {
   if (!tour) return;
   if (tour.perms) tourPermsStop();
   const T = tour; tour = null;
+  releaseEsc();
   if (T.handsRunning) T.handsAbort = true;
   if (guide && guide.active()) guide.dismiss('tour');
   else if (T.shown) send('guide:done', { sessionId: null });
@@ -6519,7 +6576,7 @@ async function answerPage(pg, ask, source, heardAt) {
 
 // The chord's final key is what the probe watches for the release.
 // On a Mac, Command+Option+Space is Finder search, so it is not offered there.
-const PTT_FALLBACKS = IS_MAC ? ['Control+Alt+Space', 'Control+Alt+K', 'CommandOrControl+Shift+M', 'Alt+Shift+Space']
+const PTT_FALLBACKS = IS_MAC ? [MAC_PTT_SHORTCUT, 'Control+Shift+K', 'Control+Alt+Space', 'Control+Alt+K']
   : ['CommandOrControl+Alt+Space', 'CommandOrControl+Shift+M', 'Alt+Shift+Space', 'CommandOrControl+Alt+M'];
 function vkOf(accelerator) {
   const key = String(accelerator || '').split('+').pop();
@@ -6594,12 +6651,25 @@ function cursorBox(w, h) {
 }
 function armEsc() {
   if (harness.esc) return;
-  try { harness.esc = globalShortcut.register('Escape', () => { if (tour && tour.handsRunning) { tour.handsAbort = true; return; } if (tasksPanelOpen) { send('tasks:event', { type: 'esc' }); return; } if (agent && agent.active()) stopHands('esc'); else if (guide && guide.active()) guide.dismiss('esc'); else guideDismiss('esc'); }); } catch (_) { harness.esc = false; }
+  try { harness.esc = globalShortcut.register('Escape', () => { if (tour && tour.handsRunning) { tour.handsAbort = true; return; } if (escBusy || (tour && tour.stopPractice)) { stopEverything('esc'); send('stop:all', {}); return; } if (tasksPanelOpen) { send('tasks:event', { type: 'esc' }); return; } if (agent && agent.active()) stopHands('esc'); else if (guide && guide.active()) guide.dismiss('esc'); else guideDismiss('esc'); }); } catch (_) { harness.esc = false; }
 }
 function disarmEsc() {
-  if (!harness.esc) return;
+  // Still talking, thinking or pointing, or the intro's stop card is up: Esc stays the way to stop.
+  if (!harness.esc || escBusy || (tour && (tour.stopPractice || tour.handsRunning))) return;
   try { globalShortcut.unregister('Escape'); } catch (_) { /* already gone */ }
   harness.esc = false;
+}
+// Esc is the red Stop button on the keyboard (2026-12-25; before, it only ended Hands and
+// select-and-ask). The renderer says when there is something to stop. The rest of the time Esc
+// belongs to the app in front.
+let escBusy = false;
+function setEscBusy(on) {
+  if (on === escBusy || (on && !isOn())) return;
+  escBusy = on;
+  if (on) armEsc(); else releaseEsc();
+}
+function releaseEsc() {
+  if (!harness.active && !selection && !tasksPanelOpen && !(agent && agent.active())) disarmEsc();
 }
 // -------- a file dropped on the Knot --------
 // Text-like files are read the way the Folders index reads them (same size
@@ -7060,6 +7130,7 @@ function initCompanion(providedHooks = {}) {
     // Dictation (src/dictate.js): on for this install, and why (a setting, or its half of the test).
     dictation: () => ({ on: dictationOn(), why: dictWhy(), keys: Dictate.DICTATE_KEYCAPS.join(' + ') }),
     setPttShortcut,
+    recordPtt: (on) => { homeKeyRecording = on === true; },
     keeps: () => getWalkthroughs().list(),
     forgetKeep: key => getWalkthroughs().forget(key),
     deleteTaskData,

@@ -27,8 +27,9 @@ body.settings-view main > header { max-width: 680px; margin-left: auto; margin-r
 .settings .check:has(+ .more) { border-bottom: 0; padding-bottom: 0; }
 .settings summary { margin: 8px 0; font-size: 14px; color: var(--jc-text); }
 .settings label:not(.check, .field) { margin: 16px 0 6px; font-size: 15px; color: var(--jc-text); }
-.settings .key-live { margin: 0 0 10px; }
-.settings #ptt-form + small, .settings #mic-note { display: block; margin: 6px 0; }
+.settings .key-live { margin: 0; white-space: nowrap; }
+.settings .key-live.recording { color: var(--jc-highlight); }
+.settings #mic-note { display: block; margin: 6px 0; }
 .settings .memory-import { margin: 12px 0; }
 
 .plan-tile { display: flex; align-items: center; gap: 14px; min-height: 76px; padding: 12px 18px; border: 2px solid var(--jc-selected); border-radius: var(--jc-r-tile); background: var(--jc-surface); }

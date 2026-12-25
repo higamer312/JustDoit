@@ -53,7 +53,7 @@ test('wiring: the typed name counts, moves on, and no card can hold the tour', (
   assert.match(idx, /if \(action === 'tour-name' && tour\.step === S\.key\) \{ tourHeard\(text, 'typed'\); return; \}/);
   const heard = idx.slice(idx.indexOf('function tourHeard('), idx.indexOf('function tourHome('));
   assert.match(heard, /const name = typed \? Tour\.typedName\(t\) : Tour\.nameFrom\(t\);/);
-  assert.match(heard, /if \(!name\) \{[^\n]*actions: Tour\.continueActions\(false\)/, 'not a name: Continue still works');
+  assert.match(heard, /if \(!name\) \{[^\n]*actions: Tour\.keyActions\(tour\.caps, false\)/, 'not a name: Continue still works');
   assert.match(heard, /if \(typed\) \{ const T = tour, step = T\.step; setTimeout\(\(\) => \{ if \(tour === T && T\.step === step\) tourNext\(\); \}, 1500\); \}/, 'a typed name moves on by itself');
   assert.match(idx, /tourUnstick\(card\);\n\}/, 'every card arms the Continue that lights by itself');
   assert.match(idx, /send\('tour:update', \{ actions: Tour\.unstuck\(card\.actions\) \}\)/);

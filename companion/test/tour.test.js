@@ -32,7 +32,7 @@ test('ten cards in the planned order, one or two spoken sentences each, no em da
   const cards = all(full, 'Maya');
   assert.equal(T.OF, 10);
   assert.deepEqual(cards.map((c) => c.kind), ['mic', 'key', 'questions', 'home', 'sharing', 'ai', 'guide', 'hands', 'dashboard', 'done']);
-  assert.deepEqual(Object.keys(T.STEP), ['hello'].concat(cards.map((c) => c.kind)), 'STEP names every card in order, the uncounted hello first');
+  assert.deepEqual(Object.keys(T.STEP), ['hello'].concat(cards.map((c) => c.kind), 'stop'), 'STEP names every card in order, the uncounted hello first and the Mac\'s stop card last');
   assert.deepEqual(cards.map((c) => c.title), ['Now, can I hear you?', 'This is how you talk to me', 'Three quick questions', 'Where should I live?', 'On a call or a recording', 'Your own plan answers', 'I see what you see', 'I can use the mouse too', 'The dashboard', "That's it, Maya."]);
   assert.deepEqual(cards.map((c) => c.skip), [true, true, true, true, true, true, true, true, true, false]);
   for (const c of cards) {
@@ -231,7 +231,7 @@ test('the sheet morphs in place, folds into the tuck in one motion, and never hi
 test('the dashboard\'s Get started is one card that starts the tour, and the window is the dashboard everywhere a person reads it', () => {
   const home = read('companion/home/index.html'), hjs = read('companion/home/home.js'), pre = read('companion/home/preload.js'), main = read('src/main-companion.js');
   assert.match(home, /<article class="glass card tour-card" id="tour-card">/);
-  assert.match(home, /A few minutes with Pip: your mic, the talk key, three questions, where it lives, screen sharing, your own plan, two demos on your screen, and this dashboard\./);
+  assert.match(home, /A few minutes with Pip: your AI plan, the keys that call him, a first question, how to stop him, and this dashboard\./);
   for (const id of ['tour-start', 'tour-skip', 'tour-state']) assert.match(home, new RegExp('id="' + id + '"'), id);
   assert.doesNotMatch(home, /start-use-claude|start-gemini-key|start-try|start-ask/, 'the three steps are gone');
   assert.doesNotMatch(home.slice(home.indexOf('id="view-start"'), home.indexOf('id="view-saved"')), /—/);

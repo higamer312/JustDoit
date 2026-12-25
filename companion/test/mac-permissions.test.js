@@ -86,7 +86,8 @@ test('main: macOS\'s own answers, asked once right after the hello, and only whe
   assert.match(main, /\} else if \(IS_MAC && !tour\.permsShown && tour\.step === Tour\.STEP\.hello && macPermsNeeded\(\)\) \{ tourPermsCard\(false\); return; \}/, 'after the hello');
   assert.match(main, /if \(IS_MAC && \(macPermsNeeded\(\) \|\| \(resumed && macPermStatus\(\)\.accessibility === 'denied'\)\)\) \{ tourPermsCard\(true\); return; \}\n  tourCardOut\(\);/, 'first on a tour started from Home, then the card it was on');
   assert.match(main, /if \(tour\.permsSame\) \{ tour\.permsSame = false; tour\.hear = Tour\.hearFor\(tour\.step\); tourCardOut\(\); return; \}/, 'back on its card, the tour hears again (review, 2026-12-01)');
-  assert.match(main, /while \(tour\.step >= 1 && tour\.step < Tour\.OF && Tour\.skipStep\(tour\.step, tour\.caps\)\) tour\.step \+= 1;\n[^\n]*\n  tour\.hear = Tour\.hearFor\(tour\.step\);/, 'a tour started from Home or after a restart hears the name on the talk key card');
+  assert.match(main, /if \(from !== 'hello'\) tour\.step = Tour\.firstStep\(tour\.caps\);/, 'a tour started from Home begins on this computer\'s first card');
+  assert.match(main, /tour\.hear = Tour\.hearFor\(tour\.step\);/, 'a tour started from Home or after a restart hears the name on the talk key card');
   const next = main.slice(main.indexOf('function tourNext()'), main.indexOf('function tourNext()') + 900);
   assert.ok(next.indexOf('tour.perms') < next.indexOf('Dictation\'s card'), 'beside the dictation card, not inside it');
 });

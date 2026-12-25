@@ -9,11 +9,10 @@
 // On Windows it does nothing at all.
 //
 // The keys on a Mac (companion/index.js registerShortcuts and PTT_FALLBACKS): show or hide, hide
-// now, and select-and-ask are Control+Shift (Space, X, T); the talk key is Control+Option+Space;
+// now, and select-and-ask are Control+Shift (Space, X, T); the talk key is Option+Shift+Space;
 // CommandOrControl is Command. The tray is the Nūs icon in the menu bar.
 (function (root) {
   const SWAPS = [
-    [/Ctrl\+Alt held together is the default\. Typed chords also work: Ctrl\+Alt\+Space, Ctrl\+Shift\+M, Alt\+Shift\+Space, Ctrl\+Alt\+M\./g, 'On a Mac the default is Control+Option+Space: hold it to talk, let go to send. Typed chords also work: Control+Option+K, Command+Shift+M.'],
     [/\bCtrl\+Alt\+Space\b/g, 'Control+Option+Space'],
     [/\bCtrl\+Shift\+(Space|X|T)\b/g, 'Control+Shift+$1'],
     [/\bCtrl\+Alt\b/g, 'Control+Option'],
@@ -90,7 +89,6 @@
     fixTree(document.body);
     for (const id of ['start-with-windows', 'tasks', 'focus-guard']) hideRow(id);
     const handsNote = document.getElementById('hands-mac-note'); if (handsNote) { handsNote.hidden = false; handsNote.style.display = ''; }
-    const ptt = document.getElementById('ptt-input'); if (ptt) ptt.placeholder = 'Control+Option+Space';
     new MutationObserver((list) => {
       for (const m of list) {
         if (m.type === 'characterData') fixNode(m.target);
