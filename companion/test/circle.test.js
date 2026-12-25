@@ -130,3 +130,76 @@ test('a waiting circle takes the next words, but "stop" is still a stop', () => 
   assert.match(answer, /if \(stopped\(\) \|\| selection !== sel/);
   assert.match(answer, /const llm = guideLlm\(\);/, 'the class rules ride along with every question');
 });
+
+// ---- the bug hunt of 2026-12-25 (reviews/freebuff/circle-settings-bugs.md) ----
+test('an underline that is not level still reads its line, and only that one', () => {
+  for (const rise of [0, 20, 30, 35, 60]) {
+    const r = aim(Array.from({ length: 30 }, (_, i) => ({ x: (90 + i * 8.6) / 1000, y: (228 + rise / 2 - i / 29 * rise) / 600 })));
+    assert.match(r.text, /Find the/, rise + ' px of rise');
+    assert.doesNotMatch(r.text, /\n/);
+  }
+});
+
+test('the ends of two numbered lines are only those words', () => {
+  const r = aim(loop(225, 85, 80, 150));
+  assert.match(r.text, /9/); assert.match(r.text, /slope/);
+  assert.deepEqual(r.choices, []);
+});
+
+test('most of a numbered line is that problem, even with its number left out', () => {
+  assert.deepEqual(aim(loop(112, 60, 330, 190)).choices.map((c) => c.number), [3, 4]);
+});
+
+test('"Which one do you mean?" can be answered aloud', () => {
+  const choices = [{ number: 3, label: 'a' }, { number: 12, label: 'b' }, { all: true, label: 'All of it' }];
+  const says = (t) => Circle.spokenChoice(t, choices);
+  assert.deepEqual(says('Number three.'), { index: 0, rest: '' });
+  assert.deepEqual(says('um, the second one please'), { index: 1, rest: '' });
+  assert.deepEqual(says('12'), { index: 1, rest: '' });
+  assert.deepEqual(says('the last one'), { index: 1, rest: '' });
+  assert.deepEqual(says('All of it.'), { index: 2, rest: '' });
+  assert.deepEqual(says('How do I start number 3?'), { index: 0, rest: 'How do I start number 3?' });
+  assert.equal(says('how do I start this'), null);
+  assert.equal(says('number five'), null);
+  assert.equal(says('compare number 3 and number 12'), null, 'two at once is not a pick');
+});
+
+test('opening a circle quiets Pip and drops what was said before it, with the microphone left on', () => {
+  const start = /async function circleStart\([\s\S]*?\n\}/.exec(main)[0];
+  assert.match(start, /hushSpeech\('circle'\)/);
+  assert.match(start, /ptt\.heldText = null; ptt\.chunks = \[\];/);
+  assert.doesNotMatch(start, /pttCancel/);
+  assert.match(main, /if \(meta && beforeCircle\(meta\.began\)\)/);
+  assert.match(main, /if \(source !== 'typed' && beforeCircle\(heardAt\)\)/);
+});
+
+test("Pip's ring is placed on the display the picture was taken of", () => {
+  assert.match(main, /m\.rects\.map\(\(r\) => physRectToWindow\(r, cap\.display\)\), verified: m\.verified, light: bright/);
+});
+
+// A page small enough to drive the layer: what it listens to, and a clock.
+function rig(t) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const node = () => ({ on: {}, style: {}, classList: { set: new Set(), add(c) { this.set.add(c); }, remove(c) { this.set.delete(c); } }, setAttribute() {}, appendChild() {}, remove() { this.gone = true; }, setPointerCapture() {}, addEventListener(k, f) { this.on[k] = f; } });
+  const made = [], doc = { createElement: () => { const n = node(); made.push(n); return n; }, createElementNS: node, body: node() };
+  const out = { done: [], cancelled: [] };
+  const layer = Layer.createLayer(doc, { done: (d) => out.done.push(d), cancel: (id) => out.cancelled.push(id) });
+  layer.start({ id: 7 });
+  const fire = (k, x, y, buttons = 1) => made[0].on[k]({ pointerId: 1, button: 0, buttons, clientX: x, clientY: y, preventDefault() {} });
+  return { layer, out, fire };
+}
+test('a release that never arrives does not hold the screen', (t) => {
+  const a = rig(t);
+  a.fire('pointerdown', 10, 10); a.fire('pointermove', 80, 60);
+  t.mock.timers.tick(Layer.IDLE_MS - 1); assert.equal(a.layer.drawing, true);
+  a.fire('pointermove', 90, 70);
+  t.mock.timers.tick(Layer.IDLE_MS - 1); assert.equal(a.layer.drawing, true, 'a slow stroke is not cut off');
+  t.mock.timers.tick(1);
+  assert.equal(a.layer.drawing, false); assert.deepEqual(a.out.cancelled, [7]); assert.equal(a.out.done.length, 0);
+});
+test('the pointer moving with the button already up ends the stroke', (t) => {
+  const a = rig(t);
+  a.fire('pointerdown', 10, 10); a.fire('pointermove', 80, 60); a.fire('pointermove', 300, 300, 0);
+  assert.equal(a.out.done.length, 1); assert.deepEqual(a.out.done[0].points.at(-1), [80, 60]);
+  t.mock.timers.tick(Layer.IDLE_MS * 2); assert.deepEqual(a.out.cancelled, [], 'and the clock is off');
+});
