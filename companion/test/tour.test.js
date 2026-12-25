@@ -58,7 +58,7 @@ test('ten cards in the planned order, one or two spoken sentences each, no em da
   const words = T.spokenLines(full).join(' ').split(/\s+/).length;
   assert.ok(words < 450, 'spoken words: ' + words);
   assert.equal(T.card(10, { caps: full }).title, "That's it.", 'no name, no name');
-  for (const line of T.spokenLines(full).concat(T.DASHBOARD_STOPS.map((s) => s.line), [T.DASHBOARD_DONE_LINE, T.HOME_CHANGED_LINE])) assert.doesNotMatch(line, /—|\bHome\b/, line);
+  for (const line of T.spokenLines(full).concat(T.DASHBOARD_STOPS.map((s) => s.line), [T.DASHBOARD_DONE_LINE, T.HOME_CHANGED_LINE])) assert.doesNotMatch(line.replace(/^Home: /, ''), /—|\bHome\b/, line);
 });
 
 test('no voice card: the voice is not a step, and no card shows a download line', () => {
@@ -91,10 +91,10 @@ test('the settings cards: where Pip lives, screen sharing, your own plan', () =>
 });
 
 test('card 9 walks the dashboard: four stops on the rail, the name "the dashboard" throughout', () => {
-  assert.deepEqual(T.DASHBOARD_STOPS.map((s) => s.view), ['mynus', 'saved', 'map', 'folders', 'settings']);
-  for (const s of T.DASHBOARD_STOPS) assert.match(s.line, /^(My week|Saved|Map|Folders|Settings): /);
-  assert.match(T.DASHBOARD_STOPS[4].line, /the off switch, your plan, my voice, and where I live/);
-  assert.doesNotMatch(T.DASHBOARD_STOPS.map((s) => s.line).join(' '), /tidy/, 'Folders reads; it never tidies');
+  assert.deepEqual(T.DASHBOARD_STOPS.map((s) => s.view), ['start', 'saved', 'folders', 'settings']);
+  for (const s of T.DASHBOARD_STOPS) assert.match(s.line, /^(Home|Saved|Files|Settings): /);
+  assert.match(T.DASHBOARD_STOPS[3].line, /the off switch, your plan, my voice, and where I live/);
+  assert.doesNotMatch(T.DASHBOARD_STOPS.map((s) => s.line).join(' '), /tidy/, 'Files reads; it never tidies');
   assert.match(T.DASHBOARD_DONE_LINE, /^That is the dashboard\./);
   assert.equal(T.tuckLine(8, T.DASHBOARD_TUCK), 'Step 8 of 10. This is the dashboard.');
   const card = T.card(9, { caps: full });
@@ -246,18 +246,17 @@ test('the dashboard\'s Get started is one card that starts the tour, and the win
   assert.match(main, /title: 'Just Click'/);
   assert.match(home, /<title>Just Click<\/title>/, 'the page title would overwrite the window\'s');
   assert.doesNotMatch(read('companion/renderer/index.html'), /Just Click window/);
-  // Strings a person reads: the window is the dashboard, never Home.
+  // Strings a person reads: the window is the dashboard; Home is its first section.
   const recall = read('companion/src/recall/recall.js'), idx = read('companion/index.js');
   assert.match(recall, /On the dashboard, under What Just Click knows about you, press Import chats\./);
   assert.match(recall, /On the dashboard, under What Just Click knows about you, choose your notes folder\./);
   assert.doesNotMatch(recall, /In Home/);
   assert.match(idx, /label: 'Open the dashboard'/);
-  const strings = (s) => (s.match(/'[^'\n]*'|"[^"\n]*"/g) || []).filter((q) => /\bHome\b/.test(q) && !/'Home'|"Home"|home_seen|Home: 'Home'/.test(q));
+  const strings = (s) => (s.match(/'[^'\n]*'|"[^"\n]*"/g) || []).filter((q) => /\bHome\b/.test(q) && !/'Home'|"Home"|home_seen|Home: 'Home'|'Home: |has Home, Saved/.test(q));
   assert.deepEqual(strings(read('companion/src/tour.js')), []);
   assert.deepEqual(strings(idx), []);
   assert.deepEqual(strings(read('companion/renderer/renderer.js')), []);
   assert.deepEqual(strings(hjs), []);
-  assert.doesNotMatch(home.replace(/<!--[\s\S]*?-->/g, ''), />[^<]*\bHome\b[^<]*</, 'nothing on the dashboard calls itself Home');
 });
 
 test('no new telemetry from the tour', () => {

@@ -78,11 +78,10 @@ const VOICE_LANDED_LINE = 'That is me now.';
 const VOICE_FAILED_LINE = 'My voice did not download. The Windows voice stays for now. You can try again on the dashboard, under Settings, Voice.';
 // Card 10: the Knot's loose end walks the dashboard's rail, one line a stop.
 const DASHBOARD_STOPS = [
-  { view: 'mynus', line: 'My week: what you used me for, and what I did for you.' },
-  { view: 'saved', line: 'Saved: what I keep for you, and what I did today.' },
-  { view: 'map', line: 'Map: your notes and chats, laid out as a map.' },
-  // Folders reads files so answers can use them; it never moves or tidies them.
-  { view: 'folders', line: 'Folders: the folders I read, so I can answer from your own files.' },
+  { view: 'start', line: 'Home: what I am doing now, and how your week is going.' },
+  { view: 'saved', line: 'Saved: what I keep for you, as a list or a map.' },
+  // Files reads folders so answers can use them; it never moves or tidies them.
+  { view: 'folders', line: 'Files: the folders I read, so I can answer from your own work.' },
   { view: 'settings', line: 'Settings: the off switch, your plan, my voice, and where I live.' },
 ];
 const DASHBOARD_DONE_LINE = 'That is the dashboard. My icon in the menu bar opens it any time.';

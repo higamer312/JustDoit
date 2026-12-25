@@ -9,8 +9,8 @@ const path = require('node:path');
 const read = (...p) => fs.readFileSync(path.join(__dirname, '..', 'home', ...p), 'utf8');
 const html = read('index.html'), css = read('home.css'), js = read('home.js'), map = read('map.js');
 
-test('fix 2: the Map is in the rail, Fit never hides a small map, edges end at the card edge', () => {
-  assert.match(html, /<button data-view="map">Map<\/button>/);
+test('fix 2: the Map is a switch in Saved, Fit never hides a small map, edges end at the card edge', () => {
+  assert.match(html, /<button type="button" data-mode="map" aria-pressed="false">Map<\/button>/);
   assert.match(map, /if\(\(state\.map\.graph\?\.nodes\|\|\[\]\)\.length<SMALL_MAP\)return true;/);
   assert.match(map, /function edgePoint\(from,to\)/);
   assert.doesNotMatch(map, /start\.x\+72/);
@@ -48,7 +48,7 @@ test('fix 10: switch captions are one line, the rest behind More', () => {
 });
 
 test('fixes 11 and 12: titles name the place; no eyebrows or numbers on things that are not a sequence', () => {
-  assert.match(js, /const titles = \{ start: 'Dashboard', mynus: 'My week', map: 'Map', saved: 'Saved', folders: 'Folders', settings: 'Settings' \};/);
+  assert.match(js, /const titles = \{ start: 'Home', mynus: 'My week', saved: 'Saved', folders: 'Files', settings: 'Settings' \};/);
   assert.doesNotMatch(html, /class="eyebrow"/);
   assert.doesNotMatch(html, /<nav[\s\S]*?<span>0\d<\/span>[\s\S]*?<\/nav>/);
   assert.doesNotMatch(html, /\d\d \/ [A-Z]/);

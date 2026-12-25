@@ -1,4 +1,4 @@
-Just Click fixed voice lines, 01.wav to 47.wav
+Just Click fixed voice lines (the numbered .wav files in this folder)
 
 These recordings are AI-generated speech. They were made with ElevenLabs
 (voice "Hale" from the Voice Library, model Eleven v4) on 2026-12-25, on a

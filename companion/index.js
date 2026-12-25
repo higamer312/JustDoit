@@ -230,7 +230,7 @@ function appGuide() {
     (IS_MAC ? 'This is the Mac version: hold ' + chord + ', talk, and let go to send (a quick tap starts listening until the next press), or click Pip and type. Quick commands work as on Windows ("type hello", "open Safari", "new tab", "close tab", "turn it up", "snap this left") once Just Click is switched on in System Settings, Privacy & Security, Accessibility. Hands (longer tasks, clicking and typing in apps) is a switch in Settings and needs the same permission. Ctrl+Shift+T selects what is under the cursor to ask about. '
       : 'Hold ' + chord + ' to talk, or press it to toggle when open mic is on. Ctrl+Shift+T selects what is under the cursor to ask about. ') +
     'Ctrl+Shift+Space shows or hides Pip, and Ctrl+Shift+X hides it at once. ' +
-    'The dashboard has Saved, Map, Folders, and Settings. Saved holds kept walkthroughs, routines, and notes. ' +
+    'The dashboard has Home, Saved, Files, and Settings. Home shows what Pip is doing and opens My week. Saved holds kept walkthroughs, routines, and notes, as a list or a map. Files holds the folders Pip reads. ' +
     PLAN_GUIDE + ' ' +
     'The tray opens the dashboard and has Quit. Closing the dashboard leaves Pip and hotkeys running. There is no plan source yet.';
   // On a Mac: Control+Shift for the three hotkeys, the menu bar icon for the tray.
@@ -5910,8 +5910,8 @@ async function tourHandsDemo() {
   tourSay(line);
 }
 // Card 10: the dashboard opens on the far side of the screen from the Knot, so
-// the card stays up beside it, and the Knot's loose end walks the rail: Saved,
-// Map, Folders, Settings, one line each on the card's own status line.
+// the card stays up beside it, and the Knot's loose end walks the rail: Home,
+// Saved, Files, Settings, one line each on the card's own status line.
 async function tourDashboardDemo() {
   const T = tour;
   if (!T) return;
