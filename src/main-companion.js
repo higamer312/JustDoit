@@ -1,7 +1,7 @@
 const worker = process.argv.find(a => /capture-worker\.js$/i.test(a));
 if (worker) { require(worker); return; }
 
-const { app, BrowserWindow, ipcMain, dialog, shell, screen, powerMonitor } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, net, shell, screen, powerMonitor } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
@@ -40,6 +40,7 @@ require('./crash').installCrashHandlers(app, dialog);
 const { createQuitGuard } = require('./quit-guard');
 const { createLeave } = require('./leave');
 const children = require('./children');
+const { createUpdates } = require('./update');
 const companionApp = require('../companion');
 const store = require('../companion/src/store');
 store.setStandalone(true);
@@ -117,6 +118,8 @@ function settingsPatch(patch) {
   if (typeof patch.drawOnScreen === 'boolean') clean.drawOnScreen = patch.drawOnScreen;
   // Look things up online (companion/src/lookup.js): on unless the person turns it off.
   if (typeof patch.webLookups === 'boolean') clean.webLookups = patch.webLookups;
+  // Look for a new version once a day (src/update): on unless the person turns it off.
+  if (typeof patch.updateChecks === 'boolean') clean.updateChecks = patch.updateChecks;
   // Close when LockDown Browser opens (companion/src/win/examguard.js): on unless the person turns it off.
   if (typeof patch.examShutoff === 'boolean') clean.examShutoff = patch.examShutoff;
   // The greeting: on or off, said out loud or only shown, and how long after the person is back.
@@ -337,6 +340,13 @@ function registerHomeIpc() {
   handle('home:ptt:set', value => companion.setPttShortcut(value));
   handle('home:ptt:record', on => companion.recordPtt(on));
   handle('home:open-external', url => { if (!ALLOWED_EXTERNAL.has(url)) throw new Error('Link is not allowed.'); return shell.openExternal(url); });
+  handle('home:update', () => updates.state());
+  handle('home:update:do', action => {
+    const actions = { check: () => updates.look(), get: () => { updates.get(); return updates.state(); }, cancel: () => updates.cancel(), install: installUpdate,
+      page: async () => { const { page } = updates.state(); await shell.openExternal(page); return updates.state(); } };
+    if (!Object.hasOwn(actions, action)) throw new Error('Unknown update step.');
+    return actions[action]();
+  });
   handle('home:map:get', () => { const p = api.getPreferences(); return { layout: p.companion_map_layout || {}, viewport: p.companion_map_viewport || null }; });
   handle('home:map:set', (key, value) => {
     if (!['companion_map_layout','companion_map_viewport'].includes(key) || !value || typeof value !== 'object' || JSON.stringify(value).length > 150000) throw new Error('Invalid map preference.');
@@ -356,7 +366,33 @@ function registerHomeIpc() {
 const guardQuit = createQuitGuard({ flush: () => databaseReady ? api.flushPersist() : { ok: true },
   ask: async outcome => { const result = await dialog.showMessageBox({ type: 'warning', title: 'Just Click could not save', message: 'Your latest changes have not been saved.', detail: outcome.message || 'Keep the app open and check available disk space.', buttons: ['Keep open','Quit without saving'], defaultId: 0, cancelId: 0 }); if (result.response !== 1) leave.stayed(); return result.response === 1 ? 'quit_without_saving' : 'stay'; },
   retryQuit: () => setImmediate(() => app.quit()) });
+// New versions (src/update): found once a day, downloaded when asked, put in place after everything has closed.
+let updatePhase = '';
+const updates = createUpdates({ version: companionVersion(), dir: path.join(userData, 'updates'), keys: require('./update/key').KEYS, packaged: app.isPackaged,
+  osVersion: process.getSystemVersion(), fetch: (url, o) => net.fetch(url, o), track: children.track, log: m => console.log('[update] ' + m),
+  auto: () => !SMOKE && Boolean(companion?.isEnabled()) && store.getSettings().updateChecks !== false,
+  onState: s => {
+    send('home:update', s);
+    if (s.phase + s.version === updatePhase) return;
+    updatePhase = s.phase + s.version;
+    companion?.updateChanged();
+    // Pip says it once for each version, and only when nothing else is going on.
+    if (s.phase === 'available' && !home?.isFocused() && api.getPreferences().update_told !== s.version && companion?.updateWord(s.version)) api.setPreference('update_told', s.version);
+  } });
+async function installUpdate() {
+  const s = updates.state();
+  if (s.phase !== 'ready') return s;
+  // This copy keeps its permissions from version to version and the new one would not: never by accident.
+  if (s.permissions === 'lost') {
+    const r = await dialog.showMessageBox({ type: 'warning', title: 'Just Click', message: 'This update would reset your Mac permissions.',
+      detail: 'Version ' + s.version + ' is signed differently from this copy. You would have to allow the screen, microphone and Accessibility again. Your settings and notes stay.', buttons: ['Update anyway', 'Not now'], defaultId: 1, cancelId: 1 });
+    if (r.response !== 0) return s;
+  }
+  setImmediate(() => leave.restartToUpdate());
+  return s;
+}
 const leave = createLeave({ app, log: m => console.log(m),
+  install: o => updates.install(o),
   beforeRestart: () => companion?.beforeRestart(),
   hide: () => companion?.leaveScreen(),
   endHelpers: () => {
@@ -383,6 +419,7 @@ async function otherCopy(exe) {
 // a lockdown browser can cover it; the quit happens either way.
 function standDown(name) {
   console.log('[just-click] ' + name + ' is open, standing down');
+  updates.hold();
   try { companion?.hide(); companion?.unregisterShortcuts(); } catch {}
   dialog.showMessageBox({ type: 'info', buttons: ['OK'], ...EXAM_MESSAGE }).then(() => app.quit(), () => app.quit());
   setTimeout(() => app.quit(), 8000);
@@ -413,7 +450,7 @@ app.whenReady().then(async () => {
   folders = createFolders({ api, database, userData, onProgress: value => send('home:indexing', value) });
   ai.setPlan(store.getSettings().plan);
   companion = companionApp.initCompanion({ standalone: true, desktopComplete: (p,o) => ai.complete(p, require('../companion/src/computer-words').paramsWithComputer(o || {})), desktopWarm: o => ai.warm(o), canLookup: () => ai.canLookup(), desktopLookup: (q,o) => ai.lookup(q,o), stopAnswers: () => ai.stopAll(), setAnswersEnabled: on => ai.setEnabled(on),
-    audioRoot: () => path.join(userData,'companion','audio'), showDesktop: openHome, restartApp: () => leave.restart(),
+    audioRoot: () => path.join(userData,'companion','audio'), showDesktop: openHome, restartApp: () => leave.restart(), updateState: () => updates.state(), installUpdate,
     showMyNus: () => { const w = openHome(); const go = () => send('home:view', { view: 'mynus' }); if (w.webContents.isLoading()) w.webContents.once('did-finish-load', go); else go(); },
     showSettings: section => { const w = openHome(); const go = () => send('home:view', { view: 'settings', section: String(section || '') }); if (w.webContents.isLoading()) w.webContents.once('did-finish-load', go); else go(); },
     onCapturePolicy: () => { /* the dashboard stays visible to shares; the Knot alone follows the switch */ },
@@ -465,6 +502,7 @@ app.whenReady().then(async () => {
     onSessionEnd: (id,meta) => { const first = api.listCompanionMessages(id)[0]; api.updateCompanionSession(id, { ended_at: meta.ended_at, audio_path: meta.audio_path || '', title: first ? first.text.slice(0,80) : 'Silent session' }); api.flushPersist(); send('home:state', companion.status()); },
     onMessage: (id,turn) => { if (store.getSettings().persistTranscripts !== false) api.addCompanionMessage(id,turn); send('home:state',companion.status()); } });
   registerHomeIpc();
+  if (!SMOKE) updates.begin().catch(e => console.log('[update] ' + e.message));
   if (!SMOKE) {
     // The Knot looks for a quiet moment every five minutes, from two minutes in.
     setTimeout(() => { companion.quietTick(); setInterval(() => companion.quietTick(), 5 * 60000).unref(); }, 120000).unref();
@@ -472,6 +510,7 @@ app.whenReady().then(async () => {
     // start, when the laptop wakes, and when the screen is unlocked.
     const greet = why => { try { companion.greetSoon(why); } catch (e) { console.log('[greet] ' + e.message); } };
     greet('start');
+    try { powerMonitor.on('shutdown', () => updates.hold()); } catch (_) { /* no power monitor */ }
     try { powerMonitor.on('resume', () => greet('wake')); powerMonitor.on('unlock-screen', () => greet('unlock')); } catch (_) { /* the quiet tick still greets */ }
   }
   setSaveStateListener(s => send('home:save-state', s));

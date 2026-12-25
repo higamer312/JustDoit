@@ -18,17 +18,22 @@ function relaunchOptions({ execPath, argv, platform, packaged }) {
  * @param {object} o.app         Electron's app
  * @param {() => boolean} o.packaged
  * @param {() => void} o.beforeRestart   remember where the person was
+ * @param {(o: {asked: boolean}) => boolean} o.install   put a waiting update in place once this app has closed
+ *        (src/update). True: it also opens the app again when asked to.
  * @param {() => void} o.hide    take Pip off the screen
  * @param {() => void} o.endHelpers
  */
-function createLeave({ app, argv = process.argv, execPath = process.execPath, platform = process.platform, beforeRestart = () => {}, hide = () => {}, endHelpers = () => {}, log = () => {}, limitMs = LIMIT_MS, setTimer = setTimeout }) {
-  let restart = null, leaving = false, finished = false;
+function createLeave({ app, argv = process.argv, execPath = process.execPath, platform = process.platform, beforeRestart = () => {}, install = () => false, hide = () => {}, endHelpers = () => {}, log = () => {}, limitMs = LIMIT_MS, setTimer = setTimeout }) {
+  let restart = null, update = false, leaving = false, finished = false;
   const quietly = (what, fn) => { try { fn(); } catch (e) { log('[quit] ' + what + ': ' + ((e && e.message) || e)); } };
   function finish() {
     if (finished) return;
     finished = true;
     quietly('helpers', endHelpers);
-    if (restart) quietly('restart', () => app.relaunch(relaunchOptions({ ...restart, platform, packaged: app.isPackaged })));
+    // A plain restart keeps this version: it is often about a permission, which a new version could lose.
+    let taken = false;
+    if (update || !restart) quietly('update', () => { taken = install({ asked: update }); });
+    if (restart && !(update && taken)) quietly('restart', () => app.relaunch(relaunchOptions({ ...restart, platform, packaged: app.isPackaged })));
   }
   return {
     // Everything is saved and the quit is going ahead (before-quit).
@@ -39,13 +44,20 @@ function createLeave({ app, argv = process.argv, execPath = process.execPath, pl
       setTimer(() => { log('[quit] still open after ' + limitMs + ' ms, closing now'); finish(); app.exit(0); }, limitMs);
     },
     // The person chose to keep the app open (a failed save): no restart waits for a later quit.
-    stayed() { restart = null; },
+    stayed() { restart = null; update = false; },
     finish,
     // other: start this copy of the app instead (the one the person just opened).
     restart(other) {
       if (leaving) return;
       restart = other ? { execPath: other, argv: [other] } : { execPath, argv };
       quietly('before restart', beforeRestart);
+      app.quit();
+    },
+    // Close, put the waiting update in place, and open again.
+    restartToUpdate() {
+      if (leaving) return;
+      update = true;
+      restart = { execPath, argv };
       app.quit();
     },
   };

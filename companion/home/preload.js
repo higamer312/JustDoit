@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('home', {
   keeps: () => invoke('keeps:list'), forgetKeep: key => invoke('keeps:forget',key), routines: () => invoke('routines:list'), deleteRoutine: at => invoke('routines:delete',at), notes: () => invoke('notes:list'),
   folders: () => invoke('folders:list'), addFolder: () => invoke('folders:add'), removeFolder: id => invoke('folders:remove',id), toggleFolder: (id,v) => invoke('folders:toggle',id,v), reindexFolder: id => invoke('folders:reindex',id),
   intents: () => invoke('intents'), setPtt: v => invoke('ptt:set',v), recordPtt: on => invoke('ptt:record',on===true), openExternal: url => invoke('open-external',url),
+  updateState: () => invoke('update'), updateDo: action => invoke('update:do', action),
   mapGet: () => invoke('map:get'), mapSet: (key,v) => invoke('map:set',key,v), control: action => invoke('control',action),
   memoryPanel: () => invoke('memory:panel'), memoryAdd: (key,v) => invoke('memory:add',key,v), memoryRemove: id => invoke('memory:remove',id),
   memoryImport: (source,text) => invoke('memory:import',source,text), memoryForgetSource: source => invoke('memory:forget-source',source), memoryPrompt: () => invoke('memory:prompt'),
@@ -26,5 +27,5 @@ contextBridge.exposeInMainWorld('home', {
   listDone: id => invoke('list:done', id), listMove: (id, due) => invoke('list:move', id, due),
   listForgetTask: id => invoke('list:forget-task', id), listForgetSource: id => invoke('list:forget-source', id),
   listSource: (id, on) => invoke('list:source', id, on), listSet: on => invoke('list:set', on), morningSetup: () => invoke('morning:setup'),
-  on: (channel, cb) => { if (!['home:free-progress','home:state','home:indexing','home:save-state','home:view','home:voice','home:speech','home:recall','home:tour','home:settings','home:tasks','home:knot','home:reminders'].includes(channel)) return; const listener=(_e,value)=>cb(value); ipcRenderer.on(channel,listener); return () => ipcRenderer.removeListener(channel,listener); }
+  on: (channel, cb) => { if (!['home:free-progress','home:state','home:indexing','home:save-state','home:view','home:voice','home:speech','home:recall','home:tour','home:settings','home:tasks','home:knot','home:update','home:reminders'].includes(channel)) return; const listener=(_e,value)=>cb(value); ipcRenderer.on(channel,listener); return () => ipcRenderer.removeListener(channel,listener); }
 });

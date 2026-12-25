@@ -25,7 +25,8 @@ if (!archive) {
 
 const entries = asar.listPackage(archive).map((entry) => entry.replace(/^[/\\]+/, '').replace(/\\/g, '/'));
 const forbiddenPaths = entries.filter((entry) =>
-  // Just Click has no accounts, stats, updater or key store: none of them may come back unseen.
+  // Just Click has no accounts, stats or key store, and not the original's updater (its own is src/update):
+  // none of them may come back unseen.
   (companionProfile && (/^companion\/src\/(?:account|stats|updates|publik|llm)[\w-]*(?:\.js$|\/)/i.test(entry) || /^node_modules\/(?:@supabase|electron-updater|openai|@google\/genai)\//i.test(entry)
     || /^src\/(config|license|secrets|auth|limits|sync|gcal|outlook|updater|acquisition|main|protocol|draft|logic)\.js$/i.test(entry) || /^renderer\//i.test(entry)))
   ||

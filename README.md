@@ -33,6 +33,12 @@ Off means off: no listening, no looking at the screen, no clicking and no questi
 turn it back on. Just Click closes by itself when LockDown Browser opens (**Settings**, **What Pip can do**
 has the switch). Before any other test that does not allow help, turn it off or quit it first.
 
+## New versions
+
+When a new version is out, it shows up in **Settings**, **Updates**. Press **Download**, and it goes in once you quit
+Just Click, or at once with **Restart and update**. Just Click checks that the download really came from us first. Your
+settings and notes stay. Until Just Click is signed with Apple, your Mac asks you to allow its permissions again.
+
 ## What leaves your Mac
 
 When you ask something, your question and, if it is about your screen, a picture of it go to the
@@ -41,6 +47,9 @@ company behind the plan you picked: Anthropic for Claude or OpenAI for ChatGPT.
 When a question needs a fact Pip is not sure of, he can look it up online through the same plan. A few search words are
 sent, and you see them as they go. With Claude Code, your Mac may also open some of the pages it found. To turn this off,
 use **Look things up online** in **Settings**.
+
+Once a day, Just Click asks GitHub whether a new version is out. Nothing about you is sent. To turn this off, use
+**Look for new versions** in **Settings**, **Updates**.
 
 Turning speech into text, Pip's voice, and searching your own notes all happen on the Mac.
 

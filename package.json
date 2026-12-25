@@ -1,6 +1,6 @@
 {
   "name": "just-click-ai-companion",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Just Click AI Companion: ask about your screen by voice or text. Pip points, guides and can act. A fork of Nus Companion by Pranav Desu.",
   "main": "src/main-companion.js",
   "private": true,
@@ -16,6 +16,8 @@
     "voice:lines": "node scripts/make-voice-lines.js",
     "dist:companion": "node scripts/make-voice-lines.js && electron-builder --win --config electron-builder.companion.config.js --publish never",
     "dist:check:companion": "node scripts/package-security-check.js --profile=companion",
+    "update:key": "node scripts/update-key.js",
+    "update:file": "node scripts/make-update-file.js",
     "dist:companion:mac": "electron-builder --mac --config electron-builder.companion.config.js --publish never"
   },
   "engines": {

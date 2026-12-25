@@ -58,7 +58,7 @@ module.exports = {
   directories: { output: 'dist-companion', buildResources: 'build' },
   // LICENSE and THIRD-PARTY.md go in the app itself: the credit travels with every copy.
   files: ['companion/**/*', 'src/main-companion.js', 'src/ai.js', 'src/claude-pool.js', 'src/plans/catalog.js', 'src/plans/find.js', 'src/plans/claude.js', 'src/plans/codex.js', 'src/plans/opencode.js', 'src/plans/opencode-api.js', 'src/plans/opencode-install.js', 'src/plans/terminal.js', 'src/plans/lookup.js', 'src/stt-local.js', 'src/whisper-server.js',
-    'src/crash.js', 'src/quit-guard.js', 'src/leave.js', 'src/children.js', 'src/autostart.js', 'src/db.js', 'package.json', 'LICENSE', 'THIRD-PARTY.md', 'licenses/**',
+    'src/crash.js', 'src/quit-guard.js', 'src/leave.js', 'src/children.js', 'src/update/index.js', 'src/update/key.js', 'src/update/verify.js', 'src/update/find.js', 'src/update/mac.js', 'src/autostart.js', 'src/db.js', 'package.json', 'LICENSE', 'THIRD-PARTY.md', 'licenses/**',
     '!**/*.test.js', '!**/*.bak-*', '!companion/test/**', '!docs/**', '!scripts/**', '!supabase/**',
     // Developer-only checks and the unused 3D Knot stay out of the asar.
     '!companion/verify-focus-guard.cjs', '!companion/renderer/knot3d.js', '!companion/installer/**',
@@ -76,7 +76,7 @@ module.exports = {
   afterPack: sealMacApp,
   // The Mac beta: an ad-hoc signed dmg (sealMacApp above), arm64 first.
   // No Developer ID yet, so Gatekeeper asks once (Open Anyway). No zip and no latest-mac.yml:
-  // the updater is off on a Mac. 
+  // Just Click's own updater (src/update) reads the dmg and the signed file scripts/make-update-file.js writes.
   mac: {
     target: [{ target: 'dmg', arch: ['arm64'] }],
     icon: 'build/icon.png',
@@ -134,6 +134,6 @@ module.exports = {
   },
   portable: { artifactName: 'Just-Click-Portable.${ext}' },
   nsis: { ...base.nsis, shortcutName: 'Just Click', uninstallDisplayName: 'Just Click' },
-  // Nothing is published by a build. A release is made by hand.
+  // Nothing is published by a build. A release is made by hand, with the dmg and its update file.
   publish: null,
 };

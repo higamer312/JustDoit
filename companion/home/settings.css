@@ -63,3 +63,7 @@ body.settings-view main > header { max-width: 680px; margin-left: auto; margin-r
 
 @media (prefers-reduced-motion: reduce) { .plan-dots i { animation: none; } }
 @media (prefers-reduced-motion: reduce) { .settings .check input::before, .switch::before { transition: none; } }
+/* Updates: the download's progress. */
+.update-bar { width: 100%; height: 6px; accent-color: #FEC63A; }
+.update-bar[hidden] { display: none; }
+#update-auto-row[hidden] { display: none; }

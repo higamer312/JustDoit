@@ -80,6 +80,8 @@ const DEFAULTS = {
   // Look things up online (companion/src/lookup.js): a question that needs a fact the AI is not
   // sure of sends a few search words, shown as they go. On by default (Aarish, 2026-12-25).
   webLookups: true,
+  // Ask GitHub once a day whether a new version is out (src/update).
+  updateChecks: true,
   // Close when LockDown Browser opens (src/win/examguard.js).
   examShutoff: true,
   // The diary (companion/src/diary.js, 2026-11-27): what the person asked and
