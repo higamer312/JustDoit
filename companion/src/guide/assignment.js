@@ -118,6 +118,11 @@ class Assignment {
     try { fg = await this.d.foreground(); } catch (_) { fg = null; }
     this.app = fg && fg.process ? { process: fg.process, title: fg.title || '' } : null;
     this.d.log('on' + (this.app ? ' in ' + this.app.process : ' (no app yet)'));
+    if (this.d.onProblem) {
+      this.hint('I will notice when you move to the next problem.');
+      if (!opts || opts.solve !== false) await this.solveNow({ auto: true, first: true });
+      return;
+    }
     // Said out loud and shown as a bubble: the moment a recording can zoom on.
     this.up = true;
     this.d.send('guide:state', { state: 'explaining', task: 'solve' });
@@ -364,6 +369,13 @@ class Assignment {
   }
 
   async solveNow(o) {
+    // The tutor (src/tutor) takes the problem from here: this side only notices it.
+    if (this.d.onProblem) {
+      this.solving += 1;
+      this.inFlightText = o.text || '';
+      try { if (await this.d.onProblem(o) && o.text) this.lookText = this.solveText = o.text; } finally { this.solving -= 1; this.inFlightText = ''; }
+      return;
+    }
     if (this.d.solveLane) return this.solveStreaming(o);
     // Every solve supersedes the one before it: a new problem noticed while
     // the model is still on the last one wins, and so does any question asked.

@@ -191,8 +191,11 @@
     $$('[data-saved]').forEach(el=>{el.classList.toggle('active',el.dataset.saved===next);el.setAttribute('aria-selected',String(el.dataset.saved===next));});
     await showSaved('list');
   }
+  // School level and rules (schoolwork.js; companion/src/tutor/rules.js says what each one means).
+  const schoolwork = window.JcSchoolwork ? window.JcSchoolwork.create({ el: $('#schoolwork'), save: p => run(() => api.settingsSet(p)), say: notice }) : null;
   async function settings() {
     const [s,status,intents] = await Promise.all([api.settingsGet(),api.status(),api.intents()]);
+    if (schoolwork) schoolwork.paint(s);
     paintStatus(status);
     paintPlan(status);
     $('#voice-status').textContent='Whisper engine: '+(status.voice.whisper?'found':'missing')+' · Speech model: '+(status.voice.model?'found':'missing');
@@ -431,7 +434,7 @@
   $('#tour-start').onclick=e=>run(async()=>{paintTour(await api.tourStart());},e.currentTarget);
   $('#tour-skip').onclick=e=>run(async()=>{paintTour(await api.tourSkip());await setView('start');},e.currentTarget);
   api.on('home:tour',st=>{paintTour(st);});
-  api.on('home:view',p=>run(async()=>{await setView(p&&(p.view==='settings'||p.view==='mynus')?p.view:view);const target=p&&(p.section==='plan'||p.section==='keys')?$('#plan-card'):null;if(target)target.scrollIntoView({block:'start',behavior:'smooth'});}));
+  api.on('home:view',p=>run(async()=>{await setView(p&&(p.view==='settings'||p.view==='mynus')?p.view:view);const target=p&&(p.section==='plan'||p.section==='keys')?$('#plan-card'):p&&p.section==='schoolwork'?$('#schoolwork-card'):null;if(target)target.scrollIntoView({block:'start',behavior:'smooth'});}));
   // The keys that call Pip: press Change, then the new keys. talk-key.js reads and checks them; main
   // checks again and says no if another app holds them.
   const PTT_NOTE='Hold them in any app, talk, and let go to send.';
@@ -649,7 +652,7 @@
     openSettings:section=>run(async()=>{await setView('settings');if(section==='voice'){await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));const box=$('#own-voice');if(box){box.closest('.set').scrollIntoView({block:'start'});box.focus({preventScroll:true});notice('Pip\'s voice needs one download first. Turn it on here.');}}}),
     onError:e=>notice(e.message||String(e),true)});
   // A switch flipped anywhere: the home row and the Settings page both follow.
-  function mirrorSettings(s){homeView.onSettings(s);if(view!=='settings')return;for(const [id,on] of [['open-mic',!!s.openMic],['sounds',s.sounds!==false],['draw-on-screen',s.drawOnScreen!==false],['exam-shutoff',s.examShutoff!==false],['start-with-windows',s.startWithWindows===true],['morning-greeting',s.morningGreeting!==false],['greeting-spoken',s.greetingSpoken!==false],['hands',s.hands===true],['tasks',s.tasks===true],['knot-island',s.knotIsland===true],['hide-from-capture',s.hideFromCapture!==false],['speak-replies-home',!!s.speakReplies]]){const box=$('#'+id);if(box&&box!==document.activeElement)box.checked=on;}}
+  function mirrorSettings(s){homeView.onSettings(s);if(view!=='settings')return;if(schoolwork)schoolwork.paint(s);for(const [id,on] of [['open-mic',!!s.openMic],['sounds',s.sounds!==false],['draw-on-screen',s.drawOnScreen!==false],['exam-shutoff',s.examShutoff!==false],['start-with-windows',s.startWithWindows===true],['morning-greeting',s.morningGreeting!==false],['greeting-spoken',s.greetingSpoken!==false],['hands',s.hands===true],['tasks',s.tasks===true],['knot-island',s.knotIsland===true],['hide-from-capture',s.hideFromCapture!==false],['speak-replies-home',!!s.speakReplies]]){const box=$('#'+id);if(box&&box!==document.activeElement)box.checked=on;}}
   api.on('home:settings',mirrorSettings);
   api.on('home:tasks',p=>homeView.onTask(p));
   api.on('home:knot',w=>homeView.onKnot(w));

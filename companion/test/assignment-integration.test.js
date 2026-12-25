@@ -21,7 +21,7 @@ test('actual listener routes early voice commands while assignment, selection an
 });
 test('actual watcher idle wiring keeps running with open mic and clears only real owners', () => {
   const expr = source.match(/idle: \(\) => (Boolean\(win[^\n]+),/)[1];
-  const state = { win: { isDestroyed:()=>false, isVisible:()=>true }, guide:null, selection:null, harness:{active:false}, ptt:{held:true}, state:{busy:true}, activeNudge:{} };
+  const state = { win: { isDestroyed:()=>false, isVisible:()=>true }, tutor:null, guide:null, selection:null, harness:{active:false}, ptt:{held:true}, state:{busy:true}, activeNudge:{} };
   assert.equal(vm.runInNewContext(expr,state),true);
   state.selection = {}; assert.equal(vm.runInNewContext(expr,state),false);
   state.selection = null; state.guide = {active:()=>true}; assert.equal(vm.runInNewContext(expr,state),false);

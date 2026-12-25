@@ -1,0 +1,427 @@
+// The tutor: one problem at a time, one hint at a time.
+//
+//   ask, or "check my work" -> which class? -> read the screen -> a lesson:
+//   Nudge -> Next step (again and again) -> Full working, each only when asked.
+//
+// The whole lesson, answer included, lives here in the main process. What goes
+// to the card is view(): the hints asked for so far and nothing else, and only
+// what the class's rule allows. So the card cannot show an answer early, and a
+// hint that gives the answer away is cut before it leaves (leak.js).
+//
+// Pure JS with injected dependencies, so it can be tested without Electron:
+//   settings()          -> the raw tutor settings (rules.js normalize)
+//   front()             -> { title } of the window in front, or null
+//   capture()           -> { dataUrl, cursor } | null
+//   complete({ system, text, image, signal, onDelta }) -> the reply text
+//   send(channel, payload), stopVoice(), mark(line, cap), record(rec), log(msg), now()
+'use strict';
+
+const { LEVELS, RULES, normalize, classForTitle, ruleFor } = require('./rules');
+const { buildLessonRequest, buildAskRequest, buildSimilarRequest, parseLesson, parseSoFar, readLesson, readAsk } = require('./request');
+const { withoutAnswer, leaks, sentences } = require('./leak');
+const { plainAskError } = require('../ask-error');
+
+const PICK_MS = 2 * 60 * 60 * 1000;   // a class picked by hand holds this long for the same window
+const SURE = 0.6;                     // below this, a check claims nothing
+const EARLY_MS = 250;                 // how often a reply still being written is looked at
+
+class Tutor {
+  constructor(deps) {
+    this.d = Object.assign({ front: async () => null, stopVoice: () => {}, mark: () => {}, record: () => {}, log: () => {}, now: () => Date.now() }, deps);
+    this.gen = 0;            // bumps whenever what is on the card is replaced; stale replies check it
+    this.ctl = null;
+    this.phase = 'idle';     // idle | class | reading | lesson | checked | note
+    this.open = false;
+    this.lesson = null;
+    this.asked = null;       // the ask being answered, for "Try again" and after a class is picked
+    this.picked = null;      // { name, title, at }
+    this.className = '';
+    this.reset();
+  }
+
+  reset() { this.steps = 0; this.full = false; this.simple = false; this.reply = null; this.talk = []; this.busy = ''; this.note = null; this.partial = false; }
+  settings() { return normalize(this.d.settings()); }
+  rule() { return ruleFor(this.settings(), this.className); }
+  showing() { return this.open; }
+  kept() { return !this.open && Boolean(this.lesson); }
+  working() { return Boolean(this.ctl); }
+
+  // ---- asks -------------------------------------------------------------------
+  help(question = '', opts = {}) { return this.begin({ kind: 'help', question, ...opts }); }
+  check(question = '') { return this.begin({ kind: 'check', question }); }
+  // The watcher noticed another problem (guide/assignment.js). -> true once it is on the card.
+  notice() { return this.ctl ? Promise.resolve(false) : this.begin({ kind: 'auto', question: '' }); }
+
+  async begin(ask) {
+    const gen = this.take();
+    const auto = ask.kind === 'auto';
+    this.asked = ask;
+    if (!auto) { this.d.stopVoice(); this.busy = ask.kind === 'check' ? 'Reading your work' : 'Reading the problem'; if (!this.lesson || ask.kind !== 'check') this.phase = 'reading'; this.open = true; this.show(); }
+    let front = null;
+    try { front = await this.d.front(); } catch (_) { front = null; }
+    if (gen !== this.gen) return false;
+    const title = (front && front.title) || '';
+    if (!this.settleClass(title, ask)) {
+      if (auto) { this.ctl = null; return false; }     // nobody asked: no question out of the blue
+      this.ctl = null; this.busy = ''; this.phase = 'class'; this.show();
+      return false;
+    }
+    return this.read(gen, ask, front);
+  }
+
+  // Which class is this for? The window's title says, or the student did. False: ask them.
+  settleClass(title, ask) {
+    const s = this.settings();
+    const found = classForTitle(s, title);
+    if (found) { this.className = found.name; return true; }
+    if (!s.classes.length) { this.className = ''; return true; }
+    const p = this.picked;
+    const same = p && this.d.now() - p.at < PICK_MS && (p.title === title || ask.kind !== 'help');
+    if (!same || (p.name && !s.classes.some((c) => c.name === p.name))) { this.wanted = title; return false; }
+    this.className = p.name;
+    return true;
+  }
+  pickClass(name) {
+    const c = this.settings().classes.find((x) => x.name === name);
+    this.picked = { name: c ? c.name : '', title: this.wanted || '', at: this.d.now() };
+    return this.begin(this.asked || { kind: 'help', question: '' });
+  }
+
+  // "Which class is this for?" answered out loud. -> true when it was one of them.
+  hearClass(text) {
+    if (!this.open || this.phase !== 'class') return false;
+    const c = classForTitle(this.settings(), text);
+    if (!c && !/^\W*(?:it'?s )?(?:something else|none(?: of (?:them|those|these))?|another one|other)\W*$/i.test(String(text || ''))) return false;
+    this.pickClass(c ? c.name : '');
+    return true;
+  }
+
+  // One look at the screen and one call.
+  async read(gen, ask, front) {
+    const { kind, question } = ask, before = this.lesson, started = this.d.now();
+    const s = this.settings(), rule = this.rule();
+    const signal = this.ctl.signal;
+    let early = false;
+    const rec = { kind, ms: 0, outcome: 'error', rule: rule.id };
+    try {
+      const cap = await this.d.capture();
+      if (gen !== this.gen) return false;
+      if (!cap || !cap.dataUrl) { rec.outcome = 'no picture'; if (kind !== 'auto') this.fail('I could not read the screen.', 'Allow screen recording for Just Click in System Settings, then try again.'); return false; }
+      const wrong = before && before.lines.find((l) => l.ok === 'no');
+      const req = buildLessonRequest({ kind, question, window: front, cursor: cap.cursor, level: s.level, ruleId: rule.id, otherThan: ask.otherThan,
+        previous: before ? { label: before.label, problem: before.problem, wrong: wrong ? wrong.text : '' } : null });
+      // The nudge is written before the steps are: it goes on the card while the rest arrives.
+      let raw = '', lookedAt = 0;
+      const onDelta = (piece) => {
+        if (gen !== this.gen || kind === 'check' || kind === 'auto' || rule.id === 'explain' || ask.want) return;
+        raw += piece;
+        if (early || this.d.now() - lookedAt < EARLY_MS) return;
+        lookedAt = this.d.now();
+        const so = parseSoFar(raw);
+        if (!so || so.found !== true || so.same || !so.answer || !Array.isArray(so.steps)) return;
+        const lesson = readLesson(so);
+        if (!lesson || !lesson.nudge.say || lesson.verdict === 'done') return;
+        early = true;
+        this.put(lesson, 'lesson', true);
+        this.speak();
+      };
+      const text = await this.d.complete({ ...req, image: cap.dataUrl, signal, onDelta });
+      if (gen !== this.gen) return false;
+      const r = parseLesson(text);
+      rec.outcome = r.ok ? 'ok' : r.reason;
+      if (!r.ok) { if (kind !== 'auto') this.fail('I could not work this one out.', 'Scroll so the whole problem shows, then try again.'); return false; }
+      return this.took(r.lesson, ask, before, cap, early);
+    } catch (e) {
+      if (gen !== this.gen) return false;
+      if (e && e.name === 'AbortError') { rec.outcome = 'stopped'; this.close(); return false; }
+      this.d.log('failed: ' + (e && e.message));
+      if (kind !== 'auto') this.fail(plainAskError(e), '');
+      return false;
+    } finally {
+      rec.ms = this.d.now() - started;
+      if (gen === this.gen) { this.ctl = null; this.partial = false; if (this.busy) { this.busy = ''; if (this.open) this.show(); } }
+      try { this.d.record(rec); } catch (_) { /* a log never breaks a lesson */ }
+    }
+  }
+
+  // A whole lesson came back.
+  took(lesson, ask, before, cap, early) {
+    const { kind } = ask;
+    if (!lesson.found) {
+      if (kind !== 'auto') this.fail('I do not see a problem on the screen.', 'Open it so the whole question shows, then try again.');
+      return false;
+    }
+    if (lesson.same && before && kind !== 'check') {
+      if (kind === 'auto') return true;
+      if (kind === 'next') { this.fail('I only see the problem we just did.', 'Go to the next one, then try again.'); return false; }
+    }
+    if (lesson.same && !lesson.steps.length && lesson.verdict !== 'done') { this.fail('I could not work this one out.', 'Scroll so the whole problem shows, then try again.'); return false; }
+    if (kind === 'check') {
+      const unsure = (lesson.verdict === 'done' || lesson.verdict === 'right') && lesson.confidence < SURE;
+      if (unsure) lesson.verdict = 'unsure';
+      this.put(lesson, lesson.verdict === 'none' ? 'lesson' : 'checked');
+      if (lesson.verdict === 'none') this.note = { text: 'I do not see any work of yours yet, so here is a nudge to start.' };
+      const wrong = lesson.lines.find((l) => l.ok === 'no');
+      if (wrong) Promise.resolve().then(() => this.d.mark(wrong.text, cap)).catch((e) => this.d.log('mark: ' + e.message));
+    } else if (early) {
+      // The nudge is already up, and may already be read: only the rest is added.
+      this.lesson = Object.assign(lesson, { nudge: this.lesson.nudge });
+      this.partial = false; this.busy = '';
+      this.show();
+      return true;
+    } else this.put(lesson, lesson.verdict === 'done' ? 'checked' : 'lesson');
+    if (ask.want === 'full' && this.phase === 'lesson') { this.action('full'); return true; }
+    this.show();
+    this.speak();
+    return true;
+  }
+
+  put(lesson, phase, partial = false) {
+    this.reset();
+    this.lesson = lesson; this.phase = phase; this.open = true; this.partial = partial;
+    if (partial) this.show();
+  }
+  fail(text, more) { this.busy = ''; this.phase = 'note'; this.open = true; this.note = { text, more }; this.show(); this.speak(); }
+  // The last ask is over, whatever it was: nothing of it may land any more.
+  take() { const gen = ++this.gen; if (this.ctl) this.ctl.abort(); this.ctl = new AbortController(); this.busy = ''; this.partial = false; return gen; }
+
+  // ---- what the student pressed or said -----------------------------------------
+  action(id, text) {
+    const L = this.lesson;
+    if (id === 'close') { this.close(); return true; }
+    if (id === 'class') { this.pickClass(String(text || '')); return true; }
+    if (id === 'retry') { this.begin(this.asked || { kind: 'help', question: '' }); return true; }
+    if (id === 'check') { this.check(); return true; }
+    if (id === 'reading') { this.check('About the part you could not read, the student says: ' + String(text || '').slice(0, 60)); return true; }
+    if (id === 'nextproblem') { this.begin({ kind: 'next', question: '' }); return true; }
+    if (id === 'ask') { this.ask(text); return true; }
+    if (!L || !this.open) return false;
+    if (id === 'example') { this.help('', { otherThan: L.example }); return true; }
+    if (id === 'similar') { this.similar(); return true; }
+    if (id === 'back') { this.d.stopVoice(); this.cancelAsk(); this.reply = null; this.show(); return true; }
+    // From the checked lines, or an answer to a question, the hints come back first.
+    if (id === 'nudge' || (id === 'next' && this.phase === 'checked')) {
+      if (!L.nudge.say) return false;
+      this.phase = 'lesson'; this.reply = null;
+    } else if (id === 'next') {
+      if (this.rule().id === 'explain' || this.full || this.steps >= L.steps.length) { this.show(); return false; }
+      this.steps += 1; this.simple = false; this.reply = null; this.note = null;
+    } else if (id === 'full') {
+      if (!L.steps.length || this.partial) return false;
+      if (!this.rule().full) { this.phase = 'lesson'; this.note = { rule: true, text: this.ruleLine() }; this.show(); this.speak(this.ruleLine()); return false; }
+      this.phase = 'lesson'; this.full = true; this.simple = false; this.reply = null; this.note = null;
+    } else if (id === 'simpler') {
+      if (this.phase !== 'lesson') return false;
+      this.reply = null; this.simple = !this.simple;
+    } else return false;
+    this.d.stopVoice();
+    this.show();
+    this.speak();
+    return true;
+  }
+
+  ruleLine() { const r = this.rule(); return (r.className || 'Your default rule') + ' is set to ' + r.label.toLowerCase() + ', so I stop here.'; }
+
+  cancelAsk() { if (this.ctl && this.reply && !this.reply.a) { this.take(); this.ctl = null; } }
+
+  // A question about the lesson on the card.
+  async ask(text) {
+    const q = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 500);
+    if (!q) return false;
+    if (!this.lesson) return this.help(q);
+    const L = this.lesson, rule = this.rule();
+    return this.answer(q, buildAskRequest({ question: q, lesson: L, seen: this.shown().map((h) => h.say), talk: this.talk, level: this.settings().level, ruleId: rule.id }),
+      (a) => (this.full ? a : withoutAnswer(a, L, 'That would give the answer away. Try the hint above first, then ask me to check it.')));
+  }
+  similar() { return this.answer('A similar one', buildSimilarRequest({ lesson: this.lesson, level: this.settings().level }), (a) => a); }
+
+  async answer(q, req, clean) {
+    const gen = this.take(), started = this.d.now();
+    this.d.stopVoice();
+    this.open = true; this.reply = { q, a: '' }; this.show();
+    let outcome = 'error';
+    try {
+      const a = readAsk(await this.d.complete({ ...req, signal: this.ctl.signal }));
+      if (gen !== this.gen) return false;
+      if (!a) throw new Error('empty reply');
+      outcome = 'ok';
+      this.reply = { q, a: clean(a) };
+      this.talk.push({ q, a: this.reply.a });
+    } catch (e) {
+      if (gen !== this.gen) return false;
+      if (e && e.name === 'AbortError') { this.close(); return false; }
+      this.reply = { q, a: plainAskError(e), failed: true };
+    } finally {
+      if (gen === this.gen) this.ctl = null;
+      try { this.d.record({ kind: 'ask', ms: this.d.now() - started, outcome, rule: this.rule().id }); } catch (_) { /* a log never breaks a lesson */ }
+    }
+    this.show();
+    this.speak();
+    return true;
+  }
+
+  // Closed, not forgotten: "bring back the lesson" opens it where it was.
+  close() {
+    this.gen++;
+    if (this.ctl) this.ctl.abort();
+    this.ctl = null; this.busy = '';
+    if (this.partial) { this.lesson = null; this.partial = false; }
+    if (this.reply && !this.reply.a) this.reply = null;
+    if (!this.open) return false;
+    this.open = false;
+    this.d.stopVoice();
+    this.d.send('tutor:view', null);
+    return true;
+  }
+  // Stop: nothing is asked or said any more. keep: a finished lesson stays up to be read.
+  stop(keep) {
+    if (!keep || !this.open || !this.lesson || this.partial || !['lesson', 'checked'].includes(this.phase)) return this.close();
+    this.gen++;
+    if (this.ctl) this.ctl.abort();
+    this.ctl = null; this.busy = '';
+    if (this.reply && !this.reply.a) this.reply = null;
+    this.d.stopVoice();
+    this.show();
+    return true;
+  }
+  reopen() {
+    if (!this.lesson) return false;
+    if (!['lesson', 'checked'].includes(this.phase)) { this.phase = 'lesson'; this.note = null; }
+    this.open = true; this.show();
+    return true;
+  }
+  // A setting changed: the rule, the text size or the voice may be another one now.
+  refresh() { if (!this.rule().full) this.full = false; if (this.open) this.show(); }
+
+  // ---- what the card gets ----------------------------------------------------------
+  // The hints asked for so far, made safe to show.
+  shown() {
+    const L = this.lesson, explain = this.rule().id === 'explain';
+    if (!L) return [];
+    const pick = (h) => (this.simple && h.simple ? h.simple : h.say);
+    const safe = (h, instead, now) => ({
+      say: withoutAnswer(now ? pick(h) : h.say, L, instead),
+      math: h.math.filter((m) => !leaks(m, L.answer, L.problem)),
+      simpler: Boolean(h.simple),
+    });
+    const nudge = safe(L.nudge, 'Look again at what the problem asks for, and at which method fits it.', this.steps === 0);
+    const wrong = L.lines.find((l) => l.ok === 'no');
+    if (!nudge.math.length && wrong) nudge.math = [wrong.text];
+    if (explain || this.steps === 0) return [nudge];
+    return [nudge, ...L.steps.slice(0, this.steps).map((st, i) => safe(st, 'Do this step yourself, then ask me to check it.', i === this.steps - 1))];
+  }
+
+  view() {
+    if (!this.open) return null;
+    const s = this.settings(), rule = this.rule(), L = this.lesson;
+    const v = { phase: this.phase, title: 'Homework help', sub: '', busy: this.busy, body: [], actions: [], voice: s.voice, textSize: s.textSize, canAsk: false, label: (L && L.label) || '' };
+    const act = (id, label, tone, off) => v.actions.push({ id, label, tone: tone || 'quiet', off: Boolean(off) });
+    const say = (text, role) => v.body.push({ type: 'say', role: role || 'now', text: sentences(text) });
+    if (this.phase === 'class') {
+      v.title = 'Which class is this for?'; v.sub = 'Pip follows that class\'s rules';
+      v.classes = s.classes.map((c) => ({ name: c.name, rule: RULES[c.rule].label }));
+      act('class', 'Something else');
+      return v;
+    }
+    v.sub = [rule.className, rule.label].filter(Boolean).join(', ').replace(/, (\w)/, (_, c) => ', ' + c.toLowerCase());
+    if (this.phase === 'reading') { v.title = this.asked && this.asked.kind === 'check' ? 'Check my work' : 'Homework help'; return v; }
+    if (this.phase === 'note') {
+      v.pose = 'confused';
+      say(this.note.text); if (this.note.more) say(this.note.more, 'quiet');
+      act('retry', 'Try again', 'gold');
+      return v;
+    }
+    v.canAsk = !this.partial;
+    v.title = L.label || 'Homework help';
+    if (this.reply) {
+      v.question = this.reply.q;
+      if (this.reply.a) say(this.reply.a); else v.busy = 'Thinking';
+      act('back', this.phase === 'checked' ? 'Back to my work' : 'Back to the hint');
+      return v;
+    }
+    if (this.phase === 'checked') return this.checkedView(v, act, say);
+    if (rule.id === 'explain') {
+      // One lesson on another problem, worked from start to end: it is not theirs, so nothing is held back.
+      const n = this.shown()[0];
+      say(n.say);
+      const lines = [L.example, ...L.steps.flatMap((st) => st.work)].filter(Boolean);
+      if (lines.length) v.body.push({ type: 'math', lines });
+      if (this.note) v.body.push({ type: 'note', text: this.note.text, settings: Boolean(this.note.rule) });
+      act('close', 'Got it', 'gold'); act('example', 'Another example');
+      if (n.simpler) act('simpler', this.simple ? 'Say it the first way' : 'Explain simpler');
+      return v;
+    }
+    v.levels = [{ label: 'Nudge', on: true }, { label: 'Next step', on: this.steps > 0 || this.full }];
+    if (rule.full) v.levels.push({ label: 'Full working', on: this.full });
+    v.levels[this.full ? 2 : this.steps ? 1 : 0].now = true;
+    if (this.full) {
+      L.steps.forEach((st, i) => {
+        v.body.push({ type: 'say', role: 'quiet', text: [(i + 1) + '. ' + (this.simple && st.simple ? st.simple : st.say)] });
+        if (st.work.length) v.body.push({ type: 'math', lines: st.work });
+      });
+      v.body.push({ type: 'answer', text: L.answer, check: L.check });
+      act('similar', 'Try a similar one', 'gold'); act('nextproblem', 'Next problem');
+      if (L.steps.some((st) => st.simple)) act('simpler', this.simple ? 'Say it the first way' : 'Explain simpler');
+      return v;
+    }
+    if (this.note && !this.note.rule) say(this.note.text, 'quiet');
+    const hints = this.shown(), now = hints[hints.length - 1], left = L.steps.length - this.steps;
+    // Earlier steps stay above. The nudge has done its work once there is a step.
+    for (const [i, h] of hints.entries()) if (i > 0 && h !== now) say(i + '. ' + h.say, 'quiet');
+    v.body.push({ type: 'say', role: 'now', text: sentences(now.say), n: hints.length > 1 ? hints.length - 1 : 0 });
+    if (now.math.length) v.body.push({ type: 'math', lines: now.math });
+    const stuck = !rule.full && !left && !this.partial;
+    if (stuck || (this.note && this.note.rule)) v.body.push({ type: 'note', text: this.ruleLine(), settings: true });
+    act('check', L.lines.some((l) => l.ok === 'no') ? 'I fixed it' : 'Check my work', 'gold');
+    if (left > 0 || this.partial) act('next', this.steps ? 'Another step' : 'Next step', 'quiet', this.partial && left <= 0);
+    if (rule.full && this.steps > 0) act('full', 'Full working', 'quiet', this.partial);
+    if (now.simpler) act('simpler', this.simple ? 'Say it the first way' : 'Explain simpler');
+    return v;
+  }
+
+  checkedView(v, act, say) {
+    const L = this.lesson, words = this.verdictWords();
+    v.title = 'Check my work'; v.label = L.label;
+    if (L.verdict === 'done') {
+      v.pose = 'celebrating';
+      v.won = { head: words[0], sub: words[1] };
+      const last = L.lines[L.lines.length - 1];
+      if (last) v.body.push({ type: 'math', lines: [last.text] });
+      act('nextproblem', 'Next problem', 'gold');
+      return v;
+    }
+    const at = L.lines.findIndex((l) => l.ok !== 'yes') + 1;
+    v.lines = L.lines.map((l) => ({ text: l.text, ok: l.ok, word: { yes: 'Good', no: 'Look here', unsure: 'Can\'t tell', waiting: 'Waiting on line ' + at }[l.ok] }));
+    say(words.filter(Boolean).join(' '), 'quiet');
+    if (L.verdict === 'mistake') { act('nudge', 'Give me a nudge', 'gold'); act('check', 'Check again'); } else if (L.verdict === 'right') { act('nudge', 'Keep going', 'gold'); act('check', 'Check again'); } else {
+      L.ask.options.forEach((o, i) => v.actions.push({ id: 'reading', text: o, label: 'It\'s ' + o, tone: i ? 'quiet' : 'gold', off: false }));
+      act('check', 'Look again', L.ask.options.length ? 'quiet' : 'gold');
+      if (L.nudge.say) act('nudge', 'Give me a nudge');
+    }
+    return v;
+  }
+  // What the check found, for the card and for the voice. Never the fix.
+  verdictWords() {
+    const L = this.lesson, n = L.lines.length, at = L.lines.findIndex((l) => l.ok !== 'yes') + 1;
+    const why = (text) => withoutAnswer(text, L, '');
+    if (L.verdict === 'done') return [n > 1 ? 'All ' + (['', '', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'][n] || n) + ' lines hold' : 'That holds', 'Finished, and right.'];
+    if (L.verdict === 'mistake') return [n > 1 ? 'Line ' + at + ' is the first one that doesn\'t hold.' : 'This doesn\'t hold yet.', why(L.lines[at - 1].why), at < n ? 'The rest depends on it.' : ''];
+    if (L.verdict === 'right') return ['Right so far.', ''];
+    return [L.ask.question || 'I can\'t read your work well enough to be sure.', 'I\'d rather ask than guess.'];
+  }
+
+  show() { this.d.send('tutor:view', this.view()); }
+
+  // The part of the card that is new, sentence by sentence, so the one being
+  // said can be lit up. Whole lines of maths are looked at, not listened to.
+  speak(text) {
+    const v = this.view();
+    if (!v || !v.voice || v.busy) return;
+    let lines = text ? sentences(text) : v.body.filter((b) => b.type === 'say' && (b.role === 'now' || v.phase === 'checked')).flatMap((b) => b.text);
+    if (v.won) lines = [v.won.head + '.', v.won.sub];
+    if (this.full && !text) lines = ['Here is the full working.'];
+    lines.filter(Boolean).forEach((line, i) => this.d.send('guide:say', { text: line, first: i === 0, sessionId: 'tutor', sid: line }));
+  }
+}
+
+module.exports = { Tutor, PICK_MS, LEVELS };

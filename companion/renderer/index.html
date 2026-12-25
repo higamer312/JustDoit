@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="knot-look.css?v=knot-day1" />
   <link rel="stylesheet" href="pill.css?v=knot-day1" />
   <link rel="stylesheet" href="play.css?v=knot-day1" />
+  <link rel="stylesheet" href="lesson-card.css" />
 </head>
 <body>
   <!-- The strand: the Knot's thread across the screen. The engine sizes it
@@ -41,6 +42,9 @@
     <button id="keep-yes" type="button">Keep</button>
     <button id="keep-no" type="button">Skip</button>
   </div>
+
+  <!-- The lesson card (lesson-card.js): homework hints that stay beside the work. -->
+  <section id="lesson-card" class="no-drag" aria-label="Lesson card" hidden></section>
 
   <div id="app" data-corner="br">
     <!-- Corner stack: tiles on the screen-centre side of the Knot -->
@@ -226,6 +230,7 @@
   <script src="play-sound.js?v=knot-day1"></script>
   <script src="play-fx.js?v=knot-day1"></script>
   <script src="play.js?v=knot-day1"></script>
+  <script src="lesson-card.js"></script>
   <script src="touch-forward.js?v=knot-day1"></script>
   <script src="renderer.js?v=knot-day1"></script>
 </body>
