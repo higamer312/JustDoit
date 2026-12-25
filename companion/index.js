@@ -5976,6 +5976,8 @@ function tourStart(from) {
   handsAppList();   // the app catalog loads now, so Notepad is known by card 9
   tourAskAi();
   if (from === 'hello') { tourHello(tour).catch((e) => { routeLog('hello: ' + e.message); if (tour) { tour.caps.helloTyped = false; tourCardOut(); } }); return; }
+  // The screen works: what was remembered about asking for it is over.
+  if (IS_MAC && macPermStatus().screen === 'granted') for (const k of ['perms_screen_asked', 'perms_auto_restarted']) if (saved[k]) hooks.tourPrefs.set(k, false);
   // Mac, a tour started from Home (or picked up after a restart): what is still off comes first.
   // Picked up after the screen's restart, the card also comes back for the one it had not reached.
   const resumed = from === 'resume';

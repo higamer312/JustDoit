@@ -15,6 +15,8 @@
 - OpenCode's free models: only the ones in `ALLOWED_MODELS`. Read https://opencode.ai/docs/zen before adding one.
 - Anything that acts, speaks or asks must stop: `stopEverything()` in `companion/index.js` is the one stop, and
   nothing may start while `isOn()` is false.
+- Start every helper process through `track()` in `src/children.js`, so Quit ends it. Never end a process by its name:
+  the person may run their own OpenCode, Claude Code or Codex. To restart, call `hooks.restartApp()` (`src/leave.js`).
 - Colours come from the Just Click palette: gold `#FEC63A` for the one main action, charcoal text on gold.
   State colours live in `companion/renderer/knot-spec.js`; a test keeps the CSS equal to them.
 - Keep `LICENSE`, `THIRD-PARTY.md` and the credit to the original in the README and in Settings.
