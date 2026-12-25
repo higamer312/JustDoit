@@ -27,12 +27,12 @@ Only do this for a copy you got from the Just Click page itself. You do it once 
 
 ## 4. Give it permission
 
-macOS asks about each of these. You can change your mind later in **System Settings**, **Privacy & Security**.
+Pip shows the first three on one card, with the steps for each. Press **Allow**, turn on Just Click in the list that opens, and the card moves to the next one. To see it again, click Pip in the menu bar, then **Mac permissions**. You can change your mind later in **System Settings**, **Privacy & Security**.
 
 | Permission | What it is for | If you say no |
 |---|---|---|
-| Microphone | Hearing your question while you hold the talk key | You can still type |
 | Screen & System Audio Recording | Seeing what you ask about | Pip answers without seeing your screen |
+| Microphone | Hearing your question while you hold the talk key | You can still type |
 | Accessibility | Clicking and typing, only when you ask Pip to do something for you | Pip still answers and points |
 | Automation (TextEdit) | The short hello on the first start | The hello is skipped |
 

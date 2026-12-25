@@ -2400,7 +2400,7 @@ function updateTrayMenu() {
     ...(IS_MAC && anyNotch() && islandOn() && notchOn() ? [{ label: 'Show Pip at rest', type: 'checkbox', checked: notchRest() === 'knot', click: () => applySettingsPatch({ knotNotchRest: notchRest() === 'knot' ? 'none' : 'knot' }) }] : []),
     ...(IS_MAC && anyNotch() && islandOn() && notchOn() ? [{ label: 'Thread round the notch at rest', type: 'checkbox', checked: notchThread(), click: () => applySettingsPatch({ knotNotchThread: !notchThread() }) }] : []),
     // Mac: the permissions card again, any time (the tour asks once, right after the hello).
-    ...(IS_MAC ? [{ label: 'Screen and microphone access', click: () => permsOpen() }] : []),
+    ...(IS_MAC ? [{ label: 'Mac permissions', click: () => permsOpen() }] : []),
     { label: 'Hidden from screen sharing', type: 'checkbox', checked: captureHidden(), enabled: !(process.env.JARVIS_NO_PROTECT || process.env.NUS_NO_PROTECT), click: () => applySettingsPatch({ hideFromCapture: !captureHidden() }) },
     { label: 'Open the dashboard', click: () => { if (hooks.showDesktop) hooks.showDesktop(); } },
     { label: 'My week' + trayStreakWords(' (', ')'), click: () => { if (typeof hooks.showMyNus === 'function') hooks.showMyNus(); } },
@@ -5438,12 +5438,15 @@ function tourDictateCard() {
 const PERM_PANES = {
   screen: 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture',
   microphone: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone',
+  accessibility: MacHands.ACCESS_URL,
 };
 function macPermStatus() {
   const st = { screen: 'unknown', microphone: 'unknown' };
   if (!IS_MAC) return st;
   const { systemPreferences } = require('electron');
   for (const k of Object.keys(st)) { try { st[k] = systemPreferences.getMediaAccessStatus(k); } catch (_) { /* older Electron */ } }
+  // Clicking and typing goes through the helper: without it in the build there is nothing to allow.
+  st.accessibility = !macHelperPath() ? 'unavailable' : macTrusted(true) ? 'granted' : 'denied';
   return st;
 }
 function macPermsNeeded() { if (!IS_MAC) return false; const s = macPermStatus(); return s.screen !== 'granted' || s.microphone !== 'granted'; }
@@ -5471,7 +5474,7 @@ function macScreenReset() {
 }
 function tourPermsView(T) {
   const st = macPermStatus(), at = T.permsAtStart || {};
-  return Tour.permsCard({ status: st, asked: T.permsAsked, askedBefore: T.permsBefore || {}, grantedNow: { screen: at.screen !== 'granted' && st.screen === 'granted' } });
+  return Tour.permsCard({ status: st, asked: T.permsAsked, last: T.permsLast, askedBefore: T.permsBefore || {}, grantedNow: { screen: at.screen !== 'granted' && st.screen === 'granted' } });
 }
 // same: after the card, the card the tour was on comes back (a start from Home, or from the tray mid-tour).
 function tourPermsCard(same) {
@@ -5529,8 +5532,10 @@ async function tourPermAsk(which) {
     // Electron can reject with a bare string rather than an Error, so the words are kept either way.
     try { await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1, height: 1 } }); } catch (e) { routeLog('tour: screen ask failed: ' + ((e && e.message) || String(e))); }
   }
+  // Asking puts Just Click in the Accessibility list, so the person only has to flip its switch.
+  else if (which === 'accessibility' && before !== 'granted') { try { require('electron').systemPreferences.isTrustedAccessibilityClient(true); } catch (_) { /* older Electron */ } }
   T.permsBusy[which] = false;
-  T.permsAsked[which] = true;
+  T.permsAsked[which] = true; T.permsLast = which;
   if (tour !== T || !T.perms) return;   // Continue was pressed while macOS asked: that card is gone
   if (macPermStatus()[which] !== 'granted') shell.openExternal(PERM_PANES[which]).catch(() => {});
   const c = tourPermsView(T);
@@ -5543,7 +5548,7 @@ function tourPermsRestart() {
   app.relaunch();
   app.quit();
 }
-// The tray's "Screen and microphone access": the same card on its own, the tour left as it was.
+// The tray's "Mac permissions": the same card on its own, the tour left as it was.
 function permsOpen() {
   if (!IS_MAC) return;
   forceShow();
@@ -5603,8 +5608,10 @@ function tourStart(from) {
   tourAskAi();
   if (from === 'hello') { tourHello(tour).catch((e) => { routeLog('hello: ' + e.message); if (tour) { tour.caps.helloTyped = false; tourCardOut(); } }); return; }
   // Mac, a tour started from Home (or picked up after a restart): what is still off comes first.
-  if (hooks.tourPrefs && (hooks.tourPrefs.get() || {}).tour_resume) hooks.tourPrefs.set('tour_resume', false);
-  if (IS_MAC && macPermsNeeded()) { tourPermsCard(true); return; }
+  // Picked up after the screen's restart, the card also comes back for the one it had not reached.
+  const resumed = !!hooks.tourPrefs && (hooks.tourPrefs.get() || {}).tour_resume === true;
+  if (resumed) hooks.tourPrefs.set('tour_resume', false);
+  if (IS_MAC && (macPermsNeeded() || (resumed && macPermStatus().accessibility === 'denied'))) { tourPermsCard(true); return; }
   tourCardOut();
 }
 // The first-run hello (companion/src/hello.js): the note typed live into a Notepad window the
@@ -5785,6 +5792,7 @@ function tourAction(action, text) {
   // The permissions card (Mac): Allow, Restart, and its close button when it was opened from the tray.
   if (action === 'tour-perm-screen' && tour.perms) { tourPermAsk('screen').catch((e) => routeLog('tour: ' + e.message)); return; }
   if (action === 'tour-perm-microphone' && tour.perms) { tourPermAsk('microphone').catch((e) => routeLog('tour: ' + e.message)); return; }
+  if (action === 'tour-perm-accessibility' && tour.perms) { tourPermAsk('accessibility').catch((e) => routeLog('tour: ' + e.message)); return; }
   if (action === 'tour-perm-restart' && tour.perms) { tourPermsRestart(); return; }
   if ((action === 'tour-skip' || action === 'tour-finish') && tour.permsOnly) { tourPermsClose(); return; }
   if (action === 'tour-skip') { tourEnd('skipped'); return; }

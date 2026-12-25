@@ -1417,13 +1417,14 @@
     if (card.rows) {
       const list = add('div', 'tr-perms');
       for (const r of card.rows) {
-        const row = document.createElement('div'); row.className = 'tr-perm' + (r.on ? ' on' : ''); row.dataset.id = r.id;
+        const row = document.createElement('div'); row.className = 'tr-perm' + (r.on ? ' on' : r.next ? ' next' : ''); row.dataset.id = r.id;
         const words = document.createElement('div'); words.className = 'tr-perm-words';
         const name = document.createElement('b'); name.textContent = r.label; words.appendChild(name);
         const why = document.createElement('span'); why.className = 'tr-perm-why'; why.textContent = r.why; words.appendChild(why);
-        const state = document.createElement('span'); state.className = 'tr-perm-state'; state.textContent = r.word; words.appendChild(state);
+        if (r.word) { const state = document.createElement('span'); state.className = 'tr-perm-state'; state.textContent = r.word; words.appendChild(state); }
         row.appendChild(words);
         if (r.action) row.appendChild(tourButton(r.action));
+        if (r.steps && r.steps.length) { const ol = document.createElement('ol'); ol.className = 'tr-perm-steps'; for (const t of r.steps) { const li = document.createElement('li'); li.textContent = t; ol.appendChild(li); } row.appendChild(ol); }
         list.appendChild(row);
       }
     }

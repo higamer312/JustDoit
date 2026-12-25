@@ -1077,17 +1077,20 @@ html:not(.standalone) [data-standalone-only]{display:none!important}
 .tr-switch-knob { position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #FAEEDA; transition: transform .18s cubic-bezier(.22,1,.36,1); }
 .tr-switch.on .tr-switch-track { background: #FAEEDA; }
 .tr-switch.on .tr-switch-knob { transform: translateX(16px); background: #1E1E1E; }
-/* The Mac's permissions card (tour.js permsCard): one row per macOS switch, its words, its state, and
-   Allow or Restart beside it. A switch that is on goes quiet. */
-.tr-perms { align-self: stretch; display: flex; flex-direction: column; gap: 8px; }
-.tr-perm { display: flex; align-items: center; gap: 12px; padding: 9px 10px; border: 1px solid rgba(250,238,218,.22); border-radius: 11px; }
-.tr-perm.on { border-color: rgba(101,214,161,.5); }
-.tr-perm-words { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.tr-perm-words b { font-size: 13.5px; font-weight: 600; color: #FAEEDA; }
-.tr-perm-why { font-size: 12px; color: var(--tx-mut); }
-.tr-perm-state { font-size: 12px; font-weight: 600; color: #DCD1C0; }
+/* The Mac's permissions card (tour.js permsCard): one row per macOS switch, with Allow or Restart beside
+   it. The one to do next has the light button, and its steps once macOS has been asked. */
+.tr-perms { align-self: stretch; display: flex; flex-direction: column; }
+.tr-perm { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; min-height: 68px; padding: 10px 0; border-bottom: 1px solid var(--jc-border); }
+.tr-perm:last-child { border-bottom: 0; }
+.tr-perm-words { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 2px; text-align: left; }
+.tr-perm-words b { font-size: 15px; font-weight: 600; color: var(--jc-text); }
+.tr-perm-why, .tr-perm-state { font-size: 13px; line-height: 1.4; color: var(--jc-text-muted); }
+.tr-perm-state { font-weight: 600; color: var(--jc-text); }
 .tr-perm.on .tr-perm-state { color: rgb(101,214,161); }
-.tr-perm button { flex: none; padding: 6px 14px; border-radius: 999px; border: 1px solid rgba(250,238,218,.35); background: #FAEEDA; color: #1E1E1E; font: 600 12.5px var(--font); cursor: pointer; }
+.tr-perm-steps { flex: 1 0 100%; box-sizing: border-box; margin: 4px 0 0; text-align: left; padding-left: 20px; font-size: 14px; line-height: 1.45; color: var(--jc-text); }
+.tr-perm-steps li + li { margin-top: 4px; }
+.tr-perm button { flex: none; min-height: 44px; padding: 0 18px; border-radius: 22px; border: 0; background: var(--jc-raised); color: var(--jc-text); font: 500 14px var(--font); cursor: pointer; }
+.tr-perm.next button { background: var(--jc-selected); color: var(--jc-on-accent); font-weight: 600; }
 .tr-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
 .tr-kicker { color: var(--thread-accent, #FEC63A); font: 700 8.5px/1 var(--font); letter-spacing: .16em; text-transform: uppercase; }
 .tr-dots { display: flex; gap: 5px; }
