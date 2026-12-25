@@ -8,7 +8,7 @@
 // index.js all call it.
 const { PLANS } = require('../../src/plans/catalog');
 
-const NO_AI_COPY = 'I need an AI plan to answer. Open Settings and pick Claude Code, ChatGPT Codex or the free option, then ask again.';
+const NO_AI_COPY = 'I need an AI plan to answer. Open Settings and pick Claude Code or ChatGPT Codex, then ask again.';
 
 const NET = /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|fetch failed|getaddrinfo|socket hang up|no response from Claude/i;
 const SIGNED_OUT = /cli_not_logged_in|not logged in|\/login|failed to authenticate|oauth|session expired|authentication|unauthori[sz]ed|\b401\b/i;

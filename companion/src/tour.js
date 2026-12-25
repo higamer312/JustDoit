@@ -111,7 +111,7 @@ function aiFoundBody(id) {
   const p = PLANS[id] || PLANS.claude;
   return p.name + ' is on this computer. I ' + (p.free ? 'use its free models' : 'use your plan through it') + ', so there is no key to paste.' + aiLeaves(p.company);
 }
-const AI_MISSING_BODY = 'Use the Claude or ChatGPT plan you already pay for, or start free with OpenCode. I will help you set it up.' + aiLeaves('the company you pick');
+const AI_MISSING_BODY = 'Use the Claude or ChatGPT plan you already have. I will help you set it up.' + aiLeaves('the company you pick');
 const AI_OK_LINE = 'It works. I can answer and point now.';
 const HOME_CHANGED_LINE = 'You can change this later on the dashboard.';
 
