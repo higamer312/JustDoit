@@ -6,8 +6,9 @@ and ask about what you see: Pip answers, points at the right place, or walks you
 Just Click runs on **your own AI plan**: Claude through Claude Code, or ChatGPT through Codex. With neither, it can
 use free models through OpenCode. There is no Just Click account to make, no API key to paste, and no usage tracking.
 
-> **Early test version.** There is no ready-made download yet, and some parts are still being fixed. If you are
-> comfortable in Terminal, you can [build it from source](#build-from-source).
+> **Early test version.** [Download Just Click for Mac](https://github.com/higamer312/JustDoit/releases/tag/v0.1.0-test.1).
+> Some parts are still being fixed. macOS blocks it the first time you open it: [the setup guide](setup/macos.md)
+> shows what to click.
 
 ## What you need
 
@@ -18,7 +19,7 @@ use free models through OpenCode. There is no Just Click account to make, no API
   - [OpenCode](https://opencode.ai/docs), free. Its free models change and have limits
 
 The three Mac permissions, picking your AI, and what to do when something is stuck:
-[the setup guide](setup/macos.md). Its download step starts to work once there is a first release.
+[the setup guide](setup/macos.md).
 
 ## You are in charge of it
 

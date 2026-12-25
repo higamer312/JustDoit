@@ -8,7 +8,7 @@ Apple menu, **About This Mac**. You need a chip that starts with **Apple M** and
 
 ## 2. Install Just Click
 
-1. Open the downloaded `Just-Click-mac-arm64.dmg` and drag **Just Click** onto **Applications**.
+1. [Download Just Click](https://github.com/higamer312/JustDoit/releases/tag/v0.1.0-test.1). Open `Just-Click-mac-arm64.dmg` and drag **Just Click** onto **Applications**.
 2. Open **Just Click** from Applications.
 3. The first time, macOS says it could not verify the app, because this build is not signed with Apple yet.
    Click **Done**, not Move to Trash.
