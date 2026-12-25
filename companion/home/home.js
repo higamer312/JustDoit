@@ -8,7 +8,7 @@
   // My list: listCands is what the last paste gave (the page keeps the keys, the
   // boxes only hold the words and dates); listNow is the list as last painted.
   let listCands = [], listNow = null;
-  const titles = { start: 'Dashboard', mynus: 'My Nūs', map: 'Map', saved: 'Saved', folders: 'Folders', settings: 'Settings', feedback: 'Feedback' };
+  const titles = { start: 'Dashboard', mynus: 'My Nūs', map: 'Map', saved: 'Saved', folders: 'Folders', settings: 'Settings' };
   // Apple review fix 7: a plain "Saved" is a toast that fades after 3 s; an
   // error stays, next to the control that caused it when there is one.
   let toastTimer = null;
@@ -34,11 +34,41 @@
     if (s.version) $('#app-version').textContent = s.version;
     $('#companion-state').textContent = s.capturing ? 'Listening to a session' : s.running ? 'The Knot is ready' : 'The Knot is off';
     $('#capture-toggle').textContent = s.capturing ? 'Stop listening' : 'Start listening';
-    if (s.stats) paintStats(s.stats);
-    if (s.update) paintUpdate(s.update);
+    paintPower(s);
     if (s.voice) paintVoice(s.voice);
     if (s.speech) paintSpeech(s.speech);
   }
+  // The off switch and Pause (Settings, On or off). The tray has the same two.
+  function paintPower(s) {
+    const until = s.pausedUntil ? new Date(s.pausedUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+    $('#power-state').textContent = s.running ? 'On' : until ? 'Paused' : 'Off';
+    $('#power-state').classList.toggle('set', !!s.running);
+    $('#power-line').textContent = s.running ? 'Just Click is on. It listens only while you hold the talk key.' : until ? 'Paused. It comes back by itself at ' + until + '.' : 'Just Click is off and stays off, even after a restart, until you turn it on.';
+    $('#power-toggle').textContent = s.running ? 'Turn off' : 'Turn on';
+    $('#power-pause').hidden = !s.running;
+    $('#power-stop').hidden = !s.running;
+    $('#show-knot').disabled = !s.running;
+  }
+  $('#power-toggle').onclick = e => run(async () => paintStatus(await api.control(currentStatus && currentStatus.running ? 'off' : 'on')), e.currentTarget);
+  $('#power-pause').onclick = e => run(async () => paintStatus(await api.control('pause')), e.currentTarget);
+  $('#power-stop').onclick = e => run(async () => { paintStatus(await api.control('stop')); notice('Stopped.'); }, e.currentTarget);
+  // Your plan (Settings): is Claude Code here, does it answer, how much was asked today.
+  function paintPlan(s) {
+    const found = !!(s.ai && s.ai.cli), badge = $('#cli-state');
+    if (!badge.dataset.tested || !found) { badge.textContent = found ? 'Found' : 'Not found'; badge.classList.toggle('set', found); badge.classList.remove('ok', 'bad'); delete badge.dataset.tested; }
+    $('#claude-status').textContent = found ? 'Claude Code is installed on this computer. Press Test it to check that it is signed in.' : 'Claude Code is not installed yet. Install it, open Terminal, type claude, sign in with your plan, then press Test it. Reminders, opening apps and dictation work without it.';
+    const u = s.usage;
+    $('#plan-usage').textContent = u && u.requests ? 'Today: ' + u.requests + ' ask' + (u.requests === 1 ? '' : 's') + (u.failed ? ' (' + u.failed + ' failed)' : '') + (u.medianFirstTokenMs != null ? ', first word in about ' + (u.medianFirstTokenMs / 1000).toFixed(1) + ' s' : '') + '. These count toward your own plan.' : '';
+  }
+  $('#plan-test').onclick = e => run(async () => {
+    const badge = $('#cli-state'), note = $('#plan-note');
+    badge.textContent = 'Testing…'; badge.classList.remove('ok', 'bad'); note.textContent = '';
+    const r = await api.planTest();
+    badge.dataset.tested = '1';
+    badge.textContent = r.ok ? 'Working' : 'Not working';
+    badge.classList.toggle('set', !!r.ok); badge.classList.toggle('ok', !!r.ok); badge.classList.toggle('bad', !r.ok);
+    note.textContent = r.ok ? 'Claude Code answered in ' + (r.ms / 1000).toFixed(1) + ' s.' : (r.message || r.error || 'Claude Code did not answer.');
+  }, e.currentTarget);
   // The Knot's own voice row: the switch reflects the setting; the note says
   // installed, downloading (with progress), or how big the one-time download is.
   function paintVoice(v) {
@@ -91,92 +121,6 @@
     paintSpeech(await api.speechStatus());
   });
   api.on('home:speech', v => paintSpeech(v));
-  // A newer Companion: the card shows once per version until Later or Download.
-  let updateUrl = null, updateOneClick = false;
-  function paintUpdate(u) {
-    const card = $('#update-card');
-    const show = !!(u && u.available && !u.dismissed);
-    card.hidden = !show;
-    if (!show) return;
-    updateUrl = u.available.url || null;
-    updateOneClick = !!u.oneClick;
-    $('#update-title').textContent = 'Nūs Companion ' + u.available.version + ' is out (this is ' + u.current + ').';
-    $('#update-download').textContent = updateOneClick ? 'Update' : 'Download';
-    const busy = u.progress && (u.progress.phase === 'downloading' || u.progress.phase === 'installing');
-    $('#update-download').disabled = !!busy;
-    $('#update-copy').textContent = busy ? (u.progress.phase === 'installing' ? 'Checked. Restarting to update.' : 'Downloading: ' + u.progress.pct + '%.')
-      : u.progress && u.progress.phase === 'failed' ? 'That did not finish, and nothing changed. The release page has it.'
-      : updateOneClick ? 'Nūs restarts in about a minute. Your settings and memory stay.' : 'Download it, quit this one, and run the installer. Your settings and memory stay.';
-  }
-  $('#update-download').onclick = e => run(async () => { if (updateOneClick) paintUpdate(await api.updateRun()); else if (updateUrl) await api.openExternal(updateUrl); }, e.currentTarget);
-  $('#update-later').onclick = e => run(async () => { paintUpdate(await api.updateDismiss()); }, e.currentTarget);
-  // The first-run card: the one notice line with its switch, and the one-row
-  // "where did you hear" question. One click on the row and the card is gone.
-  function paintStats(st) {
-    $('#stats-intro').hidden = !st.firstRun;
-    $('#send-stats-intro').checked = st.enabled !== false;
-    $('#send-stats').checked = st.enabled !== false;
-    $('#stats-state').textContent = st.enabled === false ? 'Off. Nothing is sent.' : 'Which features get used, on a random install id. Never your coursework or what you type.';
-  }
-  // The optional account: the Settings card in one of three states, and the
-  // one offer on Saved from the third day the Companion was opened.
-  function paintAccount(a) {
-    if (!a) return;
-    $('#account-out').hidden = a.signedIn || a.signingIn;
-    $('#account-pending').hidden = !a.signingIn;
-    $('#account-in').hidden = !a.signedIn || a.signingIn;
-    $('#account-email').textContent = a.email || 'your Google account';
-    $('#account-detail').textContent = a.offline ? 'Offline. Nūs keeps you signed in and catches up when it can reach the server.' : a.secure === false ? 'This computer has no system encryption, so you stay signed in until Nūs quits.' : '';
-    $('#account-link').textContent = ({ linked: 'This computer is linked to your account.', stats_off: 'Not linked: anonymous usage stats are off on this computer.', unlinked: 'This computer is not linked.', pending: 'Linking this computer when Nūs can reach the server.' })[a.link] || '';
-    $('#account-unlink').hidden = a.link !== 'linked';
-    $('#account-plan').textContent = a.signedIn ? (a.isPro ? 'Plan: Pro' + (a.planUntil ? ' until ' + new Date(a.planUntil).toLocaleDateString() : '') : 'Plan: Free. Everything in Nūs works on it.') : '';
-    $('#account-sync').checked = !!a.syncOn;
-    $('#account-sync-state').textContent = !a.syncOn ? 'Off. Nothing about your settings leaves this computer.' : a.syncOffline ? 'Offline. Changes go up when Nūs can reach the server.' : a.syncLastAt ? 'Last synced ' + new Date(a.syncLastAt).toLocaleString() + '.' : 'Syncing...';
-    $('#account-relink').hidden = a.link !== 'unlinked';
-    const err = a.error || a.linkError || a.syncError || '';
-    $('#account-note').textContent = err;
-    $('#account-note').classList.toggle('error', !!err);
-    $('#account-offer').hidden = !a.offer;
-  }
-  const accountSignIn = e => run(async () => { $('#account-offer').hidden = true; paintAccount(await api.accountSignIn()); }, e.currentTarget);
-  $('#account-signin').onclick = accountSignIn;
-  $('#account-offer-signin').onclick = e => { setView('settings').then(() => $('#account-card').scrollIntoView({ block: 'center' })).catch(() => {}); accountSignIn(e); };
-  $('#account-offer-later').onclick = e => run(async () => { paintAccount(await api.accountDismiss()); }, e.currentTarget);
-  $('#account-cancel').onclick = e => run(async () => { paintAccount(await api.accountCancel()); }, e.currentTarget);
-  $('#account-signout').onclick = e => run(async () => { paintAccount(await api.accountSignOut()); notice('Signed out on this computer.'); }, e.currentTarget);
-  $('#account-unlink').onclick = e => run(async () => { paintAccount(await api.accountUnlink()); }, e.currentTarget);
-  $('#account-relink').onclick = e => run(async () => { paintAccount(await api.accountLink()); }, e.currentTarget);
-  $('#account-delete').onclick = e => run(async () => {
-    if (!confirm('Delete your Nūs account? Your synced settings and links are removed from the server. Nūs keeps working on this computer without an account.')) return;
-    const a = await api.accountDelete(); paintAccount(a); if (a.deleted) notice('Account deleted. Nūs keeps working here as before.');
-  }, e.currentTarget);
-  $('#account-sync').onchange = e => run(async () => { paintAccount(await api.accountSync(e.target.checked)); notice(e.target.checked ? 'Settings sync on.' : 'Settings sync off. Nothing more about your settings is sent.'); }, e.target);
-  api.on('home:account', a => paintAccount(a));
-  // The contact card (companion/src/contact.js): one ask for an email, a few
-  // minutes after something worked. The words come from the main process.
-  // contactHold: a save is under way or its thank-you is up. The main process
-  // pushes the new state (no longer due) before the save call returns, and that
-  // push must not hide the card before the thank-you is seen.
-  let contactHold = false;
-  function paintContact(c) {
-    if (!c || !c.words) return;
-    if (contactHold) return;
-    $('#contact-card').hidden = !c.due;
-    $('#contact-title').textContent = c.words.title;
-    $('#contact-copy').textContent = c.words.body;
-    $('#contact-save').textContent = c.words.button;
-    $('#contact-no').textContent = c.words.no;
-    $('#contact-email').placeholder = c.words.placeholder;
-  }
-  $('#contact-form').onsubmit = e => { e.preventDefault(); contactHold = true; run(async () => {
-    let r = null;
-    try { r = await api.contactGive($('#contact-email').value.trim()); } finally { if (!r || !r.ok) contactHold = false; }
-    $('#contact-note').textContent = r.message || '';
-    $('#contact-note').classList.toggle('error', !r.ok);
-    if (r.ok) { $('#contact-form').hidden = true; setTimeout(() => { contactHold = false; $('#contact-card').hidden = true; }, 6000); }
-  }, $('#contact-save')); };
-  $('#contact-no').onclick = e => run(async () => { paintContact(await api.contactDecline()); }, e.currentTarget);
-  api.on('home:contact', c => paintContact(c));
   async function setView(next) {
     view = next;
     $$('.view').forEach(el => el.classList.toggle('active',el.id==='view-'+next));
@@ -185,15 +129,10 @@
     document.body.classList.toggle('home-view',next==='start');
     document.body.classList.toggle('mynus-view',next==='mynus');
     clearNotice(); toast('');
-    // The stats line and "Where did you hear" are one quiet line at the foot of
-    // the home view
-    // (Apple review fix 9). No other page carries it.
-    $('#start-foot').appendChild($('#stats-intro'));
     if(next==='start'){await renderStart();await homeView.refresh();}
     else if(next==='settings')await settings();
     else if(next==='saved')await renderSaved();
     else if(next==='folders')await renderFolders();
-    else if(next==='feedback')await renderFeedback();
     else if(next==='mynus')await renderMyNus();
     else await renderMap();
   }
@@ -236,20 +175,7 @@
   async function settings() {
     const [s,status,intents] = await Promise.all([api.settingsGet(),api.status(),api.intents()]);
     paintStatus(status);
-    for(const key of ['typesafe','gemini','nvidia','anthropic']) {
-      const set=key==='typesafe' ? status.reflex.key : s.keys[key];
-      $('#'+key+'-state').textContent=set ? 'Set'+(key==='typesafe'?' · '+status.reflex.keySource:'') : 'Not set';
-      $('#'+key+'-state').classList.toggle('set',!!set);
-    }
-    $('#cli-state').textContent=status.ai.cli?'Found':'Not found';$('#cli-state').classList.toggle('set',!!status.ai.cli);
-    $('#claude-status').textContent=status.ai.cli?'Claude Code is installed. If it is signed in, it answers and points with no key.':'Not installed. Not needed if you have a Gemini, Nvidia or Anthropic key.';
-    const pub=status.publik||{on:false},viaPublik=!!(pub.on&&pub.choice==='publik');$('#publik-row').hidden=!pub.on;$('#use-own-key').checked=!viaPublik;paintPublikAccount(pub);
-    // Voice commands run on the built-in rules with no key (src/reflex/rules.js), so this step is
-    // never "Not set". A saved TypeSafe key is named beside it; it is optional.
-    const answersOk=!!(viaPublik||s.keys.gemini||s.keys.nvidia||s.keys.anthropic||status.ai.cli);
-    $('#step-voice').textContent=status.reflex.key?'Ready · TypeSafe':'Ready';$('#step-voice').classList.add('set');
-    $('#typesafe-state').textContent=status.reflex.key?'Set · '+status.reflex.keySource:'Optional';
-    $('#step-answers').textContent=answersOk?'Ready'+(viaPublik?' · publik':s.keys.gemini?' · Gemini':s.keys.anthropic?' · Anthropic':s.keys.nvidia?' · Nvidia':' · Claude Code'):'Not set';$('#step-answers').classList.toggle('set',answersOk);
+    paintPlan(status);
     $('#voice-status').textContent='Whisper engine: '+(status.voice.whisper?'found':'missing')+' · Speech model: '+(status.voice.model?'found':'missing');
     $('#ptt-live').textContent=chord(status.ptt.accelerator);
     $('#ptt-input').placeholder=chord(status.ptt.accelerator);
@@ -262,13 +188,8 @@
     $('#knot-display').value=s.knotDisplayId??'';
     $('#hide-from-capture').checked=!!status.contentProtection;$('#hide-from-capture').disabled=!!status.captureForcedOff;
     $('#protection-state').textContent=status.captureForcedOff?'Forced off for this launch by the environment.':status.contentProtection?'On. The Knot says "hidden from shares".':'Off. The Knot says "visible in shares".';
-    $('#speak-replies-home').checked=!!s.speakReplies;$('#sounds').checked=s.sounds!==false;if($('#draw-on-screen'))$('#draw-on-screen').checked=s.drawOnScreen!==false;$('#channel-messages').checked=s.channelMessages!==false;$('#start-with-windows').checked=s.startWithWindows===true;$('#morning-greeting').checked=s.morningGreeting!==false;$('#greeting-spoken').checked=s.greetingSpoken!==false;$('#greeting-delay').value=String([120,180].includes(Number(s.greetingDelay))?Number(s.greetingDelay):0);
+    $('#speak-replies-home').checked=!!s.speakReplies;$('#sounds').checked=s.sounds!==false;if($('#draw-on-screen'))$('#draw-on-screen').checked=s.drawOnScreen!==false;$('#start-with-windows').checked=s.startWithWindows===true;$('#morning-greeting').checked=s.morningGreeting!==false;$('#greeting-spoken').checked=s.greetingSpoken!==false;$('#greeting-delay').value=String([120,180].includes(Number(s.greetingDelay))?Number(s.greetingDelay):0);
     $('#focus-guard').checked=s.focusGuard===true;$('#hands').checked=s.hands===true;if($('#dictation'))$('#dictation').checked=!!(s._dictation&&s._dictation.on);$('#tasks').checked=s.tasks===true;$('#knot-island').checked=s.knotIsland===true;if(document.activeElement!==$('#focus-feeds'))$('#focus-feeds').value=(Array.isArray(s.focusGuardFeeds)?s.focusGuardFeeds:[]).join(', ');
-    const spend=status.assignmentSpend;
-    // Today's requests from the usage ledger, in front of the assignment-mode cap line.
-    const u=status.usage;
-    const usageLine=u&&u.requests?'Today: '+u.requests+' model request'+(u.requests===1?'':'s')+(u.failed?' ('+u.failed+' failed)':'')+(u.medianFirstTokenMs!=null?', first word in '+(u.medianFirstTokenMs/1000).toFixed(1)+' s (median)':'')+(u.costUsd?', about $'+u.costUsd.toFixed(2)+' at API prices':'')+'. ':'';
-    $('#assignment-spend').textContent=usageLine+(spend&&spend.attempts?'Assignment mode today: '+spend.attempts+' model calls, about $'+spend.usd.toFixed(2)+' of the $'+spend.capUsd+' daily cap on your Anthropic key. Claude Code and Gemini have no cap.':'Assignment mode has a $3 daily cap when it runs on your own Anthropic key. Claude Code and Gemini have no cap.');
     const keys=[['Talk',status.ptt.accelerator],['Select and ask','Ctrl+Shift+T'],['Show or hide','Ctrl+Shift+Space'],['Hide now','Ctrl+Shift+X']];
     $('#hotkeys').innerHTML=keys.map(([label,key])=>'<dt>'+esc(label)+'</dt><dd>'+esc(chord(key))+'</dd>').join('');
     $('#intent-list').innerHTML=Object.entries(intents).filter(([key])=>key!=='none').map(([key,label])=>'<dt>'+esc(key.replaceAll('_',' '))+'</dt><dd>'+esc(label)+'</dd>').join('');
@@ -455,7 +376,7 @@
     } else if(saved==='activity') {
       // What the Knot asked an AI for, newest first: when, what, how it went, how long, which AI, cost.
       const a=await api.activity();
-      $('#saved-activity').innerHTML='<p class="activity-today">'+esc(a.today.line)+'</p>'+(a.rows.length?'<div class="activity-scroll"><table class="activity-table"><thead><tr><th>When</th><th>What</th><th>Result</th><th>Took</th><th>AI</th><th>Cost</th><th>Details</th></tr></thead><tbody>'+a.rows.map(r=>'<tr class="'+(r.ok?'':'not-ok')+'"><td>'+esc(r.when)+'</td><td>'+esc(r.feature)+'</td><td>'+esc(r.outcome)+'</td><td>'+esc(r.seconds)+'</td><td>'+esc(r.model)+'</td><td>'+esc(r.cost)+'</td><td class="activity-note">'+esc(r.note)+'</td></tr>').join('')+'</tbody></table></div><p class="muted">The last '+a.rows.length+' requests. Kept only on this computer. Cost is an estimate at API prices; Claude Code on your own plan and free Gemini keys are not charged per request.</p>':'<p class="empty">Nothing yet. Ask the Knot something and it shows up here.</p>');
+      $('#saved-activity').innerHTML='<p class="activity-today">'+esc(a.today.line)+'</p>'+(a.rows.length?'<div class="activity-scroll"><table class="activity-table"><thead><tr><th>When</th><th>What</th><th>Result</th><th>Took</th><th>AI</th><th>Details</th></tr></thead><tbody>'+a.rows.map(r=>'<tr class="'+(r.ok?'':'not-ok')+'"><td>'+esc(r.when)+'</td><td>'+esc(r.feature)+'</td><td>'+esc(r.outcome)+'</td><td>'+esc(r.seconds)+'</td><td>'+esc(r.model)+'</td><td class="activity-note">'+esc(r.note)+'</td></tr>').join('')+'</tbody></table></div><p class="muted">The last '+a.rows.length+' requests. Kept only on this computer. They count toward the limits of your own Claude plan; nothing is billed per request.</p>':'<p class="empty">Nothing yet. Ask the Knot something and it shows up here.</p>');
     } else {
       const rows=await api.notes();$('#saved-notes').innerHTML=rows.length?rows.map(n=>'<p class="card glass note">'+esc(n.replace(/^- /,''))+'</p>').join(''):'<p class="empty">Say “remember that” followed by your note.</p>';
     }
@@ -481,36 +402,6 @@
   $('#show-knot').onclick=()=>run(()=>api.control('show'));
   $('#tutorial').onclick=()=>run(()=>api.control('tutorial'));
   $('#capture-toggle').onclick=e=>run(async()=>paintStatus(await api.control('capture')),e.currentTarget);
-  $('#key-form').onsubmit=e=>{e.preventDefault();run(async()=>{
-    const keys={};for(const k of ['typesafe','gemini','nvidia','anthropic']){const input=$('#key-'+k+'-home');if(input.value.trim())keys[k]=input.value.trim();}
-    if(Object.keys(keys).length)await api.settingsSet({apiKeys:keys});
-    for(const k of ['typesafe','gemini','nvidia','anthropic'])$('#key-'+k+'-home').value='';
-    await settings();notice(Object.keys(keys).length?'Keys saved. Checking them now.':'Nothing to save.');
-    // A bad key is caught at entry, not on the next ask.
-    for(const k of Object.keys(keys))await testKey(k);
-  },e.submitter);};
-  $$('[data-clear]').forEach(b=>b.onclick=()=>run(async()=>{await api.settingsSet({apiKeys:{[b.dataset.clear]:''}});await settings();notice(b.dataset.clear==='typesafe'?'Saved TypeSafe key cleared. An environment key, if present, still takes priority.':'Saved key cleared.');},b));
-  // Test buttons: one round trip per key, the result lands on that row's badge.
-  const testLabels={typesafe:'Voice',gemini:'Gemini',nvidia:'Nvidia',anthropic:'Anthropic',cli:'Claude Code'};
-  async function testKey(which){
-    const badge=$('#'+(which==='cli'?'cli-state':which+'-state'));
-    // The note sits directly under the row it is about.
-    $('[data-test="'+which+'"]').closest('.key-row').after($('#test-note'));
-    badge.textContent='Testing…';badge.classList.remove('ok','bad');$('#test-note').textContent='';
-    const r=(await api.keysTest(which))[which];
-    badge.textContent=r.ok?'Working · '+r.ms+' ms':r.error==='no key'?'Not set':r.error==='not installed'?'Not found':'Failed';
-    badge.classList.toggle('ok',!!r.ok);badge.classList.toggle('bad',!r.ok&&r.error!=='no key'&&r.error!=='not installed');
-    // One plain sentence (Apple review fix 4); the provider's own text only behind Details.
-    if(!r.ok&&r.error&&r.error!=='no key'&&r.error!=='not installed')$('#test-note').innerHTML=esc(testLabels[which]+': '+(r.message||r.error))+(r.message?'<details><summary>Details</summary><span>'+esc(r.error)+'</span></details>':'');
-  }
-  // Test on a freshly pasted key saves it first. Before, Test read only the saved
-  // key, so a pasted but unsaved one showed "Not set" (feedback 209 and 246).
-  async function saveTyped(which){
-    const input=$('#key-'+which+'-home');const v=input&&input.value.trim();
-    if(!v)return;
-    await api.settingsSet({apiKeys:{[which]:v}});input.value='';await settings();
-  }
-  $$('[data-test]').forEach(b=>b.onclick=()=>run(async()=>{await saveTyped(b.dataset.test);await testKey(b.dataset.test);},b));
   // -------- Get started: the tour (companion/src/tour.js, run by the Knot) --------
   // One card. The tour itself runs on the overlay, over the person's screen.
   function paintStartNav(st){$('#tour-card').hidden=!(st&&(st.show||st.running));}
@@ -519,17 +410,7 @@
   $('#tour-start').onclick=e=>run(async()=>{paintTour(await api.tourStart());},e.currentTarget);
   $('#tour-skip').onclick=e=>run(async()=>{paintTour(await api.tourSkip());await setView('start');},e.currentTarget);
   api.on('home:tour',st=>{paintTour(st);});
-  api.on('home:view',p=>run(async()=>{await setView(p&&(p.view==='settings'||p.view==='feedback'||p.view==='mynus')?p.view:view);if(p&&p.view==='feedback')$('#feedback-message').focus();const target=p&&p.section==='keys'?$('#keys-card'):null;if(target)target.scrollIntoView({block:'start',behavior:'smooth'});}));
-  // Feedback page: a kind, the person's words, an optional reply address.
-  // Sent now, or kept on this computer and sent when Nūs can reach the server.
-  let feedbackKind='other';
-  function feedbackNote(text,cls){const n=$('#feedback-note');n.textContent=text||'';n.className='muted'+(cls?' '+cls:'');}
-  async function renderFeedback(){const st=await api.feedbackStatus();feedbackNote(st&&st.waiting?(st.waiting===1?'1 note is':st.waiting+' notes are')+' waiting to send. They go as soon as Nūs can reach the server.':'');}
-  $('#feedback-form .source-row').onclick=e=>{const b=e.target.closest('[data-kind]');if(!b)return;feedbackKind=b.dataset.kind;$$('#feedback-form [data-kind]').forEach(x=>{const on=x===b;x.classList.toggle('on',on);x.setAttribute('aria-checked',String(on));});};
-  $('#feedback-form').onsubmit=e=>{e.preventDefault();const message=$('#feedback-message').value.trim();if(!message){feedbackNote('Write a line first.','error');$('#feedback-message').focus();return;}
-    run(async()=>{feedbackNote('Sending...');const r=await api.feedbackSend({kind:feedbackKind,message,email:$('#feedback-email').value.trim()});
-      $('#feedback-message').value='';
-      feedbackNote(r&&r.delivered?'Sent. Thank you. Pranav reads every note.':'Saved on this computer. It goes to Pranav as soon as Nūs can reach him.','ok');},e.submitter);};
+  api.on('home:view',p=>run(async()=>{await setView(p&&(p.view==='settings'||p.view==='mynus')?p.view:view);const target=p&&(p.section==='plan'||p.section==='keys')?$('#plan-card'):null;if(target)target.scrollIntoView({block:'start',behavior:'smooth'});}));
   $('#ptt-form').onsubmit=e=>{e.preventDefault();run(async()=>{const r=await api.setPtt($('#ptt-input').value);if(!r.ok)throw new Error(r.error||'No talk key could be registered.');await settings();notice(r.fallback?'Requested key was unavailable. Live key: '+chord(r.accelerator):'Talk key updated.');},e.submitter);};
   // Settings, Voice, Microphone (companion/renderer/mic-devices.js, the same list the Knot reads).
   // Picking one saves it; the Knot's open mic moves to it. Test opens it for a few seconds and
@@ -564,26 +445,8 @@
     }catch(err){$('#mic-note').textContent=NM.failLine(err&&err.name);}
   };
   if(navigator.mediaDevices&&navigator.mediaDevices.addEventListener)navigator.mediaDevices.addEventListener('devicechange',()=>{setTimeout(()=>fillMics(),400);});
-  // Which publik account this is, and the way out. Sign out is two taps: the first says what happens.
-  let publikWhoAt=0;
-  function paintPublikAccount(pub){
-    $('#publik-account').hidden=!pub.on;
-    if(!pub.on||!api.publikWho||Date.now()-publikWhoAt<60000)return;
-    publikWhoAt=Date.now();
-    api.publikWho().then(w=>{$('#publik-who').textContent=w&&w.handle?'Signed in with publik as '+w.handle+'.':w&&w.claimed===false?'Not signed in to publik yet.':'Signed in with publik.';}).catch(()=>{});
-  }
-  function publikSignOutArmed(v){$('#publik-signout-hint').hidden=!v;$('#publik-signout-cancel').hidden=!v;$('#publik-signout').textContent=v?'Sign out and restart Nūs':'Sign out of publik';$('#publik-signout').dataset.armed=v?'1':'';}
-  $('#publik-signout-cancel').onclick=()=>publikSignOutArmed(false);
-  $('#publik-signout').onclick=e=>{
-    if(e.currentTarget.dataset.armed!=='1'){publikSignOutArmed(true);return;}
-    run(async()=>{const r=await api.publikSignOut();if(r&&r.ok)notice('Signed out of publik. Nūs is restarting.');else{publikSignOutArmed(false);notice('Could not sign out of publik on this computer.',true);}},e.currentTarget);
-  };
-  $('#use-own-key').onchange=e=>run(async()=>{await api.publikChoice(e.target.checked?'own_key':'publik');await settings();notice(e.target.checked?'Saved. Your own key or Claude Code answers now.':'Saved. publik answers now.');},e.target);
-  const fields={'open-mic':['openMic',e=>e.checked],'speak-replies-home':['speakReplies',e=>e.checked],'sounds':['sounds',e=>e.checked],'draw-on-screen':['drawOnScreen',e=>e.checked],'channel-messages':['channelMessages',e=>e.checked],'start-with-windows':['startWithWindows',e=>e.checked],'morning-greeting':['morningGreeting',e=>e.checked],'greeting-spoken':['greetingSpoken',e=>e.checked],'greeting-delay':['greetingDelay',e=>Number(e.value)],'focus-guard':['focusGuard',e=>e.checked],'hands':['hands',e=>e.checked],'dictation':['dictation',e=>e.checked],'tasks':['tasks',e=>e.checked],'knot-island':['knotIsland',e=>e.checked],'focus-feeds':['focusGuardFeeds',e=>e.value.split(',').map(x=>x.trim()).filter(Boolean)],'hide-from-capture':['hideFromCapture',e=>e.checked],'persist-transcripts-home':['persistTranscripts',e=>e.checked],'save-audio-home':['saveAudio',e=>e.checked],'retention-days':['audioRetentionDays',e=>Number(e.value)],'knot-display':['knotDisplayId',e=>e.value?Number(e.value):null]};
+  const fields={'open-mic':['openMic',e=>e.checked],'speak-replies-home':['speakReplies',e=>e.checked],'sounds':['sounds',e=>e.checked],'draw-on-screen':['drawOnScreen',e=>e.checked],'start-with-windows':['startWithWindows',e=>e.checked],'morning-greeting':['morningGreeting',e=>e.checked],'greeting-spoken':['greetingSpoken',e=>e.checked],'greeting-delay':['greetingDelay',e=>Number(e.value)],'focus-guard':['focusGuard',e=>e.checked],'hands':['hands',e=>e.checked],'dictation':['dictation',e=>e.checked],'tasks':['tasks',e=>e.checked],'knot-island':['knotIsland',e=>e.checked],'focus-feeds':['focusGuardFeeds',e=>e.value.split(',').map(x=>x.trim()).filter(Boolean)],'hide-from-capture':['hideFromCapture',e=>e.checked],'persist-transcripts-home':['persistTranscripts',e=>e.checked],'save-audio-home':['saveAudio',e=>e.checked],'retention-days':['audioRetentionDays',e=>Number(e.value)],'knot-display':['knotDisplayId',e=>e.value?Number(e.value):null]};
   for(const [id,[key,value]] of Object.entries(fields))$('#'+id).onchange=e=>run(async()=>{await api.settingsSet({[key]:value(e.target)});notice('Saved.');},e.target);
-  // Two switches, one setting: the first-run card and the Privacy card stay in step.
-  for(const id of ['send-stats','send-stats-intro'])$('#'+id).onchange=e=>run(async()=>{await api.settingsSet({sendStats:e.target.checked});paintStatus(await api.status());notice(e.target.checked?'Anonymous usage stats on.':'Anonymous usage stats off. Nothing more is sent.');});
-  $('#stats-intro').onclick=e=>{const b=e.target.closest('[data-source]');if(b)run(async()=>{paintStats(await api.statsSource(b.dataset.source));},b);};
   $('#knot-move').onchange=e=>run(async()=>{const corner=e.target.value;e.target.value='';if(corner){await api.control('move-'+corner);notice('The Knot is on its way.');}});
   let searchTimer;$('#history-search').oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>run(history),220);};
   $('#history-sessions').onclick=e=>{if(e.target.closest('[data-show-knot]')){run(()=>api.control('show'));return;}const b=e.target.closest('[data-session]');if(b)run(()=>detail(b.dataset.session));};
@@ -738,21 +601,20 @@
     openSaved:()=>run(()=>setView('saved')),
     openSession:id=>run(async()=>{await setView('saved');await setSaved('history');await detail(id);}),
     // The voice switch on the home row sends a not-yet-installed Fable here. The scroll waits two frames for
-    // Settings to lay out: scrolled at once it did nothing and left the person on Keys, the top card (a tester, 2026-11-15).
+    // Settings to lay out: scrolled at once it did nothing and left the person at the top card (a tester, 2026-11-15).
     openSettings:section=>run(async()=>{await setView('settings');if(section==='voice'){await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));const box=$('#own-voice');if(box){box.closest('.card').scrollIntoView({block:'start'});box.focus({preventScroll:true});notice('Fable needs one download first. Turn on the Knot voice switch here.');}}}),
     onError:e=>notice(e.message||String(e),true)});
   // A switch flipped anywhere: the home row and the Settings page both follow.
-  function mirrorSettings(s){homeView.onSettings(s);if(view!=='settings')return;for(const [id,on] of [['open-mic',!!s.openMic],['sounds',s.sounds!==false],['draw-on-screen',s.drawOnScreen!==false],['channel-messages',s.channelMessages!==false],['start-with-windows',s.startWithWindows===true],['morning-greeting',s.morningGreeting!==false],['greeting-spoken',s.greetingSpoken!==false],['hands',s.hands===true],['tasks',s.tasks===true],['knot-island',s.knotIsland===true],['hide-from-capture',s.hideFromCapture!==false],['speak-replies-home',!!s.speakReplies]]){const box=$('#'+id);if(box&&box!==document.activeElement)box.checked=on;}}
+  function mirrorSettings(s){homeView.onSettings(s);if(view!=='settings')return;for(const [id,on] of [['open-mic',!!s.openMic],['sounds',s.sounds!==false],['draw-on-screen',s.drawOnScreen!==false],['start-with-windows',s.startWithWindows===true],['morning-greeting',s.morningGreeting!==false],['greeting-spoken',s.greetingSpoken!==false],['hands',s.hands===true],['tasks',s.tasks===true],['knot-island',s.knotIsland===true],['hide-from-capture',s.hideFromCapture!==false],['speak-replies-home',!!s.speakReplies]]){const box=$('#'+id);if(box&&box!==document.activeElement)box.checked=on;}}
   api.on('home:settings',mirrorSettings);
-  api.on('home:update',paintUpdate);
   api.on('home:tasks',p=>homeView.onTask(p));
   api.on('home:knot',w=>homeView.onKnot(w));
   api.on('home:voice',v=>homeView.onVoice(v));
-  window.addEventListener('focus',()=>run(async()=>{paintStatus(await api.status());paintAccount(await api.accountStatus());paintContact(await api.contactStatus());if(view==='saved')await renderSaved();if(view==='settings')await settings();if(view==='start'){await renderStart();await homeView.refresh();}}));
+  window.addEventListener('focus',()=>run(async()=>{paintStatus(await api.status());if(view==='saved')await renderSaved();if(view==='settings')await settings();if(view==='start'){await renderStart();await homeView.refresh();}}));
   // The mark in the rail is the Knot itself: the overlay's engine, body only, at
   // rest. The canvas is 116 px because that is the frame the engine draws. It
   // stops drawing while this window is hidden or in the background.
   const mark=window.NusKnotEngine&&window.NusKnotEngine.mount({body:$('#brand-knot'),thread:null,light:{treatment:'none'},pauseWhenHidden:true});
   if(mark){window.addEventListener('blur',()=>mark.knot.pause());window.addEventListener('focus',()=>mark.knot.resume());}
-  run(async()=>{paintStatus(await api.status());paintAccount(await api.accountStatus());paintContact(await api.contactStatus());const st=await api.tourState();paintTour(st);await setView('start');});
+  run(async()=>{paintStatus(await api.status());const st=await api.tourState();paintTour(st);await setView('start');});
 })();

@@ -47,7 +47,7 @@ const { ReplyStream } = require('./reply-stream');
 const { chooseElement } = require('./chooser');
 const { sensitiveTarget, REFUSAL } = require('./sensitive');
 const { regionFor } = require('./region');
-const { plainAskError } = require('../ask-error');
+const { plainAskError, NO_AI_COPY } = require('../ask-error');
 const { buildScreenAnswer, answerMs } = require('./screen-answer');
 const { answerish, handsAskBack, noClickLine } = require('./screen-ask');
 const { resolveMark, sameMark, nearWords, MAX_MARKS } = require('./marks');
@@ -70,7 +70,6 @@ const FOUND_FRAME_SHARE = 0.3;    // wider than this share of the screen, it get
 const STEP_FRAME_SHARE = 0.25;    // a walkthrough step this big a share of its window is framed, not ringed
 const PAGE_WAIT_MS = 1500;        // how long a drawing answer waits for the window's own words
 const PEN_WAIT_LINE = 'Checking it line by line.';
-const PEN_PUBLIK_MODEL = 'publik-smart';   // a check of someone's work, on publik: the careful tier
 const MARKS_LIGHT = 0.55;        // brightness (0..1) under a mark from which the page counts as light
 const MARKS_MOVED = 8;           // mean gray change (0..255) that means the screen moved (a scroll is 10 to 40)
 // A step may be kept for replay only when the model stood behind it.
@@ -450,7 +449,7 @@ class GuideSession {
 
     // The model: exactly the request it has always been sent.
     const llm = this.d.llm();
-    if (!llm || !llm.ready) { this.explain('No AI is set up yet, so I cannot guide you. Add a free Gemini key or an Anthropic key under Settings > Keys, or sign in to Claude Code. The checklist there tests each one.', { fail: true, provider: '', err: 'No AI is set up' }); return; }
+    if (!llm || !llm.ready) { this.explain(NO_AI_COPY, { fail: true, provider: '', err: 'No AI is set up' }); return; }
     T.provider = llm.provider || '';
     const req = buildPointRequest({ task: s.task, history: s.steps, window: s.app || { title: '(no app in front)', process: '' }, elements, hint: hint || null, plan: this.planInline(), previous: s.steps.length ? null : this.previousFor(s.task) });
     const ctx = { gen, epoch, stepIndex, fg, cap, originPhys, elements, probe, provider: T.provider };
@@ -573,7 +572,7 @@ class GuideSession {
     if (fg) s.app = { title: fg.title || '', process: fg.process || '', hwnd: fg.hwnd };
     if (!cap || !cap.dataUrl) { this.explain(CAPTURE_FAILED_LINE, { unanswered: true }); return; }
     const llm = this.d.llm();
-    if (!llm || !llm.ready) { this.explain('No AI is set up yet, so I cannot answer. Open Settings to sign in or add a key.', { fail: true, provider: '', err: 'No AI is set up' }); return; }
+    if (!llm || !llm.ready) { this.explain(NO_AI_COPY, { fail: true, provider: '', err: 'No AI is set up' }); return; }
     T.provider = llm.provider || '';
     const originPhys = this.d.dipToScreen({ x: cap.display.bounds.x, y: cap.display.bounds.y });
     const toElements = (res) => ((res && res.elements) || []).filter((e) => e && e.rect).map((e) => ({ id: e.id, name: e.name, type: e.type, automationId: e.automationId, isPassword: e.isPassword === true, rect: e.rect, box: (() => { const n = normRectFromPhys(e.rect, cap, originPhys); return [n.x, n.y, n.w, n.h]; })() }));
@@ -670,14 +669,14 @@ class GuideSession {
     let raw = null, err = null, streamed = false;
     this.modelsInFlight += 1;
     try {
-      raw = await withTimeout(llm.complete({ system: req.system, turns: [{ role: 'user', text: req.text }], imageDataUrl: cap.dataUrl, json: false, maxTokens: req.maxTokens, ...(pen && T.provider === 'publik' ? { model: PEN_PUBLIK_MODEL } : {}), onDelta: (piece) => { streamed = true; for (const ev of rs.feed(piece)) take(ev); } }), MODEL_TIMEOUT_MS, 'model');
+      raw = await withTimeout(llm.complete({ system: req.system, turns: [{ role: 'user', text: req.text }], imageDataUrl: cap.dataUrl, json: false, maxTokens: req.maxTokens, onDelta: (piece) => { streamed = true; for (const ev of rs.feed(piece)) take(ev); } }), MODEL_TIMEOUT_MS, 'model');
     } catch (e) { err = e; } finally { this.modelsInFlight -= 1; }
     // The walk is awaited even when the answer is not shown: one still queued
     // in the probe would hold up the next thing asked of it.
     if (listP) await listP;
     if (gen !== this.gen || s.epoch !== epoch) return;
     T.model = now() - t0;
-    if (err) { this.d.log('answer failed: ' + err.message); this.explain(plainAskError(T.provider, err), { fail: true, provider: T.provider, err }); return; }
+    if (err) { this.d.log('answer failed: ' + err.message); this.explain(plainAskError(err), { fail: true, provider: T.provider, err }); return; }
     // A brain that does not stream hands the whole reply back at the end.
     // Every sentence of it is taken, in order (before 0.1.38 only the last one
     // reached the voice: the rest were dropped with feed's return value).
@@ -770,7 +769,7 @@ class GuideSession {
     if (m.err) {
       this.d.log('model failed: ' + m.err.message);
       // Provider errors read as a wall of JSON otherwise (src/ask-error.js).
-      return { kind: 'explain', why: 'fail', text: plainAskError(ctx.provider, m.err), provider: ctx.provider, err: m.err };
+      return { kind: 'explain', why: 'fail', text: plainAskError(m.err), provider: ctx.provider, err: m.err };
     }
     const modelMs = m.ms;
     const parsed = parsePointReply(m.raw);
@@ -1064,10 +1063,7 @@ class GuideSession {
     this.stopWatch();
     this.logTiming(opts.end || 'explain', Boolean(opts.fail || opts.unanswered));
     this.setState('explaining');
-    // A failed answer whose cause is the person's own key: the host may add one button (Switch to publik).
-    let extra = [];
-    if (opts.fail && opts.err && typeof this.d.failActions === 'function') { try { extra = this.d.failActions(opts.provider, opts.err) || []; } catch (_) { extra = []; } }
-    const actions = opts.fail ? [{ id: 'settings', label: 'Open Settings', primary: true }, ...extra, { id: 'dismiss', label: 'OK' }] : [{ id: 'dismiss', label: 'OK' }];
+    const actions = opts.fail ? [{ id: 'settings', label: 'Open Settings', primary: true }, { id: 'dismiss', label: 'OK' }] : [{ id: 'dismiss', label: 'OK' }];
     this.d.send('guide:bubble', { text, anchor: 'knot', task: 'ask', kind: opts.fail ? 'error' : '', kicker: opts.fail ? 'could not answer' : (opts.kicker || ''), actions, sessionId: s ? s.id : null, speak: s && s.source === 'voice' && !this.saidThisStep() ? text : undefined });
     this.clearExplain();
     // An answer stays up long enough to read (opts.ms); a step's note does not.

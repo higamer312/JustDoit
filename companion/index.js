@@ -12,8 +12,7 @@ const fs = require('fs');
 const store = require('./src/store');
 const { captureScreenshot } = require('./src/screen');
 const { createSTT } = require('./src/stt');
-const { createLLM } = require('./src/llm');
-const { plainAskError } = require('./src/ask-error');
+const { plainAskError, NO_AI_COPY } = require('./src/ask-error');
 const { MODES } = require('./src/prompts');
 const { appendResumeContext } = require('./src/profile-context');
 const { loadPack, appendPack, extractNumbers, extractCard } = require('./src/context-pack');
@@ -30,7 +29,6 @@ const { GuideSession } = require('./src/guide/session');
 const { createWalkthroughs } = require('./src/guide/walkthroughs');
 const { createSnapshotter } = require('./src/guide/snapshot');
 const { createFastPointer } = require('./src/guide/fastpoint');
-const { hedged } = require('./src/guide/hedge');
 const { createProactive } = require('./src/proactive');
 const { cleanTranscript, classifyUtterance } = require('./src/guide/voice');
 const { bitmapHash } = require('./src/guide/verify');
@@ -38,7 +36,6 @@ const { parsePointReply } = require('./src/guide/pointing');
 const { captureDisplay } = require('./src/screen');
 const { Assignment, classifyAsk } = require('./src/guide/assignment');
 const { createAssignmentRouter, earlyVoiceCommand } = require('./src/guide/assignment-router');
-const { reserve: reserveSolveBudget } = require('./src/guide/solve-budget');
 const { captureAssignment, imageRect } = require('./src/guide/assignment-capture');
 const { observeLook } = require('./src/guide/look-performance');
 const { createCaptureClient } = require('./src/guide/capture-client');
@@ -61,11 +58,9 @@ const { needsScreen, isTask, carriesText, handsTakes, launchClause, rewriteAsk, 
 const { buildPageAsk, preparePage } = require('./src/page-read');
 const { screenAsk, vagueAsk, CLARIFY_LINE } = require('./src/guide/screen-ask');
 const { findAsk, actAsk, actLine, actHits, locate, growToItem, foundLine } = require('./src/guide/find');
-const { askFromLedger } = require('./src/ask-speed');
 const { missedLines, buildSheet, readSheet, mergeReread } = require('./src/guide/reread');
 const { rewriteInPlace } = require('./src/rewrite');
 const { parseReminder, createReminders, whenLabel, durationWords, describeList, panelRows: reminderRows } = require('./src/reminders');
-const { tellText, thanksText } = require('./src/feedback');
 const { HandsAgent, isSwitcher } = require('./src/hands/agent');
 const { createActions, createFileSearch, createBrowserLaunch, createDefaultBrowser } = require('./src/hands/actions');
 const handsConsent = require('./src/hands/consent');
@@ -100,8 +95,6 @@ app.whenReady().then(() => assignmentCapturer.start());
 const { grayCells } = require('./src/guide/solve');
 const { createProblemGate } = require('./src/guide/problemgate');
 const { ocrJpeg, ocrWords } = require('./src/win/ocr');
-const http = require('http');
-const https = require('https');
 const { URL, pathToFileURL } = require('url');
 
 const DEBUG = false;
@@ -224,36 +217,13 @@ function send(channel, data) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, data);
 }
 
+const NO_SPEECH_COPY = 'The speech model is missing. Install the app again to put it back. Typing still works.';
+// What the Knot tells someone who asks what answers them, or about keys.
+const PLAN_GUIDE = 'Answers come through Claude Code, signed in with the person\'s own Claude plan. No API key is used or needed. Talking is turned into text on this computer. ' +
+  (IS_MAC ? 'Quick commands that press a key, and Hands (clicking and typing in apps, a switch in Settings), need the Mac\'s Accessibility permission.' : 'Hands, clicking and typing in apps, is a switch in Settings.');
 // What the Companion knows about the app it lives in. Answers to "where is X"
 // come from here, never from squinting at a screenshot.
-const APP_GUIDE = 'APP GUIDE (answer questions about Nus from this, not from the screenshot): ' +
-  'The dashboard is the Today tab, rail item 01 in the Nus desktop app. If its window is closed I am still running: click the Nus tray icon and choose "Open Nus dashboard". ' +
-  'Talking to Nus: a full chat thread lives in the desktop app under Knot > Companion. It answers questions and can create tasks, move due dates, and draft emails, each with a Confirm step before anything is written. The Ask bar on the Today tab takes one-shot requests from anywhere. ' +
-  'Email has its own tab in the rail. Gmail needs no connection at all: open the Email tab, add the address you send from under "Gmail and your addresses", fill the professor email form, press "Draft email", then press "Open in Gmail" and the finished draft opens in a Gmail compose window signed in as that address, where the student presses send. Outlook is a separate optional connection and is read-only until they opt in to sending. ' +
-  'Map = rail item 02 (drag the canvas, scroll to zoom). Syllabus import = the Import button, always reviewed before saving. My capture sessions = Knot > History, uploadable to the vault. Automations and Integrations = the Connections tab. ' +
-  'Keys, two of them and they are different: the DESKTOP app uses Claude, either Claude Code if it is installed or an Anthropic API key pasted in desktop Settings > AI provider. I, the Companion, use my OWN key, normally a free Google Gemini key from aistudio.google.com/apikey, pasted either in desktop Settings > "Companion AI key" (the card directly below the AI provider one) or through my gear icon in this command sheet. One Gemini key covers both my answers and speech-to-text for listening. The GPA scale for semester setup is in desktop Settings, the Data section. ' +
-  `Hotkeys: ${HOTKEY_MOD}+Shift+Space hides or shows me, ${HOTKEY_MOD}+Shift+X stops listening and vanishes. I keep running after the dashboard closes and the hotkeys keep working. "Turn off Companion" on the Knot > Companion pane removes me completely and releases the hotkeys until turned back on there.`;
-
-// The one sentence for "there is no AI to answer", pointing at the checklist.
-const NO_KEY_COPY = 'No AI is set up yet. Add a free Gemini key or an Anthropic key on the dashboard, under Settings, Keys, or sign in to Claude Code. The checklist there tests each one.';
-
-// What the Knot tells someone who asks which keys they need. Until 0.1.22 it said to add a TypeSafe
-// key and a Gemini key, which stopped being true in 0.1.18: publik answers with no key, and voice
-// commands have run on the built-in rules with no key since 0.1.7 (src/reflex/rules.js). A tester
-// asked "do I need a Jev key?" on 2026-11-15 because of that line.
-function keysGuide() {
-  let viaPublik = false, publikBuild = false;
-  try { const p = require('./src/publik'); publikBuild = p.on(); viaPublik = p.active(); } catch (_) { /* a build without publik */ }
-  // On a Mac the quick commands and Hands press keys through the Swift helper (companion/src/hands/mac.js),
-  // which macOS lets do so only with the Accessibility permission; Hands also has its Settings switch.
-  const voice = IS_MAC ? 'Talking to the Knot needs no key: the words are turned into text on this Mac. Voice commands such as opening an app, typing, searching, a new tab or closing one need no key either; the first one that presses a key asks for the Mac\'s Accessibility permission. Hands, the Knot clicking and typing in apps for you, is a switch in Settings and needs the Mac\'s Accessibility permission. A TypeSafe key in Settings, Keys is optional.' : 'Voice commands such as opening an app, typing and searching need no key. A TypeSafe key in Settings, Keys is optional.';
-  if (viaPublik) return 'No key is needed: answers and pointing come through the publik account this person signed in with. In Settings, Keys they can switch to their own Gemini, Anthropic or Nvidia key, or Claude Code, if they prefer. ' + voice;
-  const own = 'Answers and pointing use one of these, set in Settings, Keys: a free Gemini key, an Anthropic or Nvidia key, or Claude Code if it is installed and signed in.';
-  return own + (publikBuild ? ' Or switch back to publik there, which needs no key.' : '') + ' ' + voice;
-}
-
 function appGuide() {
-  if (!STANDALONE) return APP_GUIDE;
   const raw = ptt.accelerator || DEFAULT_PTT_SHORTCUT;
   const chord = IS_MAC ? raw.replace(/\bCommandOrControl\b/, 'Command').replace(/\bAlt\b/, 'Option') : raw;
   const guide = 'APP GUIDE: Nūs Companion is a standalone voice command assistant. ' +
@@ -261,7 +231,7 @@ function appGuide() {
       : 'Hold ' + chord + ' to talk, or press it to toggle when open mic is on. Ctrl+Shift+T selects what is under the cursor to ask about. ') +
     'Ctrl+Shift+Space shows or hides the Knot, and Ctrl+Shift+X hides it at once. ' +
     'The dashboard has Saved, Map, Folders, and Settings. Saved holds kept walkthroughs, routines, and notes. ' +
-    keysGuide() + ' ' +
+    PLAN_GUIDE + ' ' +
     'The tray opens the dashboard and has Quit. Closing the dashboard leaves the Knot and hotkeys running. There is no plan source yet.';
   // On a Mac: Control+Shift for the three hotkeys, the menu bar icon for the tray.
   return IS_MAC ? MacWords.macText(guide) : guide;
@@ -587,12 +557,12 @@ async function flushChannel(channel) {
     const settings = store.getSettings();
     const stt = createSTT(settings);
     if (!stt.available) {
-      if (!sttDisabled) { sttDisabled = true; send('status', { message: STANDALONE ? 'Add a Gemini key in Settings, or reinstall to restore the local speech model.' : 'No transcription available. Run voice setup in the desktop app (Today tab mic) for free local transcription, or add an OpenAI (Whisper) or Gemini key in Settings. Screen/LeetCode features work without it.' }); }
+      if (!sttDisabled) { sttDisabled = true; send('status', { message: NO_SPEECH_COPY }); }
       return;
     }
     const res = await stt.transcribe(pcm);
     if (res.error) {
-      handleSttError(res.error, settings);
+      handleSttError(res.error);
       return;
     }
     sttTransientFailures = 0;
@@ -610,32 +580,10 @@ async function flushChannel(channel) {
 }
 
 function handleSttError(err) {
-  console.log('[stt] error', err.provider, err.status, err.code, err.message);
-  const transient =
-    err.status === 429 || err.status === 408 || (err.status >= 500 && err.status < 600) ||
-    /rate.?limit|quota|overload|timeout|ECONNRESET|ETIMEDOUT|fetch failed/i.test(err.message || '');
-
-  if (transient) {
-    sttTransientFailures += 1;
-    const wait = Math.min(STT_BACKOFF_MAX_MS, 5000 * Math.pow(2, sttTransientFailures - 1));
-    sttBackoffUntil = Date.now() + wait;
-    if (sttTransientFailures === 1 || sttTransientFailures % 4 === 0) {
-      send('status', {
-        message: 'Transcription is being rate limited (' + err.provider + '). ' +
-          'Pausing ' + Math.round(wait / 1000) + 's, then resuming automatically.'
-      });
-    }
-    return;
-  }
-
+  console.log('[stt] error', err.code, err.message);
   if (sttDisabled) return;
-  const noAccess = err.status === 403 || err.status === 401 || err.code === 'model_not_found';
   sttDisabled = true;
-  if (noAccess) {
-    send('status', { message: 'Transcription off: your ' + err.provider + ' key has no access to a speech-to-text model (' + (err.status || err.code) + '). Screen features still work. To enable listening: give the key transcription access, or add a Gemini key in Settings and reopen.' });
-  } else {
-    send('status', { message: 'Transcription error (' + err.provider + '): ' + err.message });
-  }
+  send('status', { message: 'Transcription error: ' + err.message });
 }
 
 function startFlushLoop() {
@@ -747,92 +695,45 @@ function maybeSendDailyLine() {
   } catch (_) { /* the daily line is best-effort, never a crash */ }
 }
 
-// -------- the channel: new version and notices (companion/src/channel.js, owned by the host) --------
-// Plain text in the Knot's own bubble, never spoken, at a moment when nothing is
-// going on. The buttons here are fixed: the file supplies words and at most one
-// checked link, which is held in this process, so a click can only update or
-// open that link. Nothing from the file reaches the model, the task runner or a
-// setting.
-let channelNotice = null;
-function channelQuiet() {
+// -------- the quiet moment --------
+// The host asks every few minutes whether the Knot may say something of its
+// own: the greeting, a check-in, a page being watched.
+function nothingGoingOn() {
   if (!win || win.isDestroyed() || !win.isVisible()) return false;
   return !(state.capturing || state.busy || (guide && guide.active()) || (agent && agent.active()) || activeNudge || (assignment && assignment.showing()) || harness.active || selection || tour);
 }
-async function channelTick() {
-  if (!hooks.channel || !channelQuiet()) return;
+async function quietTick() {
+  if (!nothingGoingOn()) return;
   // A bubble by the Knot takes the slot from whatever is there. Never from a
   // composer being typed in or an answer still being read.
   let free = false;
   try { free = await win.webContents.executeJavaScript('window.__knotSlotFree ? window.__knotSlotFree() : false'); } catch (_) { free = false; }
-  if (free !== true || !channelQuiet()) return;
+  if (free !== true || !nothingGoingOn()) return;
   if (rtTryQuietMoment()) return;
   // Nothing to say first: a page a watch names, if it is in front, is read now.
   watchTick().catch((e) => console.log('[watch] ' + e.message));
-  const settings = store.getSettings();
-  let item = null;
-  try { item = hooks.channel.next(settings.channelMessages !== false && settings.proactive !== false); } catch (_) { item = null; }
-  if (!item) return;
-  if (item.kind === 'update') {
-    const lead = item.belowMinimum ? 'This version of Nūs Companion is out of date. ' + item.version + ' is ready.' : 'Nūs Companion ' + item.version + ' is ready.';
-    const oneClick = !!(item.oneClick && hooks.channel.canUpdate());
-    send('guide:bubble', { text: lead + (oneClick ? ' Update now? I restart in about a minute, and your settings and memory stay.' : ' It is on the release page.'), anchor: 'knot', task: 'ask', kicker: 'new version',
-      actions: [oneClick ? { id: 'nt-update', label: 'Update', primary: true } : { id: 'nt-page', label: 'Open the page', primary: true }, { id: 'dismiss', label: 'Later' }], sessionId: null });
-  } else {
-    channelNotice = item;
-    send('guide:bubble', { text: item.text, anchor: 'knot', task: 'ask', kicker: 'from Nūs',
-      actions: item.link ? [{ id: 'nt-open', label: 'Open', primary: true }, { id: 'dismiss', label: 'OK' }] : [{ id: 'dismiss', label: 'OK' }], sessionId: null });
-  }
-  try { hooks.channel.said(item); } catch (_) { /* a notice never breaks the Knot */ }
 }
-function channelAction(id) {
-  if (!hooks.channel) return;
-  if (id === 'nt-update') hooks.channel.update();
-  else if (id === 'nt-page') hooks.channel.openPage();
-  else if (id === 'nt-open' && channelNotice) { const n = channelNotice; channelNotice = null; hooks.channel.openNotice(n); }
-}
-// One-click progress, in the Knot's small hint line. A failure says so and offers the page.
-function channelProgress(s) {
-  if (s.phase === 'downloading') flash('Downloading ' + s.version + ': ' + s.pct + '%', 15000);
-  else if (s.phase === 'installing') flash('Checked. Restarting to update.', 8000);
-  else if (s.phase === 'failed') send('guide:bubble', { text: 'The update did not finish, and nothing changed. You can get it from the release page.', anchor: 'knot', task: 'ask', kicker: 'new version',
-    actions: [{ id: 'nt-page', label: 'Open the page', primary: true }, { id: 'dismiss', label: 'OK' }], sessionId: null });
-}
-
 // -------- feature runner --------
-// An ask was answered or acted on. The host (src/main-companion.js) counts it
-// for anonymous usage stats; the mode, the feature that answered and how it
-// ended travel, never the words (contract amendment 2026-10-17 c).
-function noteAsk(mode, feature, outcome) {
-  lastAskAt = Date.now();
-  noteEngaged();
-  // Feedback prompts count only asks that got an answer.
-  if (hooks.feedback && outcome !== 'no_provider') { try { hooks.feedback.noteAsk(mode === 'ask' ? 'text' : mode); } catch (_) { /* feedback never breaks an answer */ } }
-  if (typeof hooks.onAsk !== 'function') return;
-  try { hooks.onAsk({ mode: mode === 'voice' || mode === 'guide' ? mode : 'text', feature: feature || 'chat', outcome: outcome || 'ok' }); } catch (_) { /* stats never break an answer */ }
-}
+
+// An ask was answered or acted on: the person is here. Kept on this computer.
+function noteAsk() { noteEngaged(); }
 
 // A task that really worked: the guide pointed, an answer finished, Hands did
 // a step, a reminder was set, the focus guard went on, a command fired. noteAsk
 // runs when an ask starts; this runs only once it succeeded, and is what the
-// first win (contract amendment 2026-11-06 e) and My Nus count.
+// first win and My week count.
 const WIN_FEATURES = { guide: 'guide', solve: 'guide', hands: 'hands', reflex: 'reflex', rewrite: 'rewrite', answer: 'chat', recall: 'recall',
   memory: 'memory', reminder: 'reminder', focus_guard: 'focus_guard', page_read: 'page_read', project: 'project' };
 function noteWin(feature) {
   const f = WIN_FEATURES[feature];
   if (!f) return;
   try { const total = getRetention().noteWin(f); const m = getRetention().milestone(total); if (m) rtMilestonePending = m; } catch (_) { /* the local record never breaks an answer */ }
-  if (typeof hooks.onWin === 'function') { try { hooks.onWin(f); } catch (_) { /* stats never break an answer */ } }
-  // The contact card's clock starts at the first thing that worked (src/contact.js).
-  try { getContact().noteWin(); } catch (_) { /* the ask never breaks an answer */ }
   rtAfterWin();
 }
-// The person did something with Nus (an ask, the tray): the host counts one
-// engaged a day.
+// The person did something with the app (an ask, the tray): one engaged day.
 function noteEngaged() {
   try { const before = getRetention().record().days.length; getRetention().noteEngaged(); if (getRetention().record().days.length !== before && tray) updateTrayMenu(); } catch (_) { /* the local record never breaks anything */ }
   if (rtShowing) rtEnd('dismissed');
-  if (typeof hooks.onEngaged !== 'function') return;
-  try { hooks.onEngaged(); } catch (_) { /* stats never break anything */ }
 }
 
 // -------- retention loops (companion/src/retention.js decides; plan 2026-11-06) --------
@@ -844,8 +745,7 @@ let retention = null;
 function getRetention() {
   if (!retention) {
     const { createRetention } = require('./src/retention');
-    retention = createRetention({ file: path.join(app.getPath('userData'), 'companion', 'retention.json'),
-      nudgeGroup: () => { try { return typeof hooks.nudgeGroup === 'function' ? hooks.nudgeGroup() : 'on'; } catch (_) { return 'on'; } } });
+    retention = createRetention({ file: path.join(app.getPath('userData'), 'companion', 'retention.json') });
   }
   return retention;
 }
@@ -853,17 +753,6 @@ const RT_IGNORE_MS = 45000;
 let rtShowing = null;
 let rtAutostartPending = false;
 let rtMilestonePending = 0;
-function noteHook(kind, hook) {
-  const fn = kind === 'used' ? hooks.onHookUsed : hooks.onHookShown;
-  if (typeof fn !== 'function') return;
-  try { fn(hook); } catch (_) { /* stats never break anything */ }
-}
-// The person chose Quit Nūs (the tray, the Knot's menu): the host is told why
-// this run is ending before the quit starts (stats.js EXIT_REASONS).
-function userQuit() {
-  try { if (typeof hooks.onExit === 'function') hooks.onExit('quit'); } catch (_) { /* stats never stop a quit */ }
-  app.quit();
-}
 function rtFree() {
   if (rtShowing || tour || selection || knotBusyWithSomething()) return false;
   return !!(win && !win.isDestroyed() && win.isVisible());
@@ -884,7 +773,7 @@ function rtShow(hook, kicker, text, actions, extra) {
   send('guide:bubble', { text, anchor: 'knot', task: 'ask', kicker, actions, sessionId: null, style: extra && extra.style ? extra.style : undefined, speak: extra && extra.speak ? extra.speak : undefined });
   // statsHook: the name the stats server already knows (the morning greeting
   // counts as the morning line until the server learns a name of its own).
-  noteHook('shown', (extra && extra.statsHook) || hook);
+
   return true;
 }
 // How the bubble ended: used, dismissed (seen, said no) or ignored (timed out).
@@ -898,7 +787,7 @@ function rtEnd(how) {
   // ask or a click elsewhere that closes it is not a button: it comes once more.
   if (s.hook === 'whats_new' && how === 'used') { try { getRetention().whatsNewDone(); } catch (_) { /* shown once more at worst */ } }
   const r = getRetention().outcome(s.hook, how);
-  if (r.quiet) setTimeout(() => { if (rtFree()) { flash('I will stay quiet until you call me.', 5000); noteHook('shown', 'quiet_mode'); } }, 800);
+  if (r.quiet) setTimeout(() => { if (rtFree()) { flash('I will stay quiet until you call me.', 5000); } }, 800);
   return s;
 }
 // After a win: the start-with-Windows offer, once the answer is out of the way.
@@ -985,72 +874,7 @@ function rtTryQuietMoment() {
   const wb = greetedToday() ? null : R.winback({ projects: rtProjects() });
   if (wb && rtShow(wb.hook, wb.step === 'd30' ? 'from the Knot' : 'still here', wb.text, wb.actions, wb.projectId ? { projectId: wb.projectId } : null)) { R.winbackShown(wb.step); return true; }
   if (rtTryMorning()) return true;
-  if (rtTryContact()) return true;
-  if (hooks.feedback && R.pmfDue() && R.canPop('pmf') && rtFree()) {
-    R.popped('pmf');
-    rtShowing = { hook: 'pmf', timer: setTimeout(() => rtEnd('ignored'), RT_IGNORE_MS) };
-    send('guide:bubble', { text: 'Quick one. How would you feel if you could no longer use Nūs?', anchor: 'knot', task: 'ask', kicker: 'one question',
-      actions: [{ id: 'rt-pmf-very', label: 'Very disappointed' }, { id: 'rt-pmf-some', label: 'Somewhat' }, { id: 'rt-pmf-not', label: 'Not really' }], sessionId: null });
-    R.pmfAsked(null);
-    return true;
-  }
   return false;
-}
-// -------- the contact card (companion/src/contact.js; Pranav's ruling pending, 2026-11-11) --------
-// One ask for an email, a few minutes after something worked, never in the tour.
-// The Knot asks with two buttons; "Leave my email" opens its own typed line.
-// The dashboard shows the same ask as a card. The address goes to Pranav's
-// feedback notes (the same place as the site's Mac waitlist), never to publik.
-let contact = null;
-let contactCardCounted = false;
-function getContact() {
-  if (!contact) {
-    const { createContact } = require('./src/contact');
-    contact = createContact({ file: path.join(app.getPath('userData'), 'companion', 'contact.json'), feedback: hooks.feedback || null });
-  }
-  return contact;
-}
-function contactChanged() { if (typeof hooks.onContact === 'function') { try { hooks.onContact(contactStatus()); } catch (_) { /* the dashboard repaints on its next open */ } } }
-// For the dashboard: due only with a feedback pipe to carry it, and never during the tour.
-function contactStatus() {
-  const s = getContact().status();
-  const due = !!(s.due && hooks.feedback && !tour);
-  if (due && !contactCardCounted) { contactCardCounted = true; noteHook('shown', 'contact_card'); }
-  return Object.assign({}, s, { due });
-}
-function rtTryContact() {
-  if (!hooks.feedback) return false;
-  const C = getContact();
-  if (!C.bubbleDue()) return false;
-  const W = require('./src/contact').WORDS;
-  const shown = rtShow('contact_card', W.kicker, W.bubble, [{ id: 'rt-contact-yes', label: W.yes, primary: true }, { id: 'rt-contact-no', label: W.no }]);
-  if (shown) { C.bubbleShown(); contactCardCounted = true; }
-  return shown;
-}
-function openContactLine() {
-  if (!win || win.isDestroyed()) return;
-  if (!win.isVisible()) toggleOverlay();
-  send('quick:open', { contact: true });
-}
-// The address as typed into the Knot's line or the dashboard card. It is read
-// here and nowhere else: never logged, never sent to a model, never kept on disk.
-async function contactGive(raw, from) {
-  const W = require('./src/contact').WORDS;
-  const r = await getContact().give(raw);
-  if (!r.ok) {
-    if (from === 'knot') { flash(r.reason === 'bad_email' ? W.bad : 'That did not save. Try again from the dashboard.', 4000); if (r.reason === 'bad_email') setTimeout(openContactLine, 600); }
-    return Object.assign({ ok: false, reason: r.reason, message: r.reason === 'bad_email' ? W.bad : 'That did not save. Try again.' }, contactStatus());
-  }
-  noteHook('used', 'contact_card');
-  const line = r.delivered ? W.saved : W.savedLater;
-  if (from === 'knot') flash(line, 4500);
-  contactChanged();
-  return Object.assign({ ok: true, message: line }, contactStatus());
-}
-function contactDecline() {
-  if (!getContact().answered()) { getContact().decline(); noteHook('used', 'contact_declined'); }
-  contactChanged();
-  return contactStatus();
 }
 // After the tour: the person's own "this week" answer, offered back as a check-in.
 function rtOfferCheckin(answer) {
@@ -1069,47 +893,29 @@ function retentionAction(id) {
   if (/^rt-ls-/.test(id)) { listAction(id); return; }
   if (id === 'rt-autostart-yes') {
     rtEnd('used'); guideDismiss('retention');
-    R.autostartAnswer('yes'); noteHook('used', 'autostart_offer'); noteStep('autostart_on');
+    R.autostartAnswer('yes');
     try { hooks.autostart.set(true); } catch (_) { /* the switch in Settings still works */ }
     flash('Done. I will be here when your PC starts. Settings can turn this off.', 5000);
     // Here at every start now: the natural moment to ask what to have ready.
     setTimeout(() => { try { rtTryMorningAsk(); } catch (_) { /* a question, never a failure */ } }, 6500);
   } else if (id === 'rt-autostart-later') {
     rtEnd('dismissed'); guideDismiss('retention');
-    R.autostartAnswer('later'); noteStep('autostart_off');
+    R.autostartAnswer('later');
   } else if (id === 'rt-checkin-yes') {
     const s = rtEnd('used'); guideDismiss('retention');
     if (!s || !s.goal) return;
     const item = getReminders().add({ kind: 'reminder', at: s.at, what: 'Check in: ' + s.goal });
-    R.checkinAnswered('yes'); noteHook('used', 'checkin');
+    R.checkinAnswered('yes');
     if (item) flash('Set. I will check in ' + whenLabel(item.at) + '.', 4500);
   } else if (id === 'rt-continue') {
     const s = rtEnd('used'); guideDismiss('retention');
-    noteHook('used', 'morning_line');
-    if (s && s.projectId && dashboardContinue(s.projectId)) noteHook('used', 'continue_project');
+    if (s && s.projectId) dashboardContinue(s.projectId);
   } else if (id === 'rt-mynus') {
     const s = rtEnd('used'); guideDismiss('retention');
-    if (s) noteHook('used', s.hook);
-    noteHook('used', 'my_nus');
     if (typeof hooks.showMyNus === 'function') hooks.showMyNus();
-  } else if (/^rt-pmf-/.test(id)) {
-    rtEnd('used'); guideDismiss('retention');
-    const answer = { 'rt-pmf-very': 'very disappointed', 'rt-pmf-some': 'somewhat disappointed', 'rt-pmf-not': 'not disappointed' }[id] || 'not answered';
-    R.pmfAsked(answer);
-    // The Sean Ellis test (40 percent "very" is the usual bar). It goes through
-    // the feedback pipe, so it lands in Pranav's inbox with the rest.
-    if (hooks.feedback) hooks.feedback.submit({ message: 'If Nūs went away I would be: ' + answer, collector: 'pmf', kind: 'other' }).catch(() => {});
-    flash('Thank you. Pranav reads every answer.', 3500);
-  } else if (id === 'rt-contact-yes') {
-    rtEnd('used'); guideDismiss('retention');
-    openContactLine();
-  } else if (id === 'rt-contact-no') {
-    rtEnd('dismissed'); guideDismiss('retention');
-    contactDecline();
   } else if (id === 'rt-routine-run') {
     // "Run it" on the morning greeting: the person pressed it, so it counts.
     const s = rtEnd('used'); guideDismiss('retention');
-    noteHook('used', 'morning_line');
     if (s && s.routine) runRoutineNow(s.routine, { counts: true, thenWatch: true }).catch(() => {});
   } else if (id === 'rt-routine-stop') {
     rtEnd('dismissed'); guideDismiss('retention');
@@ -1117,7 +923,6 @@ function retentionAction(id) {
     flash('OK, not today.', 2500);
   } else if (id === 'rt-pickup') {
     const s = rtEnd('used'); guideDismiss('retention');
-    noteHook('used', 'morning_line');
     if (s && s.leftOff) pickUp(s.leftOff).catch(() => {});
   } else if (id === 'rt-routine-auto' || id === 'rt-routine-askfirst') {
     // A routine Nus noticed, accepted: it becomes the morning routine. "Yes,
@@ -1159,7 +964,6 @@ function retentionAction(id) {
     // "OK" on a greeting is not use: the stats count a hook used as an engaged
     // day, and a greeting must not win its own test by asking for a tap. Only
     // "Pick it up" and "Run it", which do something, are sent as used.
-    if (s && !s.statsHook) noteHook('used', s.hook);
   } else {
     const s = rtEnd('dismissed'); guideDismiss('retention');
     if (s && s.hook === 'checkin') R.checkinAnswered('no');
@@ -1249,12 +1053,13 @@ function greetedToday() {
 async function runRoutineNow(routine, opts = {}) {
   const steps = opts.only ? opts.only(routine) : ((routine && routine.steps) || []);
   let results = [];
-  try { results = await runSteps(steps, { auto: !opts.counts, shouldStop: opts.shouldStop }); } catch (e) { console.log('[routine] ' + e.message); }
+  const seq = stopSeq;
+  try { results = await runSteps(steps, { auto: !opts.counts, shouldStop: () => seq !== stopSeq || Boolean(opts.shouldStop && opts.shouldStop()) }); } catch (e) { console.log('[routine] ' + e.message); }
   const ran = results.filter((r) => r.ok).length;
   routeLog('routine "' + routine.name + '": ran ' + ran + ' of ' + steps.length + (opts.counts ? '' : ' (started by itself)')
     + results.filter((r) => !r.ok).map((r) => ', failed ' + r.step.intent + (r.why ? ' (' + r.why + ')' : '')).join(''));
   try { getDiary().note({ kind: 'routine', name: routine.name }); } catch (_) { /* no diary */ }
-  if (opts.counts && ran) { noteAsk(opts.mode || 'text', 'reflex'); noteWin('reflex'); }
+  if (opts.counts && ran) { noteAsk(); noteWin('reflex'); }
   // A site the routine opened may be one a watch looks at: read it once it has drawn.
   if (opts.thenWatch && ran && getWatches().count) setTimeout(() => { checkWatches('routine').catch(() => {}); }, 9000);
   return { ran, skipped: steps.length - ran, results };
@@ -1386,7 +1191,7 @@ async function listFromWords(text, source, heardAt) {
   const a = require('./src/list-asks').parseListAsk(text);
   if (!a) return false;
   const T = getTodo();
-  if (a.kind === 'show') { routeLog('-> list show'); noteAsk(askModeFor(source), 'recall'); noteWin('recall'); showListCard(true); restoreKnotState(); return true; }
+  if (a.kind === 'show') { routeLog('-> list show'); noteAsk(); noteWin('recall'); showListCard(true); restoreKnotState(); return true; }
   if (a.kind === 'add') {
     const { extractLines } = require('./src/todo-lines');
     const c = (extractLines(a.what, { today: todayKey() }) || [])[0];
@@ -1399,7 +1204,7 @@ async function listFromWords(text, source, heardAt) {
     }
     // A date is where mistakes happen: it is said back in full before it is kept.
     listPending = { kind: 'add', candidate: c, at: Date.now() };
-    noteAsk(askModeFor(source), 'recall');
+    noteAsk();
     send('guide:bubble', { text: 'Add "' + c.label + '" for ' + longDay(c.due) + '?', anchor: 'knot', task: 'ask', kicker: 'your list', actions: [{ id: 'rt-ls-yes', label: 'Add', primary: true }, { id: 'rt-ls-nodate', label: 'Add with no date' }, { id: 'rt-ls-no', label: 'Skip' }], sessionId: null });
     restoreKnotState();
     return true;
@@ -1414,7 +1219,7 @@ async function listFromWords(text, source, heardAt) {
     routeLog('-> list forget (' + hits.length + ' match)');
     if (hits.length === 1) { try { T.forgetTask(hits[0].id); } catch (e) { console.log('[list] ' + e.message); } sayShort('Removed: ' + hits[0].label + '.', source, heardAt, 'list'); return true; }
     listPending = { kind: 'forget', hits: hits.slice(0, 3), at: Date.now() };
-    noteAsk(askModeFor(source), 'recall');
+    noteAsk();
     send('guide:bubble', { text: 'Which one should I remove?', anchor: 'knot', task: 'ask', kicker: 'your list', actions: hits.slice(0, 3).map((h, i) => ({ id: 'rt-ls-pick:' + i, label: String(h.label).slice(0, 28) })), sessionId: null });
     restoreKnotState();
     return true;
@@ -1428,13 +1233,13 @@ async function listFromWords(text, source, heardAt) {
     if (hits.length === 1 && a.sure === true) { try { T.markDone(hits[0].id); } catch (e) { console.log('[list] ' + e.message); } sayShort('Done: ' + hits[0].label + '.', source, heardAt, 'list'); return true; }
     if (hits.length === 1) {
       listPending = { kind: 'done', hits: [hits[0]], at: Date.now() };
-      noteAsk(askModeFor(source), 'recall');
+      noteAsk();
       send('guide:bubble', { text: 'Mark "' + hits[0].label + '" done on your list?', anchor: 'knot', task: 'ask', kicker: 'your list', actions: [{ id: 'rt-ls-pick:0', label: 'Mark done', primary: true }, { id: 'rt-ls-no', label: 'No' }], sessionId: null });
       restoreKnotState();
       return true;
     }
     listPending = { kind: 'done', hits: hits.slice(0, 3), at: Date.now() };
-    noteAsk(askModeFor(source), 'recall');
+    noteAsk();
     send('guide:bubble', { text: 'Which one is done?', anchor: 'knot', task: 'ask', kicker: 'your list', actions: hits.slice(0, 3).map((h, i) => ({ id: 'rt-ls-pick:' + i, label: String(h.label).slice(0, 28) })), sessionId: null });
     restoreKnotState();
     return true;
@@ -1445,13 +1250,13 @@ async function listFromWords(text, source, heardAt) {
   routeLog('-> list move (' + hits.length + ' match)');
   if (hits.length > 1) {
     listPending = { kind: 'move', hits: hits.slice(0, 3), due: c.due, at: Date.now() };
-    noteAsk(askModeFor(source), 'recall');
+    noteAsk();
     send('guide:bubble', { text: 'Which one moves to ' + longDay(c.due) + '?', anchor: 'knot', task: 'ask', kicker: 'your list', actions: hits.slice(0, 3).map((h, i) => ({ id: 'rt-ls-pick:' + i, label: String(h.label).slice(0, 28) })), sessionId: null });
     restoreKnotState();
     return true;
   }
   listPending = { kind: 'move', hits: [hits[0]], due: c.due, at: Date.now() };
-  noteAsk(askModeFor(source), 'recall');
+  noteAsk();
   send('guide:bubble', { text: 'Move "' + hits[0].label + '" to ' + longDay(c.due) + '?', anchor: 'knot', task: 'ask', kicker: 'your list', actions: [{ id: 'rt-ls-pick:0', label: 'Move it', primary: true }, { id: 'rt-ls-no', label: 'Cancel' }], sessionId: null });
   restoreKnotState();
   return true;
@@ -1558,6 +1363,7 @@ async function reflexAppsReady(ms) {
 // five-minute quiet tick stays as the fallback.
 const GREET_SETTLE_MS = 4000;
 function greetSoon(why) {
+  if (!isOn()) return;
   const s = store.getSettings();
   const wait = [120, 180].includes(Number(s.greetingDelay)) ? Number(s.greetingDelay) * 1000 : 0;
   clearTimeout(greetTimer);
@@ -1588,7 +1394,7 @@ async function pickUp(l) {
   const asks = (l.asks || []).slice(-3);
   const text = (asks.length ? 'Last time you asked:\n' + asks.map((a) => '· ' + a).join('\n') : l.line) + '\nHold the talk key and carry on.';
   send('guide:bubble', { text, anchor: 'knot', task: 'ask', style: 'recall', kicker: 'where you left off', actions: [{ id: 'dismiss', label: 'OK' }], sessionId: null });
-  noteAsk('text', 'recall'); noteWin('recall');
+  noteAsk(); noteWin('recall');
 }
 // The same things opened at the start of three days: offered once as a routine.
 function rtTryRoutineOffer() {
@@ -1789,7 +1595,7 @@ async function setupTry() {
   const ok = results.filter((r) => r.ok), bad = results.filter((r) => !r.ok);
   routeLog('morning set-up: tried ' + results.length + ' steps, ' + ok.length + ' worked');
   S.results = results; S.stage = 'tried';
-  noteAsk('text', 'reflex');
+  noteAsk();
   if (ok.length) noteWin('reflex');
   await sleep(1500);
   if (morningSetup !== S) return;
@@ -2077,7 +1883,7 @@ async function checkWatches(why, source, heardAt) {
   for (const r of results) for (const h of r.hits) { try { getDiary().note({ kind: 'found', text: h.text, where }); } catch (_) { /* no diary */ } }
   lastWatchFinds = results;
   const actions = [{ id: 'rt-watch-help', label: 'Help me with this', primary: true }, { id: 'rt-watch-remind', label: 'Remind me in an hour' }, { id: 'rt-ok', label: 'OK' }];
-  if (asked) { noteAsk(askModeFor(source), 'memory'); noteWin('memory'); send('guide:bubble', { text: sum.say + '\n' + sum.show, anchor: 'knot', task: 'ask', style: 'recall', kicker: 'your watches', actions, sessionId: null, speak: source === 'voice' ? sum.say : undefined }); restoreKnotState(); }
+  if (asked) { noteAsk(); noteWin('memory'); send('guide:bubble', { text: sum.say + '\n' + sum.show, anchor: 'knot', task: 'ask', style: 'recall', kicker: 'your watches', actions, sessionId: null, speak: source === 'voice' ? sum.say : undefined }); restoreKnotState(); }
   else rtShow('watch_found', 'your watches', sum.say + '\n' + sum.show, actions);
   return sum.count;
 }
@@ -2122,177 +1928,7 @@ async function watchFromWords(text, source, heardAt) {
 }
 
 
-// -------- feedback to Pranav (companion/src/feedback.js, owned by the host) --------
-// Three ways in: "tell Pranav ..." typed or said (a Send card first, since the
-// words were read as a note rather than typed into the note line), the Tell
-// Pranav line from the tray (sent as typed), and, at a quiet moment right after
-// the person closes an answer, one prompt the feedback module says is due: a
-// one-tap reaction or the day-3 check-in. The prompts reuse the answer bubble
-// and its buttons; nothing new is drawn.
-let lastAskAt = 0;
-let pendingTell = '';
-// The error line the person last saw in a "could not answer" bubble. Tell
-// Pranav on that bubble sends this line (already on their screen), nothing else.
-let lastFailure = '';
-function openTell() {
-  if (!win || win.isDestroyed()) return;
-  if (!win.isVisible()) toggleOverlay();
-  send('quick:open', { feedback: true });
-}
-function feedbackBubble(kicker, text, actions) {
-  send('guide:bubble', { text, anchor: 'knot', task: 'ask', kicker, actions, sessionId: null });
-}
-async function sendTell(text, collector) {
-  if (!hooks.feedback) return;
-  flash('Sending to Pranav...', 2500);
-  let r = null;
-  try { r = await hooks.feedback.tell(text, collector); } catch (_) { r = null; }
-  if (r && r.delivered) flash('Sent to Pranav. Thank you.', 3500);
-  else flash('Saved. It goes to Pranav as soon as Nūs can reach him.', 4500);
-}
-// Words addressed to Pranav: true when they were taken here.
-function tellIntercept(text, explicit) {
-  if (!hooks.feedback) return false;
-  if (explicit) { const t = String(text || '').trim(); if (t) sendTell(t, 'tell-line'); return true; }
-  const m = tellText(text);
-  if (m === null) return false;
-  routeLog('-> feedback: ' + (m ? m.length + ' chars' : 'empty, note line opened'));
-  if (!m) { openTell(); return true; }
-  pendingTell = m;
-  feedbackBubble('to Pranav', '"' + m + '"\n\nSend this to Pranav, who builds Nūs? Only these words go, nothing from your screen.',
-    [{ id: 'fb-send', label: 'Send', primary: true }, { id: 'dismiss', label: 'Cancel' }]);
-  return true;
-}
-// The thank-you for the people who use Nūs most (0.1.22, feedback.js THANKS_AT): once, from the
-// count of asks kept on this computer. In a build with publik it also names publik's free week,
-// as publik's offer to new subscribers with its card and its charge, and not for someone who
-// already has a publik plan. The button opens publik's own page for it.
-let freeWeekUrl = '';
-async function thanksCard() {
-  const fb = hooks.feedback;
-  const asks = fb.status().asks;
-  let week = false;
-  try {
-    const p = require('./src/publik');
-    if (p.on()) {
-      const c = p.module.readCredential();
-      const r = c ? await p.module.readWallet(c.key).catch(() => null) : null;
-      const w = r && r.wallet;
-      week = !!w && !(w.plan && w.plan.kind === 'plan');
-      freeWeekUrl = w && /^https:\/\//.test(String(w.top_up_url || '')) ? String(w.top_up_url) : '';
-      if (!freeWeekUrl) week = false;
-    }
-  } catch (_) { week = false; }
-  feedbackBubble('from Pranav', thanksText(asks, { freeWeek: week }),
-    week ? [{ id: 'fb-week', label: 'See the free week', primary: true }, { id: 'dismiss', label: 'OK' }] : [{ id: 'dismiss', label: 'OK', primary: true }]);
-}
-// Right after the person closed an answer with OK: is a prompt due?
-function maybeAskFeedback(reason) {
-  if (!hooks.feedback || reason !== 'dismiss' || Date.now() - lastAskAt > 5 * 60000) return;
-  setTimeout(() => {
-    const busy = (guide && guide.active()) || (agent && agent.active()) || activeNudge || (assignment && assignment.showing()) || state.busy || harness.active || selection || rtShowing || rtAutostartPending || rtMilestonePending;
-    if (busy || !win || win.isDestroyed() || !win.isVisible()) return;
-    let which = null;
-    try { which = hooks.feedback.due(); } catch (_) { which = null; }
-    if (!which) return;
-    hooks.feedback.shown(which);
-    if (which === 'checkin') {
-      feedbackBubble('from Pranav', 'You have had Nūs for a few days. What is the one thing it should do better? Pranav reads every note.',
-        [{ id: 'fb-tell', label: 'Tell him', primary: true }, { id: 'fb-good', label: 'It is good' }, { id: 'dismiss', label: 'Not now' }]);
-    } else if (which === 'thanks') {
-      thanksCard().catch((e) => console.log('[feedback] thanks card: ' + e.message));
-    } else {
-      feedbackBubble('quick one', 'Was that answer useful? One tap, and it goes straight to Pranav, who builds Nūs.',
-        [{ id: 'fb-up', label: 'Yes', primary: true }, { id: 'fb-down', label: 'Not really' }, { id: 'fb-never', label: 'Do not ask again' }]);
-    }
-  }, 900);
-}
-// publik API's empty balance (402). Two buttons: the person's own key first, then Publik's one
-// top-up link. 0.1.35: a free Gemini key keeps Nūs free, and until now the only button was Top up,
-// and a screen ask had no button at all.
-let publikTopUp = null;
-function publikTopUpAction(e) {
-  let r = null;
-  try { r = require('./src/publik').readError(e); } catch (_) { r = null; }
-  if (!r || r.kind !== 'balance') return [];
-  // The host remembers the wall was met: a key pasted after it answers from then on.
-  try { if (hooks.publikPaywall) hooks.publikPaywall(); } catch (_) { /* a note, never a failure */ }
-  const own = { id: 'publik-own-key', label: 'Use my own key' };
-  if (!r.url || !/^https:\/\//.test(r.url)) return [own];
-  publikTopUp = r.url;
-  return [own, { id: 'publik-topup', label: 'Top up' }];
-}
-// "Use my own key" on the paywall. With a key already saved the answers move to it at once (the
-// switch in Settings, Keys is what was missing: a person pasted a key and publik still answered).
-// With none, Settings opens at Keys, and the key pasted there takes over by itself.
-const OWN_KEY_NOW = 'Your own key answers now. Ask again.';
-const OWN_KEY_PASTE = 'Paste a key in Settings, Keys. A free Gemini key works. Nūs switches to it by itself.';
-function publikOwnKey() {
-  let r = 'no';
-  try { if (hooks.publikOwnKey) r = String(hooks.publikOwnKey() || 'no'); } catch (e) { console.log('[publik] own key failed: ' + e.message); }
-  routeLog('publik: own key from the paywall, ' + r);
-  if (r === 'switched') { flash(OWN_KEY_NOW, 4500); return r; }
-  if (typeof hooks.showSettings === 'function') hooks.showSettings('keys'); else if (hooks.showDesktop) hooks.showDesktop();
-  flash(OWN_KEY_PASTE, 7000);
-  return r;
-}
-// The person's own key or Claude Code is what failed (quota, credit, refused, nothing set up) and
-// this computer is signed in with publik: one button moves the answers to publik (0.1.22).
-function publikSwitchAction(provider, e) {
-  try {
-    if (!require('./src/publik').canSwitch()) return [];
-    return require('./src/ask-error').ownKeyStuck(provider, e) ? [{ id: 'publik-switch', label: 'Switch to publik' }] : [];
-  } catch (_) { return []; }
-}
-function publikSwitch() {
-  let ok = false;
-  try {
-    if (hooks.publikSwitch) ok = hooks.publikSwitch() === true;
-    else { const p = require('./src/publik'); if (p.canSwitch()) { p.setChoice('publik'); ok = p.choice() === 'publik'; } }
-  } catch (e) { console.log('[publik] switch failed: ' + e.message); }
-  routeLog('publik: switch from an error bubble, ' + (ok ? 'done' : 'not done'));
-  flash(ok ? 'Switched to publik. Ask again.' : 'I could not switch. Open Settings, Keys to change who answers.', 4500);
-}
-function feedbackAction(id) {
-  const fb = hooks.feedback;
-  if (!fb) return;
-  const done = () => guideDismiss('feedback');
-  const thanks = () => flash('Thanks. Pranav reads every one.', 3500);
-  const why = { 'fb-why-wrong': 'wrong', 'fb-why-slow': 'slow', 'fb-why-misheard': 'misheard', 'fb-why-other': 'other' }[id];
-  if (id === 'fb-down') {
-    feedbackBubble('quick one', 'What went wrong?', [{ id: 'fb-why-wrong', label: 'Wrong answer' }, { id: 'fb-why-slow', label: 'Too slow' }, { id: 'fb-why-misheard', label: 'Misunderstood me' }, { id: 'fb-why-other', label: 'Something else' }]);
-    return;
-  }
-  done();
-  if (id === 'fb-up') { fb.reaction('up').catch(() => {}); thanks(); }
-  else if (why) { fb.reaction('down', why).catch(() => {}); if (why === 'other') openTell(); else flash('Thanks. Say "tell Pranav" and the rest any time.', 4500); }
-  else if (id === 'fb-never') { fb.never(); flash('Got it. No more questions.', 3000); }
-  else if (id === 'fb-tell') openTell();
-  else if (id === 'fb-good') { fb.checkinGood().catch(() => {}); thanks(); }
-  else if (id === 'fb-week') { if (freeWeekUrl) shell.openExternal(freeWeekUrl).catch(() => {}); fb.thanksOpened().catch(() => {}); }
-  else if (id === 'fb-error') { const line = lastFailure; lastFailure = ''; if (line) fb.submit({ message: 'Could not answer: ' + line, collector: 'error', kind: 'bug', mode: 'text' }).then(r => flash(r && r.delivered ? 'Sent to Pranav. Thank you.' : 'Saved. It goes to Pranav as soon as Nūs can reach him.', 3500)).catch(() => {}); }
-  else if (id === 'fb-send' && pendingTell) { const t = pendingTell; pendingTell = ''; sendTell(t, 'tell'); }
-}
 const askModeFor = (source) => (source === 'voice' ? 'voice' : 'text');
-// The "no AI set up yet" bubble: an ask that could not be answered, and the
-// key prompt a new install saw. Both are leak-map rows, nothing more.
-function noteNoProvider(mode, feature) {
-  noteAsk(mode, feature, 'no_provider');
-  noteStep('key_prompt_seen');
-}
-function noteStep(step, extra) {
-  if (typeof hooks.onStep !== 'function') return;
-  try { hooks.onStep(step, extra); } catch (_) { /* stats never break anything */ }
-}
-// A long-running mode (guide, Hands, focus guard) started: the host returns a
-// stopper that reports how many seconds it ran. Nothing about what it did.
-function noteFeatureStart(feature) {
-  if (typeof hooks.onFeature !== 'function') return () => {};
-  try { const stop = hooks.onFeature(feature); return typeof stop === 'function' ? stop : () => {}; } catch (_) { return () => {}; }
-}
-const featureTimers = {};
-function featureBegin(feature) { featureEnd(feature); featureTimers[feature] = noteFeatureStart(feature); }
-function featureEnd(feature) { const stop = featureTimers[feature]; featureTimers[feature] = null; if (stop) { try { stop(); } catch (_) { /* never breaks a feature */ } } }
 
 async function runFeature(mode, userText) {
   if (state.busy) { send('llm:busy', {}); return; }
@@ -2302,19 +1938,18 @@ async function runFeature(mode, userText) {
   const settings = store.getSettings();
 
   // The guide mode answers "what should I do" from the semester snapshot.
-  // With no provider key (or provider-sharing off) it renders locally: the
+  // With provider-sharing off it renders locally: the
   // ranked next_moves ARE the answer, no model required.
   if (mode === 'guide') {
     const snapshot = desktopSnapshot();
-    const llm = createLLM(settings);
-    const useProvider = llm.ready && settings.shareNusContextWithProvider === true;
+    const useProvider = settings.shareNusContextWithProvider === true;
     if (!useProvider) {
       send('llm:start', { userBubble: userText || 'What should I do?', small: false });
       if (!snapshot) {
         send('llm:error', { message: STANDALONE ? 'I have no plan source yet. Say a command, or ask me something.' : 'Open the Nūs desktop app once so I can see your semester.' });
         return;
       }
-      noteAsk('guide', 'plan');
+      noteAsk();
       if (STANDALONE) {
         const local = ['Your Companion remembers:',
           (snapshot.routines || []).length + ' routines: ' + (snapshot.routines || []).map(r => r.name).join(', '),
@@ -2355,16 +1990,15 @@ async function runFeature(mode, userText) {
   state.busy = true;
   notifyDesktopState();
   try {
-    const llm = createLLM(settings);
+    const llm = planLlm();
     const userBubble = def.userBubble !== null ? def.userBubble : (mode === 'ask' || mode === 'spar' ? userText : null);
     send('llm:start', { userBubble, small: !!def.small });
 
     if (!llm.ready) {
-      send('llm:error', { message: STANDALONE ? NO_KEY_COPY : 'Add your ' + settings.provider + ' API key in Settings (gear icon) to start. Model: ' + (llm.model || 'unset') + '.' });
-      noteNoProvider(mode === 'guide' ? 'guide' : 'text', mode === 'guide' ? 'plan' : 'chat');
+      send('llm:error', { message: NO_AI_COPY });
       return;
     }
-    noteAsk(mode === 'guide' ? 'guide' : 'text', mode === 'guide' ? 'plan' : 'chat');
+    noteAsk();
 
     let imageDataUrl = null;
     if (def.needsScreen) {
@@ -2416,11 +2050,11 @@ async function runFeature(mode, userText) {
       hooks.onMessage(sessionId, { channel: 'you', text: userText.trim(), ts: Date.now(), mode });
     }
 
-    const fullText = await llm.stream({
+    const fullText = await llm.complete({
       system,
       turns,
       imageDataUrl,
-      onToken: (t) => send('llm:token', { text: t })
+      onDelta: (t) => send('llm:token', { text: t })
     });
 
     if (def.multiTurn && fullText) {
@@ -2442,69 +2076,9 @@ async function runFeature(mode, userText) {
     }
     send('llm:done', {});
   } catch (e) {
-    console.log('[llm] ' + (settings.provider || '') + ' failed: ' + (e && e.message ? e.message : String(e)));
-    send('llm:error', { message: plainAskError(settings.provider, e) });
-  } finally {
-    state.busy = false;
-    notifyDesktopState();
-  }
-}
-
-// -------- deep vault query --------
-function deepQuery(text) {
-  const settings = store.getSettings();
-  const target = settings.deepQueryUrl;
-  return new Promise((resolve) => {
-    if (!target || !text || !text.trim()) {
-      return resolve({ ok: false, error: 'Nothing to ask, or no deep-query URL set.' });
-    }
-    let url;
-    try { url = new URL(target); } catch (_) {
-      return resolve({ ok: false, error: 'Deep-query URL is not valid: ' + target });
-    }
-    const body = JSON.stringify({ text: text, voice: false, fast: false });
-    const lib = url.protocol === 'https:' ? https : http;
-    const req = lib.request({
-      hostname: url.hostname,
-      port: url.port,
-      path: url.pathname,
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) },
-      timeout: 120000
-    }, (res) => {
-      let out = '';
-      res.on('data', (c) => { out += c; });
-      res.on('end', () => {
-        try {
-          const parsed = JSON.parse(out);
-          if (parsed.reply) return resolve({ ok: true, reply: parsed.reply });
-          resolve({ ok: false, error: parsed.error || 'Your Nūs vault server returned no reply.' });
-        } catch (_) {
-          resolve({ ok: false, error: 'Could not parse the Nūs vault server response.' });
-        }
-      });
-    });
-    req.on('timeout', () => { req.destroy(); resolve({ ok: false, error: 'Deep query timed out.' }); });
-    req.on('error', (e) => resolve({
-      ok: false,
-      error: 'Nūs vault server unreachable at ' + target + ' (' + e.message + '). Start your vault server and try again.'
-    }));
-    req.write(body);
-    req.end();
-  });
-}
-
-async function runDeepQuery(text) {
-  if (state.busy) return;
-  state.busy = true;
-  notifyDesktopState();
-  send('llm:start', { userBubble: text || 'Ask the vault', small: false });
-  send('llm:token', { text: '_Asking the full vault, this takes 15 to 30 seconds..._\n\n' });
-  try {
-    const res = await deepQuery(text);
-    if (res.ok) send('llm:token', { text: res.reply });
-    else send('llm:error', { message: res.error });
-    send('llm:done', {});
+    if (wasStopped(e)) { send('llm:done', {}); return; }
+    console.log('[llm] failed: ' + (e && e.message ? e.message : String(e)));
+    send('llm:error', { message: plainAskError(e) });
   } finally {
     state.busy = false;
     notifyDesktopState();
@@ -2609,9 +2183,45 @@ function forceShow() {
   return companionStatus();
 }
 
-// Panic key: stop listening and vanish in one stroke.
+// -------- stop --------
+// One stop for everything: the button beside the Knot, "stop", the hide-now
+// key, Pause, Off and quitting all come here. It ends what is running and what
+// is waiting to run, and nothing that began before it may speak, click or ask
+// the plan again: every ask remembers the stopSeq it started under.
+let stopSeq = 0;
+function stopEverything(why) {
+  stopSeq++;
+  routeLog('stop everything: ' + why);
+  const quietly = (what, fn) => { try { fn(); } catch (e) { routeLog('stop: ' + what + ': ' + e.message); } };
+  quietly('answers', () => { if (hooks.stopAnswers) hooks.stopAnswers(); });
+  quietly('speech', () => hushSpeech(why));
+  quietly('talk key', () => pttCancel());
+  quietly('dictation', () => { dict.n++; dictStop('cancel'); });
+  quietly('hands', () => { if (tour) tour.handsAbort = true; stopHands(why); });
+  quietly('tasks', () => { if (tasks) for (const t of tasks.list()) if (['queued', 'preparing', 'running', 'verifying', 'needs_input'].includes(t.state)) tasks.cancel(t.id, why).catch(() => {}); });
+  quietly('routine', () => { clearTimeout(rtRoutineTimer); rtRoutineTimer = null; rtRoutineRun++; rtRoutineLiveUntil = 0; });
+  quietly('greeting', () => { clearTimeout(greetTimer); greetTimer = null; if (rtShowing) rtEnd('dismissed'); if (activeNudge) endNudge(why); });
+  quietly('assignment', () => { if (assignment && (assignment.isOn() || assignment.showing())) assignmentOff(); });
+  quietly('guide', () => { if (guide && guide.active()) guide.dismiss(why); guideDismiss(why); });
+  quietly('capture', () => setCapturing(false));
+  if (!tour) restoreKnotState();
+}
+// The talk key let go without sending: what was said is dropped, not written down.
+function pttCancel() {
+  stopMacReleaseWatch();
+  ptt.finals = 0; ptt.heldText = null;
+  if (!ptt.held) return;
+  ptt.held = false;
+  clearTimeout(ptt.timer);
+  ptt.timer = null;
+  ptt.chunks = [];
+  if (ptt.streaming) { ptt.streaming = false; getListener().reset(); }
+  send('ptt:state', { held: false });
+}
+
+// Hide now: stop everything and vanish in one stroke.
 function panicHide() {
-  setCapturing(false);
+  stopEverything('hide now');
   if (win && !win.isDestroyed() && win.isVisible()) { win.hide(); hiddenNote('Ctrl+Shift+X'); }
   const settings = store.getSettings();
   if (settings.stealth === true) destroyTray();
@@ -2629,6 +2239,7 @@ function toggleKnot() {
 function companionStatus() {
   return {
     running: Boolean(win && !win.isDestroyed()),
+    pausedUntil: Number(store.getSettings().pausedUntil) || 0,
     visible: Boolean(win && !win.isDestroyed() && win.isVisible()),
     capturing: state.capturing,
     busy: Boolean(state.busy),
@@ -2643,35 +2254,73 @@ function companionStatus() {
     walkthroughs: walkthroughs ? walkthroughs.list().length : 0,
     nudge: activeNudge ? activeNudge.key : null,
     ptt: { accelerator: ptt.accelerator, held: ptt.held, fallbacks: PTT_FALLBACKS },
-    reflex: { key: jev.ready(), keySource: jev.keySource(), started: reflexStarted },
+    reflex: { started: reflexStarted },
     voice: { whisper: !!findWhisper(app.getPath('userData')).exe, model: !!findWhisper(app.getPath('userData')).model, providers: createSTT(store.getSettings()).providers },
   };
 }
 
-// Remove the Companion entirely: capture stops, the hotkeys are released back
-// to the OS, the tray icon and overlay window go away, and the choice is
-// remembered so it does not return on the next launch. Nothing else about Nus
-// is affected, and the desktop Knot pane can bring it back.
+// -------- off, pause and on --------
+// Off means off: everything stops, the plan is not asked, the keys go back to
+// the computer, reminders and watches hold still and the Knot leaves the
+// screen. The choice outlasts a restart. The menu bar icon stays, because it
+// is the way back.
 function disableCompanion() {
-  setCapturing(false);
-  store.setSettings({ companionEnabled: false });
+  stopEverything('off');
+  store.setSettings({ companionEnabled: false, pausedUntil: 0 });
+  if (hooks.setAnswersEnabled) hooks.setAnswersEnabled(false);
+  clearInterval(pauseTimer); pauseTimer = null;
   try { globalShortcut.unregisterAll(); } catch {}
   registeredAssistShortcut = null;
+  ptt.accelerator = null;
   harness.esc = false;
+  if (tour) { const T = tour; tour = null; if (T.perms) { try { tourPermsStop(); } catch (_) { /* no card */ } } }
+  if (focusGuard && focusGuard.active()) focusGuard.stop('off');
+  if (reminders) reminders.stop();
+  if (importWatcher) importWatcher.stop();
   stopCursorProbe();
   stopBackdropWatch();
   stopProbe();
   stopProactive();
-  destroyTray();
   if (touchPad) touchPad.close();
   if (win && !win.isDestroyed()) win.destroy();
   win = null;
+  if (!tray) createTray();
+  updateTrayMenu();
   notifyDesktopState();
   return companionStatus();
 }
 
 function enableCompanion() {
-  store.setSettings({ companionEnabled: true });
+  store.setSettings({ companionEnabled: true, pausedUntil: 0 });
+  clearInterval(pauseTimer); pauseTimer = null;
+  startCompanion();
+  notifyDesktopState();
+  return companionStatus();
+}
+
+// Pause is Off with a way back by itself. The time is checked against the
+// clock, not counted down, so a laptop that slept through it comes back right.
+const PAUSE_MS = 60 * 60 * 1000;
+let pauseTimer = null;
+function pauseCompanion(ms) {
+  disableCompanion();
+  store.setSettings({ pausedUntil: Date.now() + (ms || PAUSE_MS) });
+  watchPause();
+  updateTrayMenu();
+  notifyDesktopState();
+  return companionStatus();
+}
+function watchPause() {
+  clearInterval(pauseTimer);
+  pauseTimer = setInterval(() => { if (Date.now() >= Number(store.getSettings().pausedUntil || 0)) enableCompanion(); }, 15000);
+  if (pauseTimer.unref) pauseTimer.unref();
+}
+
+// Everything that runs while the Companion is on, started at launch and again
+// when it is turned back on.
+let bootedOnce = false;
+function startCompanion() {
+  if (hooks.setAnswersEnabled) hooks.setAnswersEnabled(true);
   if (!win || win.isDestroyed()) createOverlayWindow();
   else showOverlayWindow();
   registerShortcuts();
@@ -2681,9 +2330,30 @@ function enableCompanion() {
   startProbe();
   startBackdropWatch();
   startProactive();
-  notifyDesktopState();
-  return companionStatus();
+  getReminders().start();
+  const smoke = process.argv.includes('--smoke');
+  if (bootedOnce) { if (!smoke) getImportWatcher().start(); return; }
+  bootedOnce = true;
+  // The task system's boot: what the last run left mid-flight is marked now.
+  try { if (tasksOn()) getTasks(); else compactTasksOff(); } catch (e) { tasksLog('boot failed: ' + e.message); }
+  // --vault=<folder> once on the command line sets the notes folder (the same
+  // setting Home's "Choose notes folder" writes). Then its index is built in
+  // the background, so the first notes ask does not wait for it.
+  { const flag = process.argv.find((a) => a.startsWith('--vault=')); const dir = flag ? flag.slice(8).replace(/^"|"$/g, '') : ''; try { if (dir && fs.statSync(dir).isDirectory()) { store.setSettings({ vaultPath: path.resolve(dir) }); console.log('[recall] notes folder set to ' + path.resolve(dir)); } } catch (e) { console.log('[recall] --vault ignored: ' + e.message); } }
+  if (vaultRoot() && !smoke) setTimeout(() => { if (isOn()) getVault().ensure(); }, 20000);
+  // The chat index, its vectors and the model loaded, and any passages
+  // without vectors embedded; the export watcher on. Never in a smoke run.
+  if (!smoke) {
+    setTimeout(() => { if (isOn()) getChats().warm().then(embedChats).catch((e) => console.log('[recall] warm: ' + e.message)); }, 25000);
+    getImportWatcher().start();
+  }
+  // NUS_ASSIGNMENT=1: start already following. No first read: whatever is in
+  // front at launch is rarely the assignment.
+  if (process.env.NUS_ASSIGNMENT === '1') setTimeout(() => { assignmentOn('typed', { solve: false }).catch((e) => console.log('[assignment] ' + e.message)); }, 5000);
 }
+// The dashboard stays open while the app is off; its buttons that would act on the screen say so.
+function needOn() { if (!isOn()) throw new Error('Just Click is off. Turn it on first.'); }
+function isOn() { return store.getSettings().companionEnabled !== false; }
 
 function notifyDesktopState() {
   if (hooks.onStateChange) hooks.onStateChange(companionStatus());
@@ -2694,8 +2364,26 @@ function notifyDesktopState() {
 function islandOn() { return store.getSettings().knotIsland === true || process.env.NUS_ISLAND === '1'; }
 function updateTrayMenu() {
   if (!tray) return;
+  if (!isOn()) {
+    const until = Number(store.getSettings().pausedUntil) || 0;
+    const back = until ? new Date(until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+    tray.setContextMenu(Menu.buildFromTemplate([
+      { label: back ? 'Paused until ' + back : 'Just Click is off', enabled: false },
+      { label: 'Turn on Just Click', click: enableCompanion },
+      ...(back ? [{ label: 'Turn off until I turn it on', click: disableCompanion }] : []),
+      { type: 'separator' },
+      { label: 'Open the dashboard', click: () => { if (hooks.showDesktop) hooks.showDesktop(); } },
+      { label: 'Quit Just Click', click: () => app.quit() },
+    ]));
+    tray.setToolTip(back ? 'Just Click, paused until ' + back : 'Just Click, off');
+    return;
+  }
   const visible = win && !win.isDestroyed() && win.isVisible();
   tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Turn off Just Click', click: disableCompanion },
+    { label: 'Pause for an hour', click: () => pauseCompanion() },
+    { label: 'Stop what it is doing', click: () => stopEverything('menu') },
+    { type: 'separator' },
     { label: visible ? 'Hide overlay' : 'Show overlay', click: toggleOverlay },
     // Meeting capture is a desktop feature; the standalone tray never offers it.
     ...(STANDALONE ? [] : [{ label: state.capturing ? 'Stop listening' : 'Start listening', click: () => { setCapturing(!state.capturing); } }]),
@@ -2714,10 +2402,9 @@ function updateTrayMenu() {
     ...(IS_MAC ? [{ label: 'Screen and microphone access', click: () => permsOpen() }] : []),
     { label: 'Hidden from screen sharing', type: 'checkbox', checked: captureHidden(), enabled: !(process.env.JARVIS_NO_PROTECT || process.env.NUS_NO_PROTECT), click: () => applySettingsPatch({ hideFromCapture: !captureHidden() }) },
     { label: 'Open the dashboard', click: () => { if (hooks.showDesktop) hooks.showDesktop(); } },
-    { label: 'My Nūs' + trayStreakWords(' (', ')'), click: () => { noteHook('used', 'my_nus'); if (typeof hooks.showMyNus === 'function') hooks.showMyNus(); } },
-    ...(hooks.feedback ? [{ label: 'Send feedback to Pranav...', click: () => (hooks.showFeedback ? hooks.showFeedback() : openTell()) }] : []),
+    { label: 'My Nūs' + trayStreakWords(' (', ')'), click: () => { if (typeof hooks.showMyNus === 'function') hooks.showMyNus(); } },
     { type: 'separator' },
-    { label: 'Quit Nūs', click: () => userQuit() },
+    { label: 'Quit Nūs', click: () => app.quit() },
   ]));
   tray.setToolTip(`Nūs Companion, ${visible ? 'on screen' : 'hidden'}${trayStreakWords(', ', '')}, ${captureHidden() ? 'hidden from' : 'visible in'} screen shares (${HOTKEY_MOD}+Shift+Space)`);
 }
@@ -2737,7 +2424,8 @@ function createTray() {
     const iconPath = path.join(__dirname, 'tray-icon.png');
     const icon = IS_MAC ? nativeImage.createFromPath(iconPath).resize({ width: 18, height: 18 }) : iconPath;
     tray = new Tray(icon);
-    tray.on('click', () => { noteEngaged(); toggleOverlay(); });
+    // Off, a click only opens the menu: the way back on is a choice, not a slip.
+    tray.on('click', () => { if (!isOn()) return; noteEngaged(); toggleOverlay(); });
     updateTrayMenu();
   } catch (e) {
     console.log('[nus] tray unavailable:', e.message);
@@ -2787,10 +2475,6 @@ function overlayPatch(patch) {
     if (OVERLAY_BOOLEANS.has(key) && typeof value === 'boolean') clean[key] = value;
     else if (OVERLAY_STRINGS.has(key) && typeof value === 'string' && value.length <= 4096) clean[key] = value;
     else if (key === 'knotCorner' && KNOT_CORNERS.has(value)) clean[key] = value;
-    else if (key === 'apiKeys' && value && typeof value === 'object') {
-      clean.apiKeys = {};
-      for (const k of ['typesafe', 'gemini', 'anthropic', 'openai', 'nvidia']) if (typeof value[k] === 'string' && value[k].length <= 4096) clean.apiKeys[k] = value[k].trim();
-    }
   }
   return clean;
 }
@@ -2813,7 +2497,6 @@ function applySettingsPatch(patch) {
   if (patch && Object.prototype.hasOwnProperty.call(patch, 'speechModel')) { try { getParakeet().settingChanged(); } catch (_) { /* whisper answers */ } }
   // The dictation switch: the probe starts or stops watching the Win keys at once.
   if (patch && Object.prototype.hasOwnProperty.call(patch, 'dictation')) { applyProbeBase(); routeLog('dictation ' + (dictationOn() ? 'on' : 'off') + ' (' + dictWhy() + ')'); }
-  jev.configure({ apiKey: s.apiKeys && s.apiKeys.typesafe });
   if (STANDALONE) {
     const nextOpenMic = s.openMic ?? (process.env.NUS_REFLEX_OPENMIC === '1');
     if (nextOpenMic !== OPEN_MIC && ptt.held) pttStop('settings');
@@ -2878,13 +2561,9 @@ function registerIpc() {
     if (hooks.startDesktopTour) hooks.startDesktopTour();
     return { ok: true };
   });
-  companionIpc.handle('companion:ai:ready', () => {
-    const settings = store.getSettings();
-    const llm = createLLM(settings);
-    if (!llm.ready) noteStep('key_prompt_seen');
-    return llm.ready
-      ? { ok: true }
-      : { ok: false, message: STANDALONE ? NO_KEY_COPY : 'Add your ' + settings.provider + ' API key in Settings (gear icon) to start. Model: ' + (llm.model || 'unset') + '.' };
+  companionIpc.handle('companion:ai:ready', async () => {
+    const ai = typeof hooks.tourAi === 'function' ? await hooks.tourAi() : { cli: true };
+    return ai.cli ? { ok: true } : { ok: false, message: NO_AI_COPY };
   });
   // The gear and Ctrl+, open the Companion window's Settings in standalone:
   // one place for keys, with the checklist that tests them.
@@ -2903,7 +2582,6 @@ function registerIpc() {
     send('spar:state', { active: false });
     return { active: false };
   });
-  companionIpc.handle('companion:deep:query', (_e, text) => runDeepQuery(text));
   companionIpc.on('companion:ask', (_e, payload) => runFeature(payload.mode, payload.text));
   companionIpc.on('companion:mic:pcm', (_e, arrayBuffer) => { if (state.capturing) buffers.you.push(Buffer.from(arrayBuffer)); });
   companionIpc.on('companion:ptt:pcm', (_e, arrayBuffer) => {
@@ -2979,12 +2657,11 @@ function registerIpc() {
     if (guide && guide.active()) guide.dismiss(reason);
     else guideDismiss(reason);
   });
+  companionIpc.on('companion:stop', () => stopEverything('button'));
   companionIpc.on('companion:guide:warm', () => warmGuideBrain());
-  // After OK on an answer: a feedback prompt, if one is due (at most one a day).
   companionIpc.on('companion:guide:dismiss', (_e, p) => {
     if (rtShowing) rtEnd('dismissed');
     if (rtAutostartPending || rtMilestonePending) setTimeout(rtTryAfterWin, 900);
-    maybeAskFeedback(p && p.reason);
   });
   // The Knot's own voice: a line in, Int16 samples back; the renderer plays them in order.
   // The short lines (acknowledgements, small talk, hello) come from the
@@ -3018,15 +2695,10 @@ function registerIpc() {
     if (p && p.action === 'notch-list' && IS_MAC) { send('notch:list', notchListPayload()); return; }
     // The options menu's two rows that are not settings.
     if (p && p.action === 'menu-dashboard') { if (hooks.showDesktop) hooks.showDesktop(); return; }
-    if (p && p.action === 'menu-quit') { userQuit(); return; }
+    if (p && p.action === 'menu-quit') { app.quit(); return; }
     if (p && p.action === 'open' && activeNudge) { if (hooks.showDesktop) hooks.showDesktop(); endNudge('open'); return; }
     if (p && p.action === 'notnow' && activeNudge) { endNudge('notnow'); return; }
     if (p && p.action === 'walk' && selection) { walkFromSelection(); return; }
-    if (p && p.action === 'publik-topup') { if (publikTopUp) shell.openExternal(publikTopUp).catch(() => {}); return; }
-    if (p && p.action === 'publik-switch') { publikSwitch(); return; }
-    if (p && p.action === 'publik-own-key') { publikOwnKey(); return; }
-    if (p && p.action && /^fb-/.test(String(p.action))) { feedbackAction(String(p.action)); return; }
-    if (p && p.action && /^nt-/.test(String(p.action))) { channelAction(String(p.action)); return; }
     if (p && p.action && /^rt-/.test(String(p.action))) { retentionAction(String(p.action)); return; }
     if (p && p.action && /^solve-/.test(String(p.action))) { if (assignment) assignment.action(String(p.action)); return; }
     // Hands: the card's buttons, and OK or Esc on its bubbles while it runs.
@@ -3042,10 +2714,6 @@ function registerIpc() {
     if (p && p.action === 'copy-rewrite') { if (lastRewrite) { clipboard.writeText(lastRewrite); flash('Copied.', 1800); } guideDismiss('copied'); return; }
     if (p && p.action) { if (guide) guide.onAction(String(p.action)); return; }
     if (p && p.text && p.text.trim()) {
-      // The contact card's line: an email address for Pranav's updates list. It stops here.
-      if (p.contact === true) { contactGive(String(p.text).slice(0, 200), 'knot').catch(() => {}); return; }
-      // "Tell Pranav ...", or the Tell Pranav line: a note to the founder.
-      if (tellIntercept(p.text, p.feedback === true)) return;
       // "Move to the top left": the Knot itself is being sent somewhere.
       { const sc = selfCommands(p.text, splitClauses); if (sc && !sc.rest) { runSelfCommands(sc.cmds); return; } }
       // "Keep me off reels for 20 minutes": the focus guard, typed.
@@ -3345,7 +3013,7 @@ function getReflex() {
         // the time to the first word is on record next to the model asks.
         if (!f.early && reflexTurn && lastAck && lastAck.press === ptt.press && !lastAck.used) {
           const a = takeAck();
-          getLedger().record({ feature: 'reflex', provider: jev.ready() ? 'jev' : 'rules', outcome: f.ok ? 'ok' : 'error', ms: f.totalMs, timings: { ack: a.ms, first_speech: a.ms, jev: f.jevMs }, note: f.intent + (a ? ' / ' + a.line : '') });
+          getLedger().record({ feature: 'reflex', provider: 'rules', outcome: f.ok ? 'ok' : 'error', ms: f.totalMs, timings: { ack: a.ms, first_speech: a.ms, jev: f.jevMs }, note: f.intent + (a ? ' / ' + a.line : '') });
         }
         // The chip says what happened, in words. Confidence and timing stay in
         // the log (reflex/index.js prints them), never on the person's screen.
@@ -3400,8 +3068,6 @@ function getFocusGuard() {
           send('focus:guard', { phase: 'hop', rect });
           return;
         }
-        if (ev.type === 'start') featureBegin('focus_guard');
-        if (ev.type === 'end' || ev.type === 'reopen') featureEnd('focus_guard');
         // Hands was working in the tab that just closed: it stops, and does not open it again.
         if (ev.type === 'closed' && agent && agent.active()) agent.refuse(focusGuard.refuse(ev.feed) || ev.text);
         // A feed kept away, for My Nus (on this computer only).
@@ -3448,7 +3114,7 @@ function handleFocusCommand(cmd, source) {
   if (!probeReady()) { flash('I cannot see your windows right now. Try again in a moment.', 4000); return true; }
   if (s.focusGuard !== true) applySettingsPatch({ focusGuard: true });
   const r = g.start(cmd);
-  if (r.ok) { noteAsk('guide', 'focus_guard'); noteWin('focus_guard'); }
+  if (r.ok) { noteAsk(); noteWin('focus_guard'); }
   console.log('[focus] ' + (source || 'typed') + ' -> ' + JSON.stringify(cmd) + ' ' + (r.ok ? 'on' : 'refused'));
   return true;
 }
@@ -3539,30 +3205,14 @@ function getGuideWatcher() {
 // Haiku 4.5 wrote 700 to 2,700 output tokens of prose before its JSON (8 to
 // 26 s of API time); Sonnet 5 answered in 48 tokens (1.8 s, one turn). So the
 // fallback pins Sonnet 5 and trims the CLI's startup instead (ai.js
-// FAST_CLI_ARGS). NUS_GUIDE_MODEL overrides it; a Gemini key in the Companion
-// settings skips the CLI entirely (2 to 4 s).
+// FAST_CLI_ARGS). NUS_GUIDE_MODEL overrides it.
 const GUIDE_FAST_MODEL = process.env.NUS_GUIDE_MODEL || 'claude-sonnet-5';
-// NUS_GUIDE_PROVIDER=claude: ignore the Companion's own key and always guide
-// through the desktop's Claude (Pranav, 2026-09-15: Gemini 3.6 Flash was
-// returning empty replies and then 503s minutes before a take).
-const FORCE_CLAUDE_GUIDE = process.env.NUS_GUIDE_PROVIDER === 'claude';
 // 1568 is the longest edge Anthropic keeps (bigger is resized before the model
 // sees it) and far above Gemini's 768 px tiles, so the old 2560 px PNG bought
 // no accuracy, only a multi-MB upload and a main-thread encode. The worker
 // produces a JPEG at this size (src/guide/capture-model.js).
 const GUIDE_CAPTURE_MAXSIDE = Number(process.env.NUS_GUIDE_MAXSIDE) || 1568;
 const GUIDE_CAPTURE_QUALITY = Number(process.env.NUS_GUIDE_JPEG_QUALITY) || 80;
-// A stuck or overloaded call must not be the whole wait: after GUIDE_HEDGE_MS
-// the same request goes out again and the first good answer wins (src/guide/
-// hedge.js). Only on a real stall (9 s), once, and never after a quota error: the
-// free Gemini tier is 20 requests a day. Own-key providers only; a second Claude
-// Code process is not cheap.
-// NUS_GUIDE_HEDGE_MS=0 turns it off.
-const GUIDE_HEDGE_MS = process.env.NUS_GUIDE_HEDGE_MS != null ? Number(process.env.NUS_GUIDE_HEDGE_MS) : 9000;
-function hedgeLlm(llm) {
-  if (!llm || !llm.ready || !(GUIDE_HEDGE_MS > 0)) return llm;
-  return Object.assign({}, llm, { complete: hedged((params) => llm.complete(params), { hedgeAfterMs: GUIDE_HEDGE_MS, log: (m) => console.log('[guide]', m) }) });
-}
 // Standalone: the app guide is part of the system prompt (constant, so a warm
 // process and the prompt cache both hold it). The person's folder reference
 // used to be appended to the system prompt on every step: up to 60k chars
@@ -3648,8 +3298,6 @@ let recallWarmedAt = 0;
 function warmRecallBrain() {
   if (Date.now() - recallWarmedAt < 30000 || typeof hooks.desktopWarm !== 'function') return;
   try {
-    const own = createLLM(store.getSettings());
-    if (own.ready && !FORCE_CLAUDE_GUIDE) return;
     recallWarmedAt = Date.now();
     Promise.resolve(hooks.desktopWarm({ model: GUIDE_FAST_MODEL, fast: true, system: guideSystemPrompt(answerSystem(ANSWER_SYSTEM)) })).catch(() => {});
   } catch (_) { /* warming never breaks an ask */ }
@@ -3674,7 +3322,7 @@ async function answerRecall(text, source, heardAt) {
     // A diary question counts as recall, a name no shipped build has sent since
     // 2026-11-16, so it can be told apart from a memory fact in the stats.
     const feat = r.kind === 'leftoff' || (r.kind === 'recent' && !vaultRoot()) ? 'recall' : 'memory';
-    noteAsk(askModeFor(source), feat);
+    noteAsk();
     noteWin(feat);
     const kicker = r.kind === 'brief' ? 'your brief' : r.kind === 'today' ? 'today' : r.kind === 'leftoff' ? 'where you left off' : r.kind === 'recent' && !vaultRoot() ? 'what you asked me' : 'your notes and chats';
     send('guide:bubble', { text: r.show, anchor: 'knot', task: 'ask', style: 'recall', kicker, actions: [{ id: 'dismiss', label: 'OK' }], sessionId: null, speak: voice ? r.say : undefined });
@@ -3929,7 +3577,7 @@ function getAgent() {
     ledger: getLedger(),
     // Esc stops it from any window while it runs, then is handed back. The
     // run is timed for the stats (seconds only) between the two calls.
-    onActive: (on) => { send('hands:state', { active: !!on, waiting: false }); if (on) { featureBegin('hands'); armEsc(); } else { featureEnd('hands'); if (!harness.active && !selection && !tasksPanelOpen) disarmEsc(); } },
+    onActive: (on) => { send('hands:state', { active: !!on, waiting: false }); if (on) { armEsc(); } else { if (!harness.active && !selection && !tasksPanelOpen) disarmEsc(); } },
     log: handsLog,
   });
   return agent;
@@ -3950,24 +3598,10 @@ function getLedger() {
       if (rec && !(rec.timings && rec.timings.first_sound != null)) { const n = takeNeutral(); if (n) rec = Object.assign({}, rec, { timings: Object.assign({}, rec.timings || {}, { first_sound: n.ms }) }); }
       const out = record(rec);
       if (rec && rec.outcome === 'ok') noteWin(rec.feature);
-      try { noteAskSpeed(rec); } catch (_) { /* stats never break an answer */ }
       return out;
     };
   }
   return ledger;
-}
-// How long an answered ask took, and how long since the ask before it in this run (stats
-// ask_speed, tenth edition): the ledger's own numbers, one row per ask, nothing of what was said.
-// A walkthrough and a Hands task count once, at their first step; a solve noticed by itself, a
-// drawing and a background task are not asks. Which rows count is decided in src/ask-speed.js
-// (askFromLedger), where it is tested by what it does.
-let lastSpeedAsk = null;
-function noteAskSpeed(rec) {
-  if (typeof hooks.onAskSpeed !== 'function') return;
-  const ask = askFromLedger(rec, lastSpeedAsk, Date.now());
-  if (!ask) return;
-  lastSpeedAsk = { feature: ask.feature, startedAt: ask.startedAt };
-  hooks.onAskSpeed({ feature: ask.feature, ms: ask.ms, gapMs: ask.gapMs });
 }
 // The task system (companion/src/tasks), behind the tasks switch: a journal
 // under companion/tasks on this machine, one
@@ -4171,7 +3805,7 @@ function continueProject(p, source, heardAt) {
   if (isFinished(p)) { routeLog('-> project finished: ' + p.id); projectReply(finishedLine(p), source); restoreKnotState(); return; }
   routeLog('-> project resumed: ' + p.id);
   sayAck('hands', source, heardAt);
-  noteAsk(askModeFor(source), 'hands');
+  noteAsk();
   showProjectWindows(p);
   const c = contextFor(p);
   submitHandsTask(resumeRequest(p), source, { goal: c.goal, project: { id: p.id, name: p.name }, context: { history: c.history } });
@@ -4297,8 +3931,6 @@ function warmGuideBrain() {
   try { const st = getVoice().status(); if (st.installed && st.voice !== 'system' && !st.ready) getVoice().warm(); } catch (_) { /* never breaks an ask */ }
   if (typeof hooks.desktopWarm !== 'function') return;
   try {
-    const own = createLLM(store.getSettings());
-    if (own.ready && !FORCE_CLAUDE_GUIDE) return;      // Gemini/OpenAI/own key answers the guide
     const { SYSTEM, PLAN_RULE } = require('./src/guide/pointing');
     const base = process.env.NUS_GUIDE_PLAN === 'inline' ? SYSTEM + '\n' + PLAN_RULE : SYSTEM;
     Promise.resolve(hooks.desktopWarm({ model: GUIDE_FAST_MODEL, fast: true, system: guideSystemPrompt(base) })).catch(() => {});
@@ -4311,43 +3943,39 @@ function warmGuideBrain() {
   warmRecallBrain();
 }
 let lastDesktopWarm = null;      // was the last Claude Code answer from a warm spare? (ledger)
-function guideLlm() {
-  const own = companionGuideContext(hedgeLlm(createLLM(store.getSettings())));
-  if (typeof hooks.desktopComplete !== 'function') return own;
-  if (own.ready && !FORCE_CLAUDE_GUIDE) return own;
-  return companionGuideContext({
-    ready: true,
-    provider: 'claude (desktop)',
+// The brain behind every answer: the person's own plan, through the host's one
+// door (src/ai.js). complete() streams through onDelta when the caller has one.
+// The screenshot rides along as an image block and the system prompt stays
+// separate, so a warm process already holds it. No capture touches the disk.
+function planLlm() {
+  const born = stopSeq;
+  return {
+    ready: typeof hooks.desktopComplete === 'function',
+    provider: 'claude-code',
     model: GUIDE_FAST_MODEL,
     warmHint: () => lastDesktopWarm,
-    // The screenshot rides along as an image block (src/claude-pool.js), the
-    // system prompt stays separate so a warm process already holds it. No
-    // capture file touches the disk unless NUS_GUIDE_DEBUG=1 asks for one.
-    async complete({ system, turns, imageDataUrl, onDelta, signal }) {
-      const ask = turns[turns.length - 1] ? turns[turns.length - 1].text : '';
-      const prompt = ask;
-      // NUS_GUIDE_DEBUG=1: keep the last prompt and screenshot for replaying a
-      // slow step from a shell (timing work, 2026-09-15).
-      if (process.env.NUS_GUIDE_DEBUG === '1') {
-        try {
-          const dbg = path.join(app.getPath('userData'), 'companion', 'debug');
-          fs.mkdirSync(dbg, { recursive: true });
-          fs.writeFileSync(path.join(dbg, 'last-guide-prompt.txt'), system + '\n\n' + prompt);
-          const raw = imageDataUrl ? dataUrlBytes(imageDataUrl) : null;
-          if (raw) fs.writeFileSync(path.join(dbg, 'last-guide.' + raw.ext), raw.bytes);
-        } catch (e) { console.log('[guide] debug dump failed:', e.message); }
-      }
-      const r = await hooks.desktopComplete(prompt, { model: GUIDE_FAST_MODEL, fast: true, system, image: imageDataUrl || undefined, onDelta, ...(signal ? { signal } : {}) });
+    async complete({ system, turns, imageDataUrl, onDelta, signal, model, effort }) {
+      const r = born !== stopSeq ? { error: 'aborted' } : await hooks.desktopComplete(conversationPrompt(turns), { model: model || GUIDE_FAST_MODEL, fast: true, effort, system, image: imageDataUrl || undefined, onDelta, signal });
       lastDesktopWarm = r && typeof r.warm === 'boolean' ? r.warm : null;
       if (!r || r.error) {
-        const code = r && r.error;
-        if (code === 'no_ai') throw new Error('no AI is set up. Paste a free Gemini key in the Companion settings, or sign in to Claude Code');
-        throw new Error(code + (r && r.detail ? ': ' + r.detail : ''));
+        const err = new Error(r ? r.error + (r.detail ? ': ' + r.detail : '') : 'no answer');
+        if (wasStopped(err)) err.name = 'AbortError';
+        throw err;
       }
       return r.text || '';
     },
-  });
+  };
 }
+// One process answers one prompt, so what was said before goes in as words.
+function conversationPrompt(turns) {
+  const all = turns || [], last = all[all.length - 1];
+  if (all.length < 2) return last ? last.text : '';
+  const earlier = all.slice(0, -1).map((t) => (t.role === 'assistant' ? 'You: ' : 'Person: ') + t.text).join('\n');
+  return 'Earlier in this conversation:\n' + earlier + '\n\nNow:\n' + last.text;
+}
+function guideLlm() { return companionGuideContext(planLlm()); }
+// "Stop", or the app switched off, ended this ask: nothing went wrong, so nothing is shown.
+function wasStopped(e) { return /^(aborted|off)\b/.test(String((e && e.message) || e || '')); }
 
 // -------- assignment mode: problem walkthroughs --------
 // "assignment mode" (typed, spoken, or NUS_ASSIGNMENT=1) follows the app the
@@ -4374,52 +4002,19 @@ const ASSIGNMENT_WATCH = process.env.NUS_ASSIGNMENT_WATCH === 'poll' ? 'poll' : 
 const ASSIGNMENT_PULSE_MS = 1000;
 const FRAME_W = 48, FRAME_H = 27;
 function capturesDir() { return path.join(app.getPath('userData'), 'companion', 'captures'); }
-function assignmentBudgetFile() { return process.env.NUS_ASSIGNMENT_BUDGET_FILE || path.join(app.getPath('userData'), 'companion', 'assignment-budget.json'); }
 
-// Same order as guideLlm: the Companion's own key when it has one (and Claude
-// was not forced), else the desktop's Claude with the screenshot as a file.
-// Which model a lane runs on. The lanes name Claude models (solve-lanes.js);
-// a Gemini or OpenAI key must map them onto its own tiers, or the request
-// goes out with a model the provider has never heard of (a 404 for every
-// Gemini-key user until 2026-09-30).
+// Which model a lane runs on (solve-lanes.js).
 function solveModelFor(lane, req) {
-  const settings = store.getSettings();
-  const own = createLLM(settings);
-  const usesOwn = own.ready && (!FORCE_CLAUDE_GUIDE || typeof hooks.desktopComplete !== 'function');
-  if (usesOwn && own.provider !== 'anthropic') {
-    const tiers = settings.models[own.provider] || {};
-    return (lane === 'fast' ? tiers.fast : tiers.smart) || own.model;
-  }
   if (req && req.model) return req.model;
   return lane === 'fast' ? (process.env.NUS_ASSIGNMENT_FAST_MODEL || 'claude-sonnet-5') : SOLVE_MODEL;
 }
 function solveLlm() {
-  const settings = store.getSettings();
-  const own = createLLM(settings);
-  if (own.ready && (!FORCE_CLAUDE_GUIDE || typeof hooks.desktopComplete !== 'function')) {
-    const claude = own.provider === 'anthropic';
-    const model = !claude ? undefined : process.env.NUS_SOLVE_MODEL || (process.env.NUS_COMPANION_CLAUDE_API === '1' ? own.model : ((settings.models.anthropic || {}).smart || own.model));
-    return { ready: true, provider: own.provider, complete: (req) => own.stream({ system: req.system, turns: [{ role: 'user', text: req.text }], imageDataUrl: req.cap.dataUrl, json: true, maxTokens: req.maxTokens || 8000, model: claude ? req.model || model : solveModelFor(req.lane || 'checker', req), effort: claude ? req.effort || SOLVE_EFFORT : undefined, onToken: req.onToken || (() => {}), onUsage: req.onUsage, signal: req.signal, assignment: !!req.lane }) };
-  }
-  if (typeof hooks.desktopComplete !== 'function') return own;
-  return {
-    ready: true,
-    provider: 'claude (desktop)',
-    async complete({ system, text, cap, model, effort, maxTokens, onToken }) {
-      fs.mkdirSync(capturesDir(), { recursive: true });
-      const file = path.join(capturesDir(), 'solve-' + Date.now() + '.jpg');
-      fs.writeFileSync(file, cap.jpeg);
-      const prompt = system + '\n\nThe screenshot of the student\'s screen is the image file at: ' + file + '\nRead that image file first with your file reading tool, then answer.\n\n' + text + '\n\nReply with the JSON object only.';
-      try {
-        const r = await hooks.desktopComplete(prompt, { model: model || SOLVE_MODEL, fast: true, effort: effort || SOLVE_EFFORT, maxTokens, imagePath: file });
-        if (!r || r.error) throw new Error((r && r.error) + (r && r.detail ? ': ' + r.detail : ''));
-        if (onToken) onToken(r.text || '');
-        return r.text || '';
-      } finally {
-        try { fs.unlinkSync(file); } catch (_) { /* best effort */ }
-      }
-    },
-  };
+  const llm = planLlm();
+  return { ...llm, complete: async ({ system, text, cap, model, effort, signal, onToken }) => {
+    const answer = await llm.complete({ system, turns: [{ role: 'user', text: text + '\n\nReply with the JSON object only.' }], imageDataUrl: cap.dataUrl, model: model || SOLVE_MODEL, effort: effort || SOLVE_EFFORT, signal });
+    if (onToken) onToken(answer);
+    return answer;
+  } };
 }
 
 // The frame the model and the OCR read: a JPEG, a fraction of the PNG's bytes.
@@ -4501,13 +4096,9 @@ function getAssignment() {
     solveLane: async (req) => {
       const llm = solveLlm();
       if (!llm || !llm.ready) throw new Error('no_ai');
-      // Only the person's own Anthropic key costs money per call. Claude Code
-      // is the subscription and Gemini is the free tier: no ledger for them.
-      const metered = llm.provider === 'anthropic';
-      const settle = metered ? reserveSolveBudget(assignmentBudgetFile(), req.model, req.maxTokens, req.lane) : () => {};
       const timeout = AbortSignal.timeout(req.lane === 'fast' ? 30000 : 60000);
       const signal = req.signal ? AbortSignal.any([req.signal, timeout]) : timeout;
-      const text = await llm.complete({ ...req, signal, onUsage: settle });
+      const text = await llm.complete({ ...req, signal });
       return { text, provider: llm.provider };
     },
     cursor: () => {
@@ -4844,7 +4435,7 @@ async function findOnScreen(text, source, heardAt) {
       try { getAgent().clickFound({ rect: clickAt[0].rect, onWords: clickAt[0].onWords, name: hits[0].text, control: hits[0].control, said: text, tokens: ask.tokens, content: Boolean(ask.media), inside: wordsInside, cap, originPhys: origin, source: source === 'typed' ? 'typed' : 'voice', double: ask.double }).catch((e) => routeLog('find: the click failed (' + String(e.message || e).slice(0, 80) + ')')); } catch (e) { routeLog('find: no Hands to click (' + String(e.message || e).slice(0, 80) + ')'); }
     }, FOUND_CLICK_DELAY_MS);
   }
-  noteAsk(askModeFor(source), 'guide'); noteWin('guide');
+  noteAsk(); noteWin('guide');
   return true;
 }
 // A dev run only (never a packaged build): NUS_DRAW_FAKE_REPLY names a text
@@ -4961,8 +4552,6 @@ function getGuide() {
     hashCapture,
     selfPid: process.pid,
     log: (m) => console.log('[guide]', m),
-    // 0.1.35: a publik paywall on a screen ask had only a sentence, no button.
-    failActions: (provider, err) => [...publikTopUpAction(err), ...publikSwitchAction(provider, err)],
     // Keep = explicit consent: the session summary goes to the outbox the
     // desktop already ingests, whatever the reportToNus default says.
     onKeep: (record) => {
@@ -4981,11 +4570,7 @@ function getGuide() {
   // the one place it is counted, and the one place its timer starts; finish
   // and dismiss are the two ways a session ends, so they stop it.
   const startGuide = guide.start.bind(guide);
-  guide.start = (text, source, opts) => { noteAsk('guide', 'guide'); featureBegin('guide'); return startGuide(text, source, opts); };
-  const finishGuide = guide.finish.bind(guide);
-  guide.finish = (...a) => { featureEnd('guide'); return finishGuide(...a); };
-  const dismissGuide = guide.dismiss.bind(guide);
-  guide.dismiss = (...a) => { featureEnd('guide'); return dismissGuide(...a); };
+  guide.start = (text, source, opts) => { noteAsk(); return startGuide(text, source, opts); };
   return guide;
 }
 
@@ -5420,7 +5005,7 @@ async function pttStop(reason) {
     if (guide && guide.active()) guide.startWatch();
     else probe.unwatch().catch(() => {});
   }
-  const pcm = Buffer.concat(ptt.chunks);
+  const pcm = Buffer.concat(ptt.chunks), seq = stopSeq;
   ptt.chunks = [];
   send('guide:state', { state: 'transcribing', task: 'guide' });
   if (ptt.streaming) {
@@ -5431,7 +5016,9 @@ async function pttStop(reason) {
     sayNeutral(heardText(ptt.lastPartial), keyUpAt);
     ptt.flushing = true;
     try { await getListener().flush(); } catch (e) { console.log('[listen] ' + e.message); } finally { ptt.flushing = false; }
+    if (seq !== stopSeq) return;
     await hearWholePress(pcm, press);
+    if (seq !== stopSeq) return;
     routeHeldOnRelease();
     if (!ptt.finals) { flash(PTT_MISSED, 3000); restoreKnotState(); }
     else if (!(guide && guide.active())) restoreKnotState();
@@ -5440,11 +5027,12 @@ async function pttStop(reason) {
   if (pcm.length < PTT_MIN_BYTES || rms16(pcm) < RMS_GATE) { flash(PTT_MISSED, 3000); restoreKnotState(); return; }
   const settings = store.getSettings();
   const stt = createSTT(settings);
-  if (!stt.available) { flash(STANDALONE ? 'Add a Gemini key in Settings, or reinstall to restore the local speech model.' : 'No transcription yet. Run voice setup in the desktop app, or add a Gemini key.', 5000); restoreKnotState(); return; }
+  if (!stt.available) { flash(NO_SPEECH_COPY, 5000); restoreKnotState(); return; }
   sayNeutral(null, keyUpAt);
   let res = null;
   const t0 = Date.now();
   try { res = await stt.transcribe(pcm); } catch (e) { res = { text: '', error: { message: e.message } }; }
+  if (seq !== stopSeq) return;
   const text = cleanTranscript(res && res.text);
   console.log('[ptt] ' + (Date.now() - t0) + 'ms via ' + (res && res.provider || '?') + ': ' + (text ? JSON.stringify(text) : '(nothing)') + (reason ? ' [' + reason + ']' : ''));
   if (!text && res && res.error) routeLog('ptt: transcription failed via ' + (res.error.provider || '?') + ': ' + String(res.error.message || '').slice(0, 200));
@@ -5465,13 +5053,12 @@ const dict = { held: false, busy: false, chunks: [], startedAt: 0, timer: null, 
 // keys go down; past this after the keys come up, whisper writes the words instead.
 const DICT_LOAD_WAIT_MS = 6000;
 const DICT_DECODE_MS = 8000;
-function dictWhy() { return process.env.NUS_DICTATION === '1' || process.env.NUS_DICTATION === '0' ? 'env' : Dictate.why(store.getSettings(), dictInstallId()); }
-function dictInstallId() { try { return typeof hooks.installId === 'function' ? String(hooks.installId() || '') : ''; } catch (_) { return ''; } }
+function dictWhy() { return process.env.NUS_DICTATION === '1' || process.env.NUS_DICTATION === '0' ? 'env' : Dictate.why(store.getSettings(), ''); }
 // NUS_DICTATION=1 or 0 overrides both the half and the switch (testing a build).
 function dictationOn() {
   if (!STANDALONE || process.platform !== 'win32') return false;
   if (process.env.NUS_DICTATION === '1' || process.env.NUS_DICTATION === '0') return process.env.NUS_DICTATION === '1';
-  return Dictate.enabled(store.getSettings(), dictInstallId());
+  return Dictate.enabled(store.getSettings(), '');
 }
 // A dev run only (never a packaged build): NUS_DICTATE_FAKE_WAV names a 16 kHz
 // mono WAV that stands in for the mic, so the whole path after the mic (the
@@ -5492,10 +5079,8 @@ function applyProbeBase() {
 }
 function dictateCheckDir() { return path.join(app.getPath('userData'), 'dictate-check'); }
 function dictateCheckOn() { try { return process.env.NUS_DICTATE_CHECK === '1' || fs.existsSync(path.join(dictateCheckDir(), 'ON')); } catch (_) { return false; } }
-function noteDictation(outcome) {
-  lastAskAt = Date.now();
+function noteDictation() {
   noteEngaged();
-  if (typeof hooks.onDictation === 'function') { try { hooks.onDictation(outcome); } catch (_) { /* stats never break a dictation */ } }
 }
 
 // Ctrl + Win going down only asks a question: is the keyboard focus somewhere
@@ -5680,7 +5265,7 @@ function sayHello(source, heardAt) { sayShort(helloLine(), source, heardAt, 'hel
 function sayShort(line, source, heardAt, what) {
   routeLog('-> ' + what + ': "' + line + '"' + (heardAt ? ' ' + (Date.now() - heardAt) + 'ms after the words' : ''));
   // A hello or small talk is a greeting: it can never be a first win.
-  noteAsk(askModeFor(source), what === 'hello' || what === 'small talk' ? 'greeting' : 'chat');
+  noteAsk();
   send('guide:hint', { text: line, ms: 4000 });
   if (source !== 'typed') send('guide:say', { text: line, first: true, sessionId: null, cached: Boolean(getLines().get(line)) });
   restoreKnotState();
@@ -5784,23 +5369,20 @@ function tourVoiceInfo() {
 function tourCaps() {
   let whisper = false;
   try { const w = findWhisper(app.getPath('userData')); whisper = !!(w.exe && w.model); } catch (_) { whisper = false; }
-  let source = false;
-  try { const l = guideLlm(); source = !!(l && l.ready); } catch (_) { source = false; }
-  // A host with no tourAi (the desktop app) has its own Claude: guideLlm says so.
   // mac: the Mac beta's cards (tour.js): no microphone card, no Hands card, typed asks.
   const mac = IS_MAC, macTyped = IS_MAC && !macSpeechReady();
   if (macTyped) whisper = false;
-  return { mac, macTyped, whisper, source, cli: false, keyReady: typeof hooks.tourAi !== 'function' && source, hands: probeReady(), english: Tour.englishLocale(app.getLocale()), ptt: ptt.accelerator || store.getSettings().shortcuts.ptt, device: '', desktopApp: !STANDALONE,
+  return { mac, macTyped, whisper, source: false, cli: false, hands: probeReady(), english: Tour.englishLocale(app.getLocale()), ptt: ptt.accelerator || store.getSettings().shortcuts.ptt, device: '', desktopApp: !STANDALONE,
     island: islandOn(), hideFromCapture: captureHidden(), captureForcedOff: Boolean(process.env.JARVIS_NO_PROTECT || process.env.NUS_NO_PROTECT), voice: tourVoiceInfo() };
 }
-// Who answers, as the host sees it: Claude Code installed, or a key saved.
-// Asked once at the start, so card 7 knows; a key saved on the card updates it.
+// Is there a plan to answer with (Claude Code on this computer)? Asked once at
+// the start, so card 7 knows.
 function tourAskAi() {
   if (!tour || typeof hooks.tourAi !== 'function') return;
   const T = tour;
   Promise.resolve().then(() => hooks.tourAi()).then((r) => {
     if (!r || tour !== T) return;
-    T.caps.cli = !!r.cli; T.caps.keyReady = !!r.key; T.caps.publik = !!r.publik; T.caps.source = !!(r.cli || r.key); T.caps.aiKnown = true;
+    T.caps.cli = !!r.cli; T.caps.source = !!r.cli; T.caps.aiKnown = true;
   }).catch((e) => routeLog('tour: ai status: ' + e.message));
 }
 function tourPublicState() {
@@ -5830,7 +5412,6 @@ function tourCardOut(extra) {
   if (hooks.tourPrefs) hooks.tourPrefs.set('tour_step', tour.step);
   // Which card a new install reached (contract amendment 2026-11-06 e), once each.
   const stepName = Object.keys(Tour.STEP).find((k) => Tour.STEP[k] === tour.step);
-  if (stepName) noteStep('tour_' + stepName);
   tourNotifyHome();
   // The making waits behind this card's own line; a line of it that speech cuts
   // off is made again once it is quiet (companion/src/voice/lines.js).
@@ -5847,7 +5428,6 @@ function tourDictateCard() {
   const card = Tour.dictateCard({ caps: tour.caps });
   send('tour:card', card);
   tourSay(card.spoken);
-  noteStep('tour_dictate');
   tourNotifyHome();
   tourUnstick(card);
 }
@@ -6164,32 +5744,17 @@ function tourSharing() {
   tour.caps.hideFromCapture = captureHidden();
   send('tour:update', { toggle: Tour.sharingToggle(tour.caps), status: tour.caps.hideFromCapture ? 'Hidden. People on your call will not see me.' : 'Visible. People on your call see me too.' });
 }
-// Card 7: a pasted key goes through the same door as the dashboard's Keys card
-// (the host's settingsPatch: the provider follows it, Anthropic's copy is
-// mirrored), then the host's one-word check says whether it answers. A key that
-// does not answer is taken out again, so it never becomes the answer source.
-async function tourKey(text) {
-  const T = tour, { kind, key, message: shape } = Tour.keyCheck(text);
-  if (!T) return;
-  if (!kind) { send('tour:update', { status: shape }); return; }
-  const save = (value) => (typeof hooks.tourSaveKey === 'function' ? hooks.tourSaveKey(kind, value) : applySettingsPatch({ apiKeys: { [kind]: value } }));
-  save(key);
-  send('tour:update', { status: 'Checking the ' + (kind === 'gemini' ? 'Gemini' : 'Anthropic') + ' key.' });
-  let ok = false, message = '';
-  try {
-    const r = typeof hooks.tourTestKey === 'function' ? await hooks.tourTestKey(kind) : null;
-    const row = r && r[kind];
-    ok = !!(row && row.ok); message = row && (row.message || row.error) ? String(row.message || row.error) : '';
-  } catch (e) { message = e.message; }
+// Card 7's test: one real answer through the person's plan.
+async function tourTestAi() {
+  const T = tour;
+  if (typeof hooks.tourTestPlan !== 'function') return;
+  send('tour:update', { status: 'Asking Claude one word.' });
+  const r = await hooks.tourTestPlan();
   if (tour !== T || T.step !== Tour.STEP.ai) return;
-  if (ok) {
-    T.caps.keyReady = true; T.caps.source = true;
-    send('tour:update', { status: Tour.KEY_OK_LINE, input: null, actions: Tour.continueActions(false) });
-    tourSay(Tour.KEY_OK_LINE);
-  } else {
-    save('');
-    send('tour:update', { status: message || Tour.KEY_FAILED_LINE });
-  }
+  if (!r.ok) { send('tour:update', { status: r.message }); return; }
+  T.caps.cli = T.caps.source = true;
+  send('tour:update', { status: Tour.AI_OK_LINE, actions: Tour.continueActions(false) });
+  tourSay(Tour.AI_OK_LINE);
 }
 // The last card's first win: the person tapped what gets them stuck, the tour
 // closes, and the Knot does it through the same paths a typed ask takes, so the
@@ -6198,7 +5763,6 @@ let tourPickedStruggle = '';
 function tourFirstWin(struggle) {
   const keys = (tour && tour.caps && tour.caps.ptt) || 'Ctrl+Alt';
   tourPickedStruggle = struggle;
-  noteStep('struggle_picked', { struggle });
   tourEnd('done');
   setTimeout(() => {
     if (struggle === 'feeds') routeUtterance('keep me off Reels for 20 minutes', 'typed');
@@ -6236,9 +5800,8 @@ function tourAction(action, text) {
   if (action === 'tour-home-free' && tour.step === S.home) { tourHome(false); return; }
   if (action === 'tour-home-island' && tour.step === S.home) { tourHome(true); return; }
   if (action === 'tour-sharing' && tour.step === S.sharing) { tourSharing(); return; }
-  if (action === 'tour-key' && tour.step === S.ai) { tourKey(text).catch((e) => routeLog('tour key: ' + e.message)); return; }
-  // 0.1.40: AI Studio's key page in the browser; the card waits for the paste.
-  if (action === 'tour-get-key' && tour.step === S.ai) { noteStep('tour_get_key'); shell.openExternal('https://aistudio.google.com/apikey').catch(() => {}); send('tour:update', { status: Tour.GET_KEY_LINE }); return; }
+  if (action === 'tour-test-ai' && tour.step === S.ai) { tourTestAi().catch((e) => routeLog('tour plan test: ' + e.message)); return; }
+  if (action === 'tour-get-claude' && tour.step === S.ai) { shell.openExternal('https://code.claude.com/docs/en/setup').catch(() => {}); return; }
   if (action === 'tour-show' && tour.step === S.guide) { tourGuideDemo().catch((e) => { routeLog('tour guide demo: ' + e.message); send('tour:update', { tucked: false, status: 'I could not open the dashboard.', actions: Tour.continueActions(false) }); }); return; }
   if (action === 'tour-hands-yes' && tour.step === S.hands) { tourHandsDemo().catch((e) => { routeLog('tour hands demo: ' + e.message); send('hands:state', { active: false, waiting: false }); send('tour:update', { tucked: false, status: 'That did not work here.', actions: Tour.continueActions(false) }); }); return; }
   if (action === 'tour-hands-no' && tour.step === S.hands) { send('hands:state', { active: false, waiting: false }); send('tour:update', { tucked: false, status: 'Another time.', actions: Tour.continueActions(false) }); tourSay('Another time.'); return; }
@@ -6247,7 +5810,7 @@ function tourAction(action, text) {
 // after the hello, then the tour picks up at card 1 and does not show the AI card again.
 function tourNextStep() {
   const S = Tour.STEP;
-  if (tour.step === S.hello && !tour.aiFirstShown && Tour.aiFirst(tour.caps)) { tour.aiFirstShown = true; tour.aiFirstBack = true; noteStep('tour_ai_first'); return S.ai; }
+  if (tour.step === S.hello && !tour.aiFirstShown && Tour.aiFirst(tour.caps)) { tour.aiFirstShown = true; tour.aiFirstBack = true; return S.ai; }
   if (tour.step === S.ai && tour.aiFirstBack) { tour.aiFirstBack = false; return S.mic; }
   const next = tour.step + 1;
   return next === S.ai && tour.aiFirstShown ? next + 1 : next;
@@ -6312,7 +5875,7 @@ async function tourHandsDemo() {
   armEsc();
   send('hands:state', { active: true, waiting: false });
   send('tour:update', { tucked: true, text: Tour.tuckLine(T.step, 'Esc stops me.') });
-  featureBegin('hands');
+
   const actions = buildActions(), ctx = {};
   let report = '', unsure = false;
   try {
@@ -6337,7 +5900,7 @@ async function tourHandsDemo() {
       }
     }
   } catch (e) { report = e.message; }
-  featureEnd('hands');
+
   T.handsRunning = false;
   send('hands:state', { active: false, waiting: false });
   if (!harness.active && !selection && !(agent && agent.active())) disarmEsc();
@@ -6388,19 +5951,10 @@ function tourEnd(reason) {
   routeLog('tour ' + reason + (T.name ? ' (' + T.name + ')' : ''));
   restoreKnotState();
   tourNotifyHome();
-  if (reason === 'skipped') noteStep('tour_skipped');
-  noteAiReady();
   // The "this week" answer (the second question), offered back as a check-in.
   // Skipped when the first win already set a homework check-in.
   const week = (T.qa || []).find((x) => x && /this week/i.test(String(x.q || '')));
   if (week && week.a && tourPickedStruggle !== 'homework_start') rtOfferCheckin(week.a);
-}
-// How answers are possible on this install, said once when the tour ends:
-// publik answering, a saved key, Claude Code on this computer, or none of them.
-// (0.1.18 left publik out, so an install answered by publik said "none".)
-function noteAiReady() {
-  if (typeof hooks.onAiReady !== 'function' || typeof hooks.tourAi !== 'function') return;
-  Promise.resolve(hooks.tourAi()).then((a) => { hooks.onAiReady(a && a.publik ? 'publik' : a && a.key ? 'key' : a && a.cli ? 'claude_code' : 'none'); }).catch(() => {});
 }
 
 async function routeUtterance(text, source, heard, uttId, assignmentAlreadyChecked) {
@@ -6413,7 +5967,6 @@ async function routeUtterance(text, source, heard, uttId, assignmentAlreadyCheck
   // Hands whole, before the reflex layer can fire its first clause alone.
   // "Hello Nūs": a hello back, in its voice. In front of an ask, it is just dropped.
   { const g = greeting(text); if (g) { if (!g.rest) { sayHello(source, heardAt); return; } routeLog('greeting dropped, rest "' + g.rest.slice(0, 80) + '"'); text = g.rest; } }
-  if (!(agent && agent.active()) && tellIntercept(text, false)) { restoreKnotState(); return; }
   // "Good job", "thanks", "that was fast": one word back, no model. More words
   // after it ("thanks, now open Word") drop the small talk and route the rest.
   { const st = knotBusyWithSomething() ? null : smallTalk(text); if (st) { if (!st.rest) { sayShort(st.line, source, heardAt, 'small talk'); return; } routeLog('small talk dropped, rest "' + st.rest.slice(0, 80) + '"'); text = st.rest; } }
@@ -6433,7 +5986,7 @@ async function routeUtterance(text, source, heard, uttId, assignmentAlreadyCheck
   // "Stop", "I got it from here": the Knot stops talking at once and winds up
   // whatever it was doing. No model, no reflex layer. (Assignment mode reads
   // its own words, "stop" included, as it always has.)
-  if (classifyUtterance(text).kind === 'dismiss' && !(assignment && assignment.isOn())) { routeLog('-> stop: "' + String(text).slice(0, 60) + '"'); hushSpeech('voice'); routeUtteranceSlow(text, source, heardAt); return; }
+  if (classifyUtterance(text).kind === 'dismiss' && !(assignment && assignment.isOn())) { routeLog('-> stop: "' + String(text).slice(0, 60) + '"'); stopEverything('voice'); return; }
   routeLog((source || 'voice') + ': "' + String(text).slice(0, 120) + '"' + (agent && agent.active() ? ' (Hands busy)' : handsClaims(text) ? ' -> Hands' : ''));
   // "Open Instagram" with the focus guard on: one line, and nothing opens.
   if (refusedByGuard(text, source, heardAt)) return;
@@ -6448,7 +6001,7 @@ async function routeUtterance(text, source, heard, uttId, assignmentAlreadyCheck
   // "What did I ask you earlier": this session's own asks, read back, no model.
   if (/\bwhat\s+(?:did|have)\s+i\s+(?:ask(?:ed)?|tell|told|say|said)\s+(?:you|to you)\b.*\b(?:earlier|before|today|so far|this session|last time|a minute ago|just now)\b|\bwhat\s+(?:did|have)\s+i\s+ask(?:ed)?\s+you\s*(?:to do)?\s*[?.!]*$/i.test(text)) { const prior = recentAsks.filter((a) => Date.now() - a.at < 6 * 3600000).slice(-6); const line = prior.length ? 'Earlier you asked: ' + prior.map((a) => '"' + a.text.replace(/[.?!]+$/, '') + '"').join(', ') + '.' : ((() => { try { return (getDiary().leftOff({ includeToday: true }) || {}).line; } catch (_) { return ''; } })() || 'Nothing yet this session.'); routeLog('-> recent asks (' + prior.length + ')'); sayShort(line, source, heardAt, 'recent asks'); return; }
   noteAsked(text);
-  if (handsFollowUp(text)) { routeLog('-> Hands, same task: "' + String(text).slice(0, 80) + '"'); sayAck('hands', source, heardAt); noteAsk(askModeFor(source), 'hands'); if (guide && guide.active()) guide.dismiss('voice'); agent.followUp(text, source === 'typed' ? 'typed' : 'voice', { askedAt: heardAt }); return; }
+  if (handsFollowUp(text)) { routeLog('-> Hands, same task: "' + String(text).slice(0, 80) + '"'); sayAck('hands', source, heardAt); noteAsk(); if (guide && guide.active()) guide.dismiss('voice'); agent.followUp(text, source === 'typed' ? 'typed' : 'voice', { askedAt: heardAt }); return; }
   // "Sorry, it's room 212" right after "remember my dorm is Clark Hall, room 211":
   // the fact just saved changes (live 2026-11-03: it went to the guide).
   { let c = null; try { c = getMemory().correctLast(text); } catch (e) { console.log('[memory] correction failed:', e.message); } if (c && c.say) { sayShort(c.say, source, heardAt, 'memory correction'); return; } }
@@ -6500,7 +6053,7 @@ async function routeUtterance(text, source, heard, uttId, assignmentAlreadyCheck
     if (out && out.down && !out.fired) { routeLog('reflex down: the ask goes on whole'); routeUtteranceSlow(text, source, heardAt); return; }
     if (out && out.handled && !out.brainText) {
       // It acted: a leftover answer or error bubble from before is in the way now.
-      if (out.fired) { noteAsk(askModeFor(source), 'reflex'); noteWin('reflex'); }
+      if (out.fired) { noteAsk(); noteWin('reflex'); }
       if (out.fired && guide && guide.active() && guide.status().state === 'explaining') guide.dismiss('reflex');
       // Nothing fired and nothing went on to the model (only filler, or a
       // blocked command): say so instead of silence (live 2026-11-04 06:42:03Z,
@@ -6586,7 +6139,7 @@ function routeUtteranceSlow(text, source, heardAt) {
   if (agent && agent.active() && tasksOn() && handsOn() && !roomMic && isTask(kind.text)) { routeLog('-> queued behind Hands: "' + kind.text.slice(0, 80) + '"'); submitHandsTask(kind.text, source); flash('After this one.', 3000); return; }
   if (agent && agent.active()) { flash('Still on the last task. Say "stop" or press Esc first.', 3500); restoreKnotState(); return; }
   // "Keep going" after Hands ran out of steps picks the same task back up.
-  if (!roomMic && handsOn() && agent && agent.canResume() && !guidePointing() && KEEP_GOING.test(kind.text)) { noteAsk(askModeFor(source), 'hands'); agent.resume(source === 'typed' ? 'typed' : 'voice', { askedAt: heardAt }); return; }
+  if (!roomMic && handsOn() && agent && agent.canResume() && !guidePointing() && KEEP_GOING.test(kind.text)) { noteAsk(); agent.resume(source === 'typed' ? 'typed' : 'voice', { askedAt: heardAt }); return; }
   if (kind.kind === 'next') {
     if (guidePointing()) guide.onAction('next'); else restoreKnotState();
     return;
@@ -6681,13 +6234,12 @@ function reminderToast(item, text) {
     const { Notification } = require('electron');
     if (!Notification.isSupported()) return;
     const n = new Notification({ title: item.kind === 'timer' ? 'Timer' : 'Reminder', body: String(text).slice(0, 200), silent: false });
-    n.on('click', () => { noteHook('used', 'reminder_toast'); if (win && !win.isDestroyed() && !win.isVisible()) toggleOverlay(); });
+    n.on('click', () => { if (win && !win.isDestroyed() && !win.isVisible()) toggleOverlay(); });
     n.show();
-    noteHook('shown', 'reminder_toast');
   } catch (e) { console.log('[reminders] toast: ' + e.message); }
 }
 function handleReminder(rm, source) {
-  noteAsk(askModeFor(source), 'reminder');
+  noteAsk();
   const r = getReminders();
   if (rm.kind === 'list') {
     send('guide:bubble', { text: describeList(r.list()), anchor: 'knot', task: 'ask', kicker: 'reminders', actions: [{ id: 'dismiss', label: 'OK' }], sessionId: null, speak: source === 'voice' ? describeList(r.list()) : undefined });
@@ -6716,7 +6268,7 @@ function routeAnswer(kind, text, source, heardAt) {
     // A task heard on the open mic may be anyone in the room: the talk key is
     // the user's own hand, so Hands starts only from it (security audit 2026-11-01).
     if (source === 'voice' && OPEN_MIC) { routeLog('open mic: Hands task not started: "' + kind.text.slice(0, 80) + '"'); flash('Hold the talk key to give Hands a task.', 3500); restoreKnotState(); return; }
-    routeLog('-> Hands: "' + kind.text.slice(0, 80) + '"'); sayAck(messageAsk(kind.text) ? 'message' : 'hands', source, heardAt); noteAsk(askModeFor(source), 'hands');
+    routeLog('-> Hands: "' + kind.text.slice(0, 80) + '"'); sayAck(messageAsk(kind.text) ? 'message' : 'hands', source, heardAt); noteAsk();
     // With the task system on, the ask is a task: journaled, supervised, and in
     // the pill's list. Off, Hands takes it straight, as it always has.
     if (tasksOn()) { submitHandsTask(kind.text, source); return; }
@@ -6762,8 +6314,8 @@ async function answerPlain(text, source, heardAt, opts = {}) {
   let llm = guideLlm();
   let outcome = 'ok', answer = '';
   try {
-    if (!llm || !llm.ready) { noteNoProvider(askModeFor(source), opts.feature === 'recall' ? 'memory' : 'chat'); throw new Error(NO_KEY_COPY); }
-    noteAsk(askModeFor(source), opts.feature === 'recall' ? 'memory' : 'chat');
+    if (!llm || !llm.ready) throw new Error(NO_AI_COPY);
+    noteAsk();
     const system = answerSystem(opts.system || ANSWER_SYSTEM);
     answer = await llm.complete({ system, turns: [{ role: 'user', text: opts.prompt || text }], json: false, maxTokens: opts.maxTokens || 300, noFolders: !!opts.prompt, onDelta: (piece) => { for (const ev of rs.feed(piece)) sayEarly(ev); } });
     for (const ev of rs.end()) sayEarly(ev);
@@ -6772,11 +6324,10 @@ async function answerPlain(text, source, heardAt, opts = {}) {
     if (speechStoppedAt > t0) { outcome = 'stopped'; return; }
     send('guide:bubble', { text: spoken || 'I did not get an answer back.', anchor: 'knot', task: 'ask', style: opts.style || undefined, actions: [{ id: 'dismiss', label: 'OK' }], sessionId: null, speak: source === 'voice' && !said ? spoken : undefined });
   } catch (e) {
+    if (wasStopped(e)) { outcome = 'stopped'; return; }
     outcome = 'error';
-    // The raw text goes to the log and to "Tell Pranav"; the bubble says what to do.
-    lastFailure = String(e.message || e).slice(0, 160);
     console.log('[answer] ' + (llm && llm.provider || '') + ' failed: ' + String(e.message || e).slice(0, 400));
-    send('guide:bubble', { text: plainAskError(llm && llm.provider, e), anchor: 'knot', task: 'ask', kind: 'error', actions: [{ id: 'dismiss', label: 'OK', primary: true }, ...publikTopUpAction(e), ...publikSwitchAction(llm && llm.provider, e), ...(hooks.feedback ? [{ id: 'fb-error', label: 'Tell Pranav' }] : [])], sessionId: null });
+    send('guide:bubble', { text: plainAskError(e), anchor: 'knot', task: 'ask', kind: 'error', actions: [{ id: 'dismiss', label: 'OK', primary: true }], sessionId: null });
   } finally {
     state.busy = false;
     restoreKnotState();
@@ -6855,9 +6406,9 @@ async function rewriteSelection(ask, source, heardAt) {
       read: readSelection,
       complete: async ({ system, user }) => {
         llm = guideLlm();
-        if (!llm || !llm.ready) { noteNoProvider(askModeFor(source), 'chat'); throw new Error(NO_KEY_COPY); }
+        if (!llm || !llm.ready) throw new Error(NO_AI_COPY);
         send('guide:state', { state: 'thinking', task: 'ask' });
-        noteAsk(askModeFor(source), 'chat');
+        noteAsk();
         const m0 = Date.now();
         try { return await llm.complete({ system, turns: [{ role: 'user', text: user }], json: false, maxTokens: 2000, noFolders: true }); }
         finally { modelMs = Date.now() - m0; }
@@ -6868,6 +6419,7 @@ async function rewriteSelection(ask, source, heardAt) {
     });
   } finally { state.busy = false; }
   routeLog('rewrite: ' + r.outcome + (r.why ? ' (' + r.why + ')' : '') + (r.sel ? ', ' + r.sel.source + ' in ' + (r.sel.process || '?') + ', ' + String(r.sel.text || '').length + ' chars' : ''));
+  if (r.outcome === 'error' && wasStopped(r.error)) return true;
   if (r.outcome === 'none') { sayShort(NOTHING_SELECTED_LINE, source, heardAt, 'rewrite, nothing selected'); return true; }
   if (llm) getLedger().record({ feature: 'rewrite', provider: llm.provider || '', model: llm.model || '', outcome: r.outcome === 'error' ? 'error' : 'ok', ms: Date.now() - (heardAt || t0), timings: { model_done: modelMs }, note: ask.style + ', ' + r.outcome + (r.sel ? ', ' + (r.sel.process || '') : '') });
   const ok = [{ id: 'dismiss', label: 'OK' }];
@@ -6880,7 +6432,7 @@ async function rewriteSelection(ask, source, heardAt) {
     lastRewrite = r.text;
     const why = r.why === 'read-only' ? 'This text cannot be edited here, so here is the new version:' : r.why === 'moved' ? 'The selection changed before I could paste, so here is the new version:' : 'I could not paste it, so here is the new version:';
     bubble(why + '\n\n' + r.text.trim().slice(0, 1500), { kicker: 'rewritten', actions: [{ id: 'copy-rewrite', label: 'Copy', primary: true }, { id: 'dismiss', label: 'OK' }] });
-  } else bubble('I could not rewrite that (' + String(r.error || 'error').slice(0, 160) + ').', { kind: 'error' });
+  } else bubble(plainAskError(r.error), { kicker: 'could not rewrite that', kind: 'error' });
   restoreKnotState();
   return true;
 }
@@ -7044,11 +6596,11 @@ async function answerFile(text) {
   const q = String(text || '').trim();
   if (!ctx || !q) return;
   const llm = guideLlm();
-  if (!llm || !llm.ready) { send('guide:bubble', { text: NO_KEY_COPY, anchor: 'knot', task: 'ask', kicker: 'no AI yet', kind: 'error', actions: [{ id: 'settings', label: 'Open Settings', primary: true }, ...publikSwitchAction('', NO_KEY_COPY), { id: 'dismiss', label: 'OK' }] }); noteNoProvider('text', 'chat'); return; }
+  if (!llm || !llm.ready) { send('guide:bubble', { text: NO_AI_COPY, anchor: 'knot', task: 'ask', kicker: 'no AI yet', kind: 'error', actions: [{ id: 'settings', label: 'Open Settings', primary: true }, { id: 'dismiss', label: 'OK' }] }); return; }
   if (state.busy) { send('llm:busy', {}); return; }
   state.busy = true; notifyDesktopState();
   send('guide:state', { state: 'thinking', task: 'ask' });
-  noteAsk('text', 'chat');
+  noteAsk();
   const system = [
     'You are Nūs, a quiet on-screen guide. The user dropped a file on you and asked a question about it.',
     'Answer in plain words, at most four short sentences, from the file. If the answer is not in the file, say so.',
@@ -7063,7 +6615,7 @@ async function answerFile(text) {
     // the answer field when it is there, the plain text otherwise.
     const parsed = parsePointReply(raw);
     answer = parsed && parsed.answer ? String(parsed.answer) : raw;
-  } catch (e) { failed = true; console.log('[file] ' + llm.provider + ' failed: ' + String(e.message || e).slice(0, 400)); answer = plainAskError(llm.provider, e); }
+  } catch (e) { if (wasStopped(e)) return; failed = true; console.log('[file] ' + llm.provider + ' failed: ' + String(e.message || e).slice(0, 400)); answer = plainAskError(e); }
   finally { state.busy = false; notifyDesktopState(); }
   console.log('[file] answered in ' + (Date.now() - t0) + 'ms');
   if (!win || win.isDestroyed()) return;
@@ -7143,10 +6695,10 @@ async function answerSelection(text) {
   if (!sel || !q) return;
   sel.question = q;
   const llm = guideLlm();
-  if (!llm || !llm.ready) { send('guide:bubble', { text: NO_KEY_COPY, anchor: 'tip', task: 'ask', kicker: 'no AI yet', kind: 'error', actions: [{ id: 'settings', label: 'Open Settings', primary: true }, ...publikSwitchAction('', NO_KEY_COPY), { id: 'dismiss', label: 'OK' }] }); noteNoProvider('text', 'chat'); return; }
+  if (!llm || !llm.ready) { send('guide:bubble', { text: NO_AI_COPY, anchor: 'tip', task: 'ask', kicker: 'no AI yet', kind: 'error', actions: [{ id: 'settings', label: 'Open Settings', primary: true }, { id: 'dismiss', label: 'OK' }] }); return; }
   state.busy = true; notifyDesktopState();
   send('guide:state', { state: 'reading', task: 'ask' });
-  noteAsk('text', 'chat');
+  noteAsk();
   const system = [
     'You are Nūs, a quiet on-screen guide. The user pointed at one control on their screen and asked a question about it. You get one screenshot of the screen; the control is named below with its box as fractions of the screen (x,y,w,h).',
     'Answer in plain words, at most three short sentences. Say what the control does or answer the question. If the question is really a task that takes more than one click, say so and set walk true.',
@@ -7178,9 +6730,9 @@ async function answerSelection(text) {
     const once = () => llm.complete({ system, turns: [{ role: 'user', text: ask }], imageDataUrl: image, json: true, maxTokens: 400 });
     let raw;
     try { raw = await once(); } catch (e) {
-      // Gemini answered 503 "high demand" on 2 of 6 questions (2026-09-21). One
+      // A busy model: one
       // retry turns most of those into an answer instead of an error bubble.
-      if (!/503|high demand|overloaded|UNAVAILABLE|429/i.test(String(e && e.message))) throw e;
+      if (!/503|529|high demand|overloaded/i.test(String(e && e.message))) throw e;
       console.log('[select] model busy, retrying once');
       await new Promise((r) => setTimeout(r, 500));
       raw = await once();
@@ -7188,7 +6740,7 @@ async function answerSelection(text) {
     const parsed = parsePointReply(raw);
     answer = parsed && parsed.answer ? String(parsed.answer) : String(raw || '').trim();
     walk = !!(parsed && parsed.walk);
-  } catch (e) { failed = true; console.log('[select] ' + llm.provider + ' failed: ' + String(e.message || e).slice(0, 400)); answer = plainAskError(llm.provider, e); }
+  } catch (e) { if (wasStopped(e)) return; failed = true; console.log('[select] ' + llm.provider + ' failed: ' + String(e.message || e).slice(0, 400)); answer = plainAskError(e); }
   finally { state.busy = false; notifyDesktopState(); }
   console.log('[select] answered in ' + (Date.now() - t0) + 'ms' + (walk ? ' (walk suggested)' : ''));
   if (selection !== sel || !win || win.isDestroyed()) return;
@@ -7402,7 +6954,6 @@ function initCompanion(providedHooks = {}) {
   }, { useSystemPicker: false });
 
   const settings = store.getSettings();
-  jev.configure({ apiKey: settings.apiKeys && settings.apiKeys.typesafe });
   if (hooks.audioRoot) cleanupRetainedAudio(hooks.audioRoot(), Number(settings.audioRetentionDays) || 30);
 
   // IPC is always registered (the handlers are inert without a window), but a
@@ -7412,32 +6963,15 @@ function initCompanion(providedHooks = {}) {
   // Parakeet is the default speech engine: fetch it in the background a little
   // after start. Whisper answers until it is in. Skipped when the person turned
   // it off in Settings (speechModel 'whisper') or NUS_PARAKEET=0.
-  { const t = setTimeout(() => { getParakeet().autoInstall().catch(() => {}); }, PARAKEET_AUTO_INSTALL_MS); if (t.unref) t.unref(); }
-  if (settings.companionEnabled !== false) {
-    createOverlayWindow();
-    registerShortcuts();
+  { const t = setTimeout(() => { if (isOn()) getParakeet().autoInstall().catch(() => {}); }, PARAKEET_AUTO_INSTALL_MS); if (t.unref) t.unref(); }
+  // A pause that ran out while the app was closed is over.
+  const pausedUntil = Number(settings.pausedUntil) || 0;
+  if (!isOn() && pausedUntil && Date.now() >= pausedUntil) store.setSettings({ companionEnabled: true, pausedUntil: 0 });
+  if (isOn()) startCompanion();
+  else {
+    if (hooks.setAnswersEnabled) hooks.setAnswersEnabled(false);
     createTray();
-    startCursorProbe();
-    startProbe();
-    startBackdropWatch();
-    startProactive();
-    getReminders().start();
-    // The task system's boot: what the last run left mid-flight is marked now.
-    try { if (tasksOn()) getTasks(); else compactTasksOff(); } catch (e) { tasksLog('boot failed: ' + e.message); }
-    // --vault=<folder> once on the command line sets the notes folder (the same
-    // setting Home's "Choose notes folder" writes). Then its index is built in
-    // the background, so the first notes ask does not wait for it.
-    { const flag = process.argv.find((a) => a.startsWith('--vault=')); const dir = flag ? flag.slice(8).replace(/^"|"$/g, '') : ''; try { if (dir && fs.statSync(dir).isDirectory()) { store.setSettings({ vaultPath: path.resolve(dir) }); console.log('[recall] notes folder set to ' + path.resolve(dir)); } } catch (e) { console.log('[recall] --vault ignored: ' + e.message); } }
-    if (vaultRoot() && !process.argv.includes('--smoke')) setTimeout(() => getVault().ensure(), 20000);
-    // The chat index, its vectors and the model loaded, and any passages
-    // without vectors embedded; the export watcher on. Never in a smoke run.
-    if (!process.argv.includes('--smoke')) {
-      setTimeout(() => { getChats().warm().then(embedChats).catch((e) => console.log('[recall] warm: ' + e.message)); }, 25000);
-      getImportWatcher().start();
-    }
-    // NUS_ASSIGNMENT=1: start already following. No first read: whatever is in
-    // front at launch is rarely the assignment.
-    if (process.env.NUS_ASSIGNMENT === '1') setTimeout(() => { assignmentOn('typed', { solve: false }).catch((e) => console.log('[assignment] ' + e.message)); }, 5000);
+    if (pausedUntil) watchPause();
   }
 
   return {
@@ -7450,8 +6984,8 @@ function initCompanion(providedHooks = {}) {
     tourState: () => tourPublicState(),
     // The dashboard's home view: the task list, its buttons, Continue, the pill's word.
     tasksHome: dashboardTasks,
-    taskAction: dashboardTaskAction,
-    projectContinue: dashboardContinue,
+    taskAction: (p) => { needOn(); return dashboardTaskAction(p); },
+    projectContinue: (id) => { needOn(); return dashboardContinue(id); },
     knotWord: () => lastKnotWord,
     hide: () => { if (win && !win.isDestroyed() && win.isVisible()) toggleOverlay(); return companionStatus(); },
     toggle: () => { toggleOverlay(); return companionStatus(); },
@@ -7464,7 +6998,9 @@ function initCompanion(providedHooks = {}) {
       return requested && result === false ? { ...companionStatus(), error: 'limit_companion_minutes' } : companionStatus();
     },
     isCapturing: () => state.capturing,
-    isEnabled: () => store.getSettings().companionEnabled !== false,
+    isEnabled: isOn,
+    stop: () => { stopEverything('dashboard'); return companionStatus(); },
+    pause: () => pauseCompanion(),
     disable: disableCompanion,
     enable: enableCompanion,
     status: companionStatus,
@@ -7513,15 +7049,8 @@ function initCompanion(providedHooks = {}) {
     // were typed to the Knot (the same route a spoken one takes).
     ask: (text) => { forceShow(); routeUtterance(String(text || '').slice(0, 500), 'typed').catch((e) => console.log('[companion] ask failed: ' + e.message)); return companionStatus(); },
     unregisterShortcuts: () => globalShortcut.unregisterAll(),
-    channelTick,
-    channelProgress,
-    // The key pasted after the paywall took over (main-companion.js settingsPatch).
-    ownKeyTookOver: () => flash(OWN_KEY_NOW, 4500),
+    quietTick,
     myNus,
-    // The contact card on the dashboard (companion/src/contact.js).
-    contactStatus,
-    contactGive: (email) => contactGive(email, 'home'),
-    contactDecline,
     // The diary on the dashboard: read it, delete a line or all of it, switch it off.
     diaryPanel: () => getDiary().panel(),
     diaryRemove: (id) => { getDiary().remove(String(id || '')); return getDiary().panel(); },

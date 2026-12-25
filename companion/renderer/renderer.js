@@ -231,6 +231,8 @@
   let guardGlow = null;
   // The game (play.js), made further down once the Knot's layout exists.
   let play = null;
+  // The Stop button beside the Knot, made further down (declared early: syncKnotUi asks).
+  let syncStop = null;
   // The tour's card now up (declared early for the same reason: the Knot holds
   // its attentive state while one is).
   let tourCard = null;
@@ -289,6 +291,7 @@
       knot3d.setState(body);
     }
     syncIsland(state);
+    if (syncStop) syncStop(state);
     // Play never runs under a task: a guide step, an answer on its way or the mic
     // open ends the game on the spot.
     if (play && play.active && (guideState || busy || acking || listening)) stopPlay('task');
@@ -634,18 +637,6 @@
   }
   $('#send-btn').addEventListener('click', send);
   input.addEventListener('keydown', (e) => {
-    // Full-vault query. Bound here rather than globally because it needs the
-    // composer text. Slow (15 to 30s), so it is a between-calls tool. Desktop
-    // only: the standalone Companion has no vault server to ask.
-    if (!standalone && isCmdOrCtrl(e) && e.shiftKey && (e.key === 'D' || e.key === 'd')) {
-      e.preventDefault();
-      const text = input.value.trim();
-      if (!text) { showStatus('Type a question first, then ' + cmdKey + '+Shift+D to ask the whole vault.'); return; }
-      input.value = ''; syncPlaceholder();
-      setBusy(true);
-      nus.deepQuery(text);
-      return;
-    }
     const captured = keyEventToAccelerator(e);
     if (!standalone && captured.accelerator && captured.accelerator.toLowerCase() === assistShortcut.toLowerCase()) {
       e.preventDefault(); runMode('guide', ''); return;
@@ -1081,12 +1072,6 @@
   scrim.addEventListener('click', (e) => { if (e.target === scrim) closeSettings(); });
 
   function fillSettings() {
-    document.querySelectorAll('#provider-seg button').forEach((b) => b.classList.toggle('on', b.dataset.provider === settings.provider));
-    $('#key-openai').value = settings.apiKeys.openai || '';
-    $('#key-anthropic').value = settings.apiKeys.anthropic || '';
-    $('#key-typesafe').value = settings.apiKeys.typesafe || '';
-    $('#key-gemini').value = settings.apiKeys.gemini || '';
-    $('#key-nvidia').value = settings.apiKeys.nvidia || '';
     $('#resume-context').value = settings.resumeContext || '';
     $('#pack-path').value = settings.packPath || '';
     $('#spar-path').value = settings.sparPath || '';
@@ -1097,10 +1082,7 @@
     $('#stealth-mode').checked = settings.stealth === true;
     $('#share-nus-context').checked = !!settings.shareNusContextWithProvider;
     $('#report-to-nus').checked = !!settings.reportToNus;
-    const m = settings.models[settings.provider] || { fast: '', smart: '' };
-    $('#model-fast').value = m.fast; $('#model-smart').value = m.smart;
     syncAssistShortcutLabels();
-    $('#s-status').textContent = statusText();
     refreshPackStatus();
     refreshNusContext();
   }
@@ -1153,26 +1135,7 @@
     settings.resumeContext = '';
     await nus.settingsSet({ resumeContext: '' });
   });
-  function statusText() {
-    const k = settings.apiKeys;
-    const has = [k.openai && 'OpenAI', k.anthropic && 'Anthropic', k.gemini && 'Gemini', k.nvidia && 'Nvidia'].filter(Boolean);
-    const stt = k.openai ? 'Whisper' : (k.gemini ? 'Gemini' : 'none');
-    const base = 'Active: ' + settings.provider + ' · keys: ' + (has.join(', ') || 'none set') + ' · transcription: ' + stt;
-    return (settings._migrationNote && !has.length) ? settings._migrationNote + '\n' + base : base;
-  }
-  document.querySelectorAll('#provider-seg button').forEach((b) => b.addEventListener('click', () => {
-    settings.provider = b.dataset.provider;
-    document.querySelectorAll('#provider-seg button').forEach((x) => x.classList.toggle('on', x === b));
-    const m = settings.models[settings.provider] || { fast: '', smart: '' };
-    $('#model-fast').value = m.fast; $('#model-smart').value = m.smart;
-    $('#s-status').textContent = statusText();
-  }));
   async function saveSettings() {
-    settings.apiKeys.typesafe = $('#key-typesafe').value.trim();
-    settings.apiKeys.openai = $('#key-openai').value.trim();
-    settings.apiKeys.anthropic = $('#key-anthropic').value.trim();
-    settings.apiKeys.gemini = $('#key-gemini').value.trim();
-    settings.apiKeys.nvidia = $('#key-nvidia').value.trim();
     settings.resumeContext = $('#resume-context').value.trim();
     settings.packPath = $('#pack-path').value.trim();
     settings.sparPath = $('#spar-path').value.trim();
@@ -1183,9 +1146,6 @@
     settings.persistTranscripts = $('#persist-transcripts').checked;
     settings.saveAudio = $('#save-audio').checked;
     settings.stealth = $('#stealth-mode').checked;
-    if (!settings.models[settings.provider]) settings.models[settings.provider] = {};
-    settings.models[settings.provider].fast = $('#model-fast').value.trim();
-    settings.models[settings.provider].smart = $('#model-smart').value.trim();
     await nus.settingsSet(settings);
     syncRehearsalCluster();
   }
@@ -1311,7 +1271,7 @@
   }
   function overPillAt(cssX, cssY) {
     const el = document.elementFromPoint(cssX, cssY);
-    return !!(el && el.closest && el.closest('#island.live, #island .tp, #knot-panel, #knot-menu'));
+    return !!(el && el.closest && el.closest('#island.live, #island .tp, #knot-panel, #knot-menu, #stop-now'));
   }
   function overUIAt(cssX, cssY) {
     // A modal covers the window and owns every click while it is up. Never let
@@ -1374,7 +1334,7 @@
   // A finger has no hover, so on a touchscreen an invisible window catches taps on
   // these controls and they arrive here (companion/src/touch-pad.js). The same list
   // as overUIAt and overPillAt. Nothing runs without a touchscreen.
-  const TOUCH_CONTROLS = '#play-hud, #knot-shell, #island .tp, #panel-wrap, #settings-scrim, #onboard-scrim, #daily-line, #guide-bubble, #keep-chip, #quick-ask, #knot-hint, #tour, #tour-tuck, #island.live, #knot-panel, #knot-menu, #notch-panel';
+  const TOUCH_CONTROLS = '#play-hud, #knot-shell, #island .tp, #panel-wrap, #settings-scrim, #onboard-scrim, #daily-line, #guide-bubble, #keep-chip, #quick-ask, #knot-hint, #tour, #tour-tuck, #island.live, #knot-panel, #knot-menu, #notch-panel, #stop-now';
   if (navigator.maxTouchPoints > 0 && nus.touchPadRects && window.NusTouchForward) {
     const padZoom = () => Math.pow(1.2, (nus.getZoomLevel && nus.getZoomLevel()) || 0);
     const padForward = window.NusTouchForward.create({ doc: document, view: window, zoom: padZoom });
@@ -2701,20 +2661,12 @@
   // thread is pointing at: the line then asks about that control.
   let quickAbout = null;
   const QUICK_PLACEHOLDER = quickInput.placeholder;
-  // feedback: the line is a note to Pranav (the tray's Tell Pranav, or the
-  // check-in's Tell him); what is typed goes to him, not to the model.
-  let quickFeedback = false;
-  // contact: the line takes an email address for Pranav's updates list (the
-  // contact card's Leave my email). It goes to the main process as that, never as an ask.
-  let quickContact = false;
-  function openQuickAsk(about, feedback, contact) {
+  function openQuickAsk(about) {
     if (play && play.active) stopPlay('task');
     quickOpen = true;
     const wait = claimKnotSlot(quickAsk);
     quickAbout = about || null;
-    quickContact = !!contact && !quickAbout;
-    quickFeedback = !!feedback && !quickAbout && !quickContact;
-    quickInput.placeholder = quickContact ? 'Your email, then Enter' : quickFeedback ? 'Tell Pranav what to fix or build' : quickAbout ? 'Ask about "' + quickAbout + '"' : QUICK_PLACEHOLDER;
+    quickInput.placeholder = quickAbout ? 'Ask about "' + quickAbout + '"' : QUICK_PLACEHOLDER;
     // Live at once: the line takes the keys from the first frame, whatever the
     // thread is still doing.
     openSlotSurface(quickAsk, () => placeByKnot(quickAsk), { origin: originAt(quickAsk, slotPoint) }, wait);
@@ -2746,8 +2698,6 @@
     quickOpen = false;
     if (knotMenu && knotMenu.source === 'knot') knotMenu.close();
     quickAbout = null;
-    quickFeedback = false;
-    quickContact = false;
     quickInput.placeholder = QUICK_PLACEHOLDER;
     hideSurface(quickAsk, syncSlotFold);
     $('#toolbar').classList.remove('quick-open');
@@ -2763,11 +2713,7 @@
     e.preventDefault();
     const text = quickInput.value.trim();
     const about = quickAbout;
-    const toPranav = quickFeedback;
-    const address = quickContact;
-    if (address) { closeQuickAsk(); if (text && nus.guideAsk) nus.guideAsk({ text, source: 'typed', contact: true }); return; }
-    if (!text) { closeQuickAsk(); if (!about && !toPranav && !standalone) runMode('guide', ''); return; }
-    if (toPranav) { closeQuickAsk(); if (nus.guideAsk) nus.guideAsk({ text, source: 'typed', feedback: true }); return; }
+    if (!text) { closeQuickAsk(); if (!about && !standalone) runMode('guide', ''); return; }
     // The acknowledgement comes first, inside the frame of the keypress; the
     // line closes alongside it.
     ack();
@@ -2776,7 +2722,7 @@
   });
   // Ctrl+Shift+T (main): the thread is already on the control under the
   // cursor; the composer opens for a question about it.
-  nus.on('quick:open', (p) => openQuickAsk(p && p.context ? String(p.context) : null, !!(p && p.feedback), !!(p && p.contact)));
+  nus.on('quick:open', (p) => openQuickAsk(p && p.context ? String(p.context) : null));
   nus.on('assignment:takeover', () => {
     closeQuickAsk();
     pendingBubble = null;
@@ -3078,6 +3024,47 @@
     const key = JSON.stringify(payload);
     if (key !== reportedKnotWord) { reportedKnotWord = key; nus.guideAsk(payload); }
   }
+  // ---- the Stop button -----------------------------------------------------
+  // Up whenever something is running: reading, thinking, talking, pointing,
+  // clicking. One press ends all of it (main: stopEverything). It appears after
+  // a short beat, so an instant answer never flashes a button.
+  const stopNow = $('#stop-now');
+  const STOP_AFTER_MS = 250, STOP_GAP = 8;
+  const STOPPABLE = new Set(['transcribing', 'reading', 'thinking', 'unwinding', 'pointing']);
+  let stopTimer = null, stopWanted = false;
+  function stoppable(state) {
+    return !pttHeld && (state === 'thinking' || busy || speakingNow || handsState.active || captureOn() || STOPPABLE.has(guideState));
+  }
+  // Beside the Knot on whichever side is free: off the screen's edge, and off
+  // the card that is up. In the island it hangs off the pill's right end.
+  function placeStop() {
+    if (stopNow.classList.contains('hidden')) return;
+    const W = window.innerWidth, H = window.innerHeight, w = stopNow.offsetWidth, h = stopNow.offsetHeight;
+    const r = islandOn ? islandBox() : orbEl.getBoundingClientRect();
+    const mx = r.left + (r.right - r.left) / 2, my = r.top + (r.bottom - r.top) / 2;
+    const spots = islandOn ? [[r.right + STOP_GAP, my - h / 2], [r.left - STOP_GAP - w, my - h / 2]]
+      : [[mx - w / 2, r.bottom], [mx - w / 2, r.top - h], [r.left - STOP_GAP - w, my - h / 2], [r.right + STOP_GAP, my - h / 2]];
+    const cards = [bubble, quickAsk, knotHint, keepChip, tourEl].filter((el) => isShown(el)).map((el) => el.getBoundingClientRect());
+    const fits = ([x, y]) => x >= 4 && y >= 4 && x + w <= W - 4 && y + h <= H - 4 && !cards.some((c) => x < c.right && x + w > c.left && y < c.bottom && y + h > c.top);
+    const [x, y] = spots.find(fits) || spots[0];
+    stopNow.style.left = Math.round(Math.max(4, Math.min(W - w - 4, x))) + 'px';
+    stopNow.style.top = Math.round(Math.max(4, Math.min(H - h - 4, y))) + 'px';
+  }
+  let stopFollow = null;
+  syncStop = (state) => {
+    const want = stoppable(state);
+    if (want === stopWanted) return;
+    stopWanted = want;
+    clearTimeout(stopTimer); clearInterval(stopFollow);
+    if (!want) { stopNow.classList.add('hidden'); return; }
+    stopTimer = setTimeout(() => { stopNow.classList.remove('hidden'); placeStop(); stopFollow = setInterval(placeStop, 200); }, STOP_AFTER_MS);
+  };
+  stopNow.addEventListener('click', () => {
+    if (nus.stopEverything) nus.stopEverything();
+    stopSpeaking();
+    clearAck();
+    setBusy(false);
+  });
   // Main says when Hands has the mouse and when it is waiting on a card.
   // Hands start sounds as it takes the mouse, Hands stop as it gives it back
   // (right before the spoken "Done"); a run over 20 s also gets the two done
@@ -3910,8 +3897,6 @@ function createPreviewBridge() {
   document.documentElement.classList.add('preview-mode');
   const listeners = new Map();
   const settings = {
-    provider: 'gemini', apiKeys: { openai: '', anthropic: '', gemini: '', nvidia: '', typesafe: '' },
-    models: { gemini: { fast: 'gemini-2.0-flash', smart: 'gemini-2.5-pro' } },
     shortcuts: { assist: 'CommandOrControl+Return' }, smart: false, onboarded: true,
     resumeContext: '', packPath: '', sparPath: '', speakReplies: false, shareNusContextWithProvider: false,
     _founderTools: false, _standalone: false,
@@ -3926,7 +3911,6 @@ function createPreviewBridge() {
     packStatus: async () => ({ live: { ok: false, path: '' }, spar: { ok: false, path: '' } }),
     nusContextStatus: async () => ({ ok: true, updatedAt: new Date().toISOString() }),
     sparReset: async () => true,
-    deepQuery: async () => '',
     ask: () => {}, micPcm: () => {}, systemPcm: () => {}, setIgnoreMouse: () => {}, openPane: () => {}, log: () => {},
     guideAsk: () => {}, guideDismiss: () => {}, guideKeep: () => {}, guideSkip: () => {}, strandArrived: () => {},
     knotCornerSet: async () => true,

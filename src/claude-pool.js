@@ -154,7 +154,7 @@ function createClaudePool({ cliPath, cwd, env, log = () => {}, spawn = nodeSpawn
   function promptFile(system) {
     const text = String(system || '');
     if (promptFiles.has(text)) return promptFiles.get(text);
-    const dir = promptDir || path.join(os.tmpdir(), 'nus-claude-prompts');
+    const dir = promptDir || path.join(os.tmpdir(), 'just-click-prompts');
     fs.mkdirSync(dir, { recursive: true });
     const file = path.join(dir, 'system-' + crypto.createHash('sha1').update(text).digest('hex').slice(0, 16) + '.txt');
     try { if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== text) fs.writeFileSync(file, text); } catch (e) { log('prompt file failed: ' + e.message); }
@@ -241,7 +241,8 @@ function createClaudePool({ cliPath, cwd, env, log = () => {}, spawn = nodeSpawn
         if (signal) { try { signal.removeEventListener('abort', onAbort); } catch (_) { /* not an EventTarget */ } }
         if (parser.ended) { setTimeout(() => { if (child.exitCode == null) killTree(child); }, 300); }
         resolve(Object.assign({ warm: warmed, ms: now() - t0 }, result));
-        if (prewarm && !closed) warm({ model, effort, system });   // the next step's process, started now
+        // The next step's process, started now. Not after a stop: stopping leaves nothing running.
+        if (prewarm && !closed && result.error !== 'aborted') warm({ model, effort, system });
       };
       if (signal) { try { signal.addEventListener('abort', onAbort, { once: true }); } catch (_) { /* not an EventTarget */ } }
       let beatsSeen = 0;

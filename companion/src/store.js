@@ -1,5 +1,5 @@
 // Simple JSON-file settings store (avoids native modules so `npm install` stays clean).
-// Settings hold API keys and the user's résumé, so the file is encrypted at rest
+// Settings hold things the person told the app, so the file is encrypted at rest
 // with the OS keychain (DPAPI on Windows, Keychain on macOS) via safeStorage.
 // Falls back to plaintext only where no system encryption exists (some Linux).
 const fs = require('fs');
@@ -14,16 +14,12 @@ const FILE = path.join(app.getPath('userData'), 'companion-settings.json');
 const LEGACY_FILE = path.join(app.getPath('appData'), 'jarvis-copilot', 'jarvis-copilot-data.json');
 
 const DEFAULTS = {
-  provider: 'gemini',
   smart: false,
   resumeContext: '',
   // Briefing packs built by the vault's scripts/build_briefing.py. Absolute paths.
   // packPath feeds the live meeting modes, sparPath feeds rehearsal.
   packPath: '',
   sparPath: '',
-  // Full-vault fallback through the Nūs server (claude -p). 13 to 30 seconds,
-  // so it is a between-calls tool and never a live one.
-  deepQueryUrl: 'http://127.0.0.1:8765/api/ask',
   // Read replies aloud. On for rehearsal, off during a real call.
   speakReplies: false,
   // Explicit opt-in. When false, the Companion can show that Nūs is linked but
@@ -73,20 +69,12 @@ const DEFAULTS = {
   // the dashboard always shows. Off by default since 2026-11-03: a first recording
   // of the Knot showed nothing. The tour's screen sharing card offers the switch.
   hideFromCapture: false,
-  // Messages from Nūs (companion/src/channel.js): the Knot saying a new version is
-  // ready, and short notes from the signed channel file, at most one a day. Off
-  // keeps the bubble quiet; the dashboard card still shows a new version.
-  channelMessages: true,
   // Short tonal cues (acknowledge, done, error, sleep). Never while the mic is live.
   sounds: true,
   // Draw on the screen (0.1.38, companion/src/guide/marks.js): an answer about
   // the screen underlines, circles and frames what it is talking about, on the
   // words and controls Windows itself reports. Off, answers are words only.
   drawOnScreen: true,
-  // Anonymous usage stats (companion/src/stats.js, contract in the vault's
-  // growth-os/TELEMETRY-CONTRACT.md). Default on; the Settings switch turns it
-  // off, which sends one stats_off and then nothing. Never coursework or text.
-  sendStats: true,
   // The diary (companion/src/diary.js, 2026-11-27): what the person asked and
   // what the Knot did for them, kept on this computer only, so it can pick up
   // where they left off and notice a routine. Off, nothing is written; what is
@@ -141,54 +129,11 @@ const DEFAULTS = {
   // Date (YYYY-MM-DD) the proactive daily line was last shown, so it fires
   // once per day and never nags.
   lastDailyLine: '',
-  // The Companion runs independently of the dashboard: closing the desktop
-  // window leaves it on screen, and it comes back on the next launch. Turning
-  // it off from the desktop Knot pane is the only thing that removes it, and
-  // that choice persists until the user turns it back on.
+  // The off switch (menu bar icon, or Settings). Off stays off across launches
+  // until the person turns it back on. pausedUntil: off, but only until then (ms).
   companionEnabled: true,
-  apiKeys: { openai: '', anthropic: '', gemini: '', nvidia: '', typesafe: '' },
-  models: {
-    openai: { fast: 'gpt-4o-mini', smart: 'gpt-4o' },
-    anthropic: { fast: 'claude-haiku-4-5', smart: 'claude-sonnet-5' },
-    // 2026-09-15: gemini-2.5-* returns 404 "no longer available to new users".
-    gemini: { fast: 'gemini-3.6-flash', smart: 'gemini-3.6-pro' },
-    // 2026-11-22 (a user report: Gemini and Nvidia keys both failed): Nvidia
-    // ended the Llama 3.2 vision models, the 90b on 2026-11-16 (410 Gone, "reached its end of
-    // life"), the 11b before it, so every ask on an Nvidia key failed. Nemotron 3.5 Super VL is
-    // Nvidia's own vision model (GA 2026-10-15, no end date listed); both tiers use it. It thinks
-    // by default, so llm.js sends reasoning_effort "none" with it (nvidiaArgs).
-    nvidia: { fast: 'nvidia/nemotron-3.5-super-vl-120b-a12b', smart: 'nvidia/nemotron-3.5-super-vl-120b-a12b' }
-  }
+  pausedUntil: 0,
 };
-
-// Model IDs age out, and a saved settings file beats DEFAULTS on merge (save()
-// writes the whole object, so every user who ever opened Settings has a models
-// block on disk). Without this, an upgrading user stays pinned to a model that
-// no longer exists and every Companion answer fails with a 404. Retired IDs are
-// rewritten to the current default for that provider and tier, once, on load.
-const RETIRED_MODELS = {
-  anthropic: {
-    'claude-3-5-haiku-latest': 'claude-haiku-4-5',
-    'claude-3-5-sonnet-latest': 'claude-sonnet-5',
-  },
-  nvidia: {
-    'meta/llama-3.2-11b-vision-instruct': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
-    'meta/llama-3.2-90b-vision-instruct': 'nvidia/nemotron-3.5-super-vl-120b-a12b',
-  },
-};
-
-function retireDeadModels(settings) {
-  let changed = false;
-  for (const provider of Object.keys(RETIRED_MODELS)) {
-    const tiers = settings.models && settings.models[provider];
-    if (!tiers) continue;
-    for (const tier of ['fast', 'smart']) {
-      const replacement = RETIRED_MODELS[provider][tiers[tier]];
-      if (replacement) { tiers[tier] = replacement; changed = true; }
-    }
-  }
-  return changed;
-}
 
 let data = null;
 let standalone = false;
@@ -295,24 +240,11 @@ function load() {
     if (found) { data.packPath = found.pack; data.sparPath = found.spar; }
   }
 
-  // We don't save() here so we don't spam disk, it will persist on next save.
-  pickKeyedProvider(data);
-
-  const retired = retireDeadModels(data);
-
-  // re-encrypt at rest under the new path, or persist a model retirement
-  if (legacyPlaintext || migrated || retired) save();
+  // A plain-text or carried-over file is saved again, encrypted.
+  if (legacyPlaintext || migrated) save();
   return data;
 }
-// Auto-switch provider if the current one has no key, but another one does.
-// Also run on every save, so a key pasted in Home answers without a restart.
-function pickKeyedProvider(d) {
-  if (d.apiKeys[d.provider]) return;
-  const validProviders = ['openai', 'anthropic', 'gemini', 'nvidia'];
-  const active = validProviders.find(p => d.apiKeys[p]);
-  if (active) d.provider = active;
-}
-// A file that exists but could not be read may hold API keys this run knows nothing
+// A file that exists but could not be read may hold settings this run knows nothing
 // about, and what is in memory is only the defaults: copy it aside before writing
 // over it. If the copy fails, save stops there and the file stays as it was.
 function keepUnreadable() {
@@ -352,7 +284,7 @@ function statusLine() {
 module.exports = {
   setStandalone(value) { standalone = value === true; },
   getSettings() { return load(); },
-  setSettings(patch) { load(); data = deepMerge(data, patch || {}); pickKeyedProvider(data); save(); return data; },
+  setSettings(patch) { load(); data = deepMerge(data, patch || {}); save(); return data; },
   // One-time note if the standalone Companion's settings could not be migrated.
   migrationNote() { load(); return migrationNote; },
   // The last save's error, empty when it reached the disk.

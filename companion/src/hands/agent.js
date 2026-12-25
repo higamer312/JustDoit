@@ -25,7 +25,7 @@
 const { SYSTEM, userTurn } = require('./prompt');
 const { AgentStream } = require('./reply');
 const { settleSignature } = require('../guide/settle');
-const { plainAskError } = require('../ask-error');
+const { plainAskError, NO_AI_COPY } = require('../ask-error');
 const { previewFound, riskyLabel } = require('./consent');
 const { sameWord } = require('../guide/find');
 
@@ -216,7 +216,7 @@ class HandsAgent {
       let note = T.note; T.note = '';
       if (T.sameScreen >= 2) note = (note ? note + ' ' : '') + 'Nothing on screen has changed for two steps: do something genuinely different, or stop and say what is in the way.';
       const llm = this.d.llm();
-      if (!llm || !llm.ready) { this.finish('error', 'No AI is set up, so I cannot do that. Add a key or sign in to Claude Code in Settings.'); return; }
+      if (!llm || !llm.ready) { this.finish('error', NO_AI_COPY); return; }
       const prompt = userTurn({ goal: T.goal, request: T.request, window: screen.fg ? { title: screen.fg.title, process: screen.fg.process } : null, elements: screen.elements, history: T.history, note, memory: this.d.memoryBlock() });
       const rs = new AgentStream();
       let said = 0;
@@ -226,7 +226,7 @@ class HandsAgent {
       const ac = typeof AbortController === 'function' ? new AbortController() : null;
       this.abort = ac;
       try { raw = await withTimeout(llm.complete({ system: this.d.system || SYSTEM, turns: [{ role: 'user', text: prompt }], imageDataUrl: screen.cap ? screen.cap.dataUrl : undefined, json: false, maxTokens: 700, onDelta, signal: ac ? ac.signal : undefined }), MODEL_TIMEOUT_MS, 'model'); }
-      catch (e) { if (gen !== this.gen) return; this.d.log('model failed: ' + clip(e.message, 400)); this.finish('error', plainAskError(llm && llm.provider, e)); return; }
+      catch (e) { if (gen !== this.gen) return; this.d.log('model failed: ' + clip(e.message, 400)); this.finish('error', plainAskError(e)); return; }
       finally { if (this.abort === ac) this.abort = null; }
       if (gen !== this.gen) return;
       for (const s of rs.end()) this.d.speak(s, said++ === 0);

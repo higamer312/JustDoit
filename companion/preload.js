@@ -21,7 +21,6 @@ contextBridge.exposeInMainWorld('nus', {
   desktopTour: () => ipcRenderer.invoke('companion:desktop:tour'),
   nusContextStatus: () => ipcRenderer.invoke('companion:nus-context:status'),
   sparReset: () => ipcRenderer.invoke('companion:spar:reset'),
-  deepQuery: (text) => ipcRenderer.invoke('companion:deep:query', text),
   micPcm: (arrayBuffer) => ipcRenderer.send('companion:mic:pcm', arrayBuffer),
   pttPcm: (arrayBuffer) => ipcRenderer.send('companion:ptt:pcm', arrayBuffer),
   systemPcm: (arrayBuffer) => ipcRenderer.send('companion:system:pcm', arrayBuffer),
@@ -41,6 +40,7 @@ contextBridge.exposeInMainWorld('nus', {
   // The Knot's own voice: one line in, samples back (Int16 PCM); stop drops the rest.
   voiceSay: (text) => ipcRenderer.invoke('companion:voice:say', String(text || '')),
   voiceStop: () => ipcRenderer.send('companion:voice:stop'),
+  stopEverything: () => ipcRenderer.send('companion:stop'),
   guideDismiss: (reason, sessionId) => ipcRenderer.send('companion:guide:dismiss', { reason: String(reason || ''), sessionId: sessionId == null ? '' : String(sessionId) }),
   guideKeep: (sessionId) => ipcRenderer.send('companion:guide:keep', { sessionId }),
   guideSkip: (sessionId) => ipcRenderer.send('companion:guide:skip', { sessionId }),

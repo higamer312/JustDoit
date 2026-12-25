@@ -21,7 +21,6 @@
 // (companion/index.js, voiceAutoEquip) and the Knot speaks with it from the next sentence on.
 const STEP = { hello: 0, mic: 1, key: 2, questions: 3, home: 4, sharing: 5, ai: 6, guide: 7, hands: 8, dashboard: 9, done: 10 };
 const OF = 10;
-const { geminiKeyShape } = require('./get-started');
 const QUESTIONS = [
   { q: 'What are you working on these days?', ack: 'Got it.', note: 'working on' },
   { q: 'What would you like to get done this week?', ack: 'Noted.', note: 'this week' },
@@ -41,7 +40,7 @@ const FIRST_WINS = [
   { struggle: 'remember', label: 'Remember something for me', ai: false },
 ];
 function firstWins(caps = {}) {
-  const ai = !!(caps.keyReady || caps.cli);
+  const ai = !!caps.cli;
   // The feed guard reads window titles through the Windows probe, so a Mac does not offer it.
   const winOnly = caps.mac ? new Set(['feeds', 'homework_start']) : new Set();
   return FIRST_WINS.filter((w) => (ai || !w.ai) && !winOnly.has(w.struggle)).slice(0, 3);
@@ -88,12 +87,12 @@ const DASHBOARD_STOPS = [
 const DASHBOARD_DONE_LINE = 'That is the dashboard. The tray icon opens it any time.';
 const DASHBOARD_TUCK = 'This is the dashboard.';
 const DASHBOARD_FAILED_LINE = 'I could not open the dashboard here. The tray icon opens it any time.';
+// Card 7. It also says, in plain words, what leaves the computer on an ask.
+const AI_LEAVES = ' When you ask, your question and a picture of your screen go to Claude, the same as in Claude Code. Your voice, notes and reminders stay on this computer.';
+const AI_FOUND_BODY = 'Claude Code is on this computer. I use your plan through it, so there is no key to paste.' + AI_LEAVES;
+const AI_MISSING_BODY = 'Install Claude Code, open Terminal, type claude, and sign in with your Claude plan. Then come back here. There is no key to paste.' + AI_LEAVES;
+const AI_OK_LINE = 'It works. I can answer and point now.';
 const HOME_CHANGED_LINE = 'You can change this later from the tray or on the dashboard.';
-// Card 7 when publik answers. It also says, in plain words, what leaves the computer on an ask.
-const PUBLIK_BODY = "publik answers with your publik account, so there is no key to paste. When you ask, your question and a picture of your screen go to publik's AI to answer. Voice commands, reminders and your notes stay on this computer.";
-const KEY_OK_LINE = 'The key works. I can answer and point now.';
-const KEY_BAD_LINE = 'That does not look like a Gemini or Anthropic key. Copy it again and paste the whole key.';
-const KEY_FAILED_LINE = 'That key did not answer. Check it and try again, or come back to it on the dashboard.';
 
 // Who sees it: an install whose first dashboard window opened on a build with
 // the tour. An upgrade has home_seen already and never sees it. Done or
@@ -117,17 +116,6 @@ function nameFrom(text) {
   return words.map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
 }
 
-// A pasted key, by its shape: Anthropic keys start with sk-ant-, Gemini keys
-// go through the dashboard's own check (companion/src/get-started.js). Anything
-// else is not saved. -> { kind, key, message }, kind '' when it is not a key.
-function keyCheck(text) {
-  const t = String(text || '').trim().replace(/^["']|["']$/g, '');
-  if (/^sk-ant-/i.test(t)) return /^sk-ant-[A-Za-z0-9_-]{20,}$/.test(t) ? { kind: 'anthropic', key: t, message: '' } : { kind: '', key: t, message: 'That key looks cut off. Copy the whole key again.' };
-  const shape = geminiKeyShape(t);
-  if (shape.ok) return { kind: 'gemini', key: shape.key, message: '' };
-  return { kind: '', key: t, message: /cut off/.test(shape.message) ? shape.message : KEY_BAD_LINE };
-}
-
 // 'Control+Alt' -> ['Ctrl', 'Alt']
 function keycaps(accelerator, mac = false) {
   return String(accelerator || 'Control+Alt').split('+').map((k) => k.trim()).filter(Boolean).map((k) => (/^(control|ctrl)$/i.test(k) ? (mac ? 'Control' : 'Ctrl') : !mac && /^commandorcontrol$/i.test(k) ? 'Ctrl'
@@ -149,10 +137,9 @@ function unstuck(actions) { return (actions || []).map((a) => (a.id === 'tour-ne
 // What a card waits to hear, typed or spoken: the name on the talk-key card, the first question on
 // the questions card. The same whether the microphone works or the person types (0.1.20 set nothing
 // for a typed name, so the typed name was dropped).
-// 0.1.40: nothing can answer yet (no key, no Claude Code, publik not the answer): the AI card comes
+// Nothing can answer yet (no Claude Code on this computer): the plan card comes
 // right after the hello, not as card 7, so the person can get answers before anything else.
-function aiFirst(caps) { const c = caps || {}; return !!c.aiKnown && !c.keyReady && !c.cli && !c.publik; }
-const GET_KEY_LINE = 'AI Studio is open in your browser. Make a key there, copy it, and paste it here.';
+function aiFirst(caps) { const c = caps || {}; return !!c.aiKnown && !c.cli; }
 function hearFor(step) { return step === STEP.key ? 'name' : step === STEP.questions ? 'q1' : null; }
 // A typed name: the same reading as a spoken one, and if that finds no name, the words themselves
 // when they look like a name (up to four words of letters). '' when it is not a name.
@@ -180,7 +167,7 @@ function progressOf(voice) {
 }
 
 // Everything the sheet shows for one step. info: { name, caps: { whisper,
-// source, cli, keyReady, hands, english, ptt, device, island, hideFromCapture,
+// source, cli, hands, english, ptt, device, island, hideFromCapture,
 // captureForcedOff, voice: { installed, downloading }, desktopApp }, qa }.
 function card(step, info = {}) {
   const caps = info.caps || {}, name = String(info.name || '').trim();
@@ -215,12 +202,9 @@ function card(step, info = {}) {
   if (step === STEP.home) return Object.assign(base, { kind: 'home', title: 'Where should I live?', body: 'Free, I sit where you put me and you can drag me anywhere. In the island bar I dock at the top of the screen and my words run along it. Tap one and watch.', spoken: 'Where should I live? Tap one and watch me move.', choices: homeChoices(caps.island), status: '', actions: continueActions(false) });
   if (step === STEP.sharing) return Object.assign(base, { kind: 'sharing', title: 'On a call or a recording', body: 'Off, people on your call see me too. On, I am invisible in screen shares and recordings, so only you see me.', spoken: 'On a call, I can stay out of the picture. Your choice.', toggle: sharingToggle(caps), note: caps.captureForcedOff ? 'Turned off for this session by its settings.' : '', status: '', actions: continueActions(false) });
   if (step === STEP.ai) {
-    // publik answers (picked on the sign-in screens): nothing to paste here.
-    if (caps.publik) return Object.assign(base, { kind: 'ai', title: 'Who answers', body: PUBLIK_BODY, spoken: 'publik answers for you. No key to paste.', note: 'To use your own key instead: the dashboard, under Settings, Keys.', status: '', actions: continueActions(false) });
-    if (caps.cli) return Object.assign(base, { kind: 'ai', title: 'Who answers', body: 'Claude Code is installed on this computer. If it is signed in, I use it to answer and to point, with no key at all.', spoken: 'Claude Code is here, so I can answer with no key.', note: 'A Gemini or Anthropic key can go on the dashboard, under Settings, Keys.', status: '', actions: continueActions(false) });
-    if (caps.keyReady) return Object.assign(base, { kind: 'ai', title: 'Who answers', body: 'An AI key is saved already. I use it to answer and to point.', spoken: 'Your AI key is saved. I can answer and point.', note: 'Keys live on the dashboard, under Settings, Keys.', status: '', actions: continueActions(false) });
-    return Object.assign(base, { kind: 'ai', title: 'Who answers', body: 'Paste a free Gemini key, or an Anthropic key. It stays on this device, encrypted. You can add or change it any time on the dashboard, under Settings, Keys.', spoken: 'Who answers your questions? Paste a key here, or later on the dashboard.',
-      input: { action: 'tour-key', placeholder: 'Gemini or Anthropic key', label: 'Save', secret: true }, status: '', actions: [{ id: 'tour-get-key', label: 'Get a free key' }, { id: 'tour-next', label: 'Later' }] });
+    if (caps.cli) return Object.assign(base, { kind: 'ai', title: 'Your own plan answers', body: AI_FOUND_BODY, spoken: 'I answer with your own Claude plan.', status: '', actions: [{ id: 'tour-test-ai', label: 'Test it' }].concat(continueActions(false)) });
+    return Object.assign(base, { kind: 'ai', title: 'Your own plan answers', body: AI_MISSING_BODY, spoken: 'I answer with your own Claude plan, through Claude Code.', status: '',
+      actions: [{ id: 'tour-get-claude', label: 'How to install it' }, { id: 'tour-test-ai', label: 'I am signed in, check' }, { id: 'tour-next', label: 'Later' }] });
   }
   if (step === STEP.guide) {
     if (caps.source && caps.macTyped) return Object.assign(base, { kind: 'guide', title: 'I see what you see', body: 'Click me and type a question about the window behind this card.', spoken: 'Click me and type a question about the window behind this card.', chip: GUIDE_CHIP_ANY, status: '', actions: continueActions(true) });
@@ -312,7 +296,7 @@ function spokenLines(caps) {
   for (let s = 1; s <= OF; s++) out.push(card(s, { caps, name: 'Maya' }).spoken);
   out.push('Loud and clear.', 'Hi, Maya. That key works anywhere.');
   for (const q of QUESTIONS) out.push(q.q, q.ack);
-  out.push('Thank you.', HOME_CHANGED_LINE, GUIDE_DEMO_LINE, HANDS_DONE_LINE, HANDS_UNSURE_LINE, 'Another time.', KEY_OK_LINE, DASHBOARD_DONE_LINE);
+  out.push('Thank you.', HOME_CHANGED_LINE, GUIDE_DEMO_LINE, HANDS_DONE_LINE, HANDS_UNSURE_LINE, 'Another time.', AI_OK_LINE, DASHBOARD_DONE_LINE);
   for (const s of DASHBOARD_STOPS) out.push(s.line);
   return out;
 }
@@ -320,15 +304,15 @@ function spokenLines(caps) {
 // mac: the Mac's own cards (press, not hold; no Hands). Run 43780708564 made 37 Windows tour lines on a
 // Mac that would never be said, about 25 s of every core.
 function cachedLines(mac = process.platform === 'darwin') {
-  const caps = Object.assign({ whisper: true, source: true, cli: false, keyReady: false, hands: true, english: true, voice: { installed: true } }, mac ? { mac: true, macTyped: false, hands: false } : {});
+  const caps = Object.assign({ whisper: true, source: true, cli: false, hands: true, english: true, voice: { installed: true } }, mac ? { mac: true, macTyped: false, hands: false } : {});
   const lines = new Set(spokenLines(caps).filter((l) => !/Maya/.test(l)));
   lines.add(HELLO_LINE); lines.add(HELLO_UNTYPED_LINE);
   if (!mac) { lines.add(dictateCard({ caps }).spoken); lines.add(DICTATE_DONE_LINE); }
-  const extras = mac ? [{ source: false }, { cli: true }, { keyReady: true }, { publik: true }, { macTyped: true, whisper: false }] : [{ source: false }, { cli: true }, { keyReady: true }, { publik: true }, { hands: false }, { whisper: false }];
+  const extras = mac ? [{ source: false }, { cli: true }, { macTyped: true, whisper: false }] : [{ source: false }, { cli: true }, { hands: false }, { whisper: false }];
   for (const extra of extras) for (let s = 1; s <= OF; s++) { const c = Object.assign({}, caps, extra); if (!skipStep(s, c)) lines.add(card(s, { caps: c }).spoken); }
   return [...lines].filter(Boolean);
 }
 
-module.exports = { aiFirst, GET_KEY_LINE, HELLO_LINE, HELLO_UNTYPED_LINE, HELLO_ACTIONS, STEP, OF, QUESTIONS, HANDS_LINES, TRY_CHIPS, FIRST_WINS, firstWins, GUIDE_DEMO_LINE, guideChip, HANDS_CARD, HANDS_DONE_LINE, HANDS_UNSURE_LINE, NOT_ENGLISH_LINE, VOICE_MB, VOICE_LANDED_LINE, VOICE_FAILED_LINE, DASHBOARD_STOPS, DASHBOARD_DONE_LINE, DASHBOARD_TUCK, DASHBOARD_FAILED_LINE, HOME_CHANGED_LINE, KEY_OK_LINE, KEY_BAD_LINE, KEY_FAILED_LINE,
-  shouldShow, onFirstWindow, englishLocale, nameFrom, typedName, hearFor, UNSTICK_MS, stuck, unstuck, keyCheck, keycaps, skipStep, continueActions, qaRows, homeChoices, sharingToggle, progressOf, card, tuckLine, spokenLines, cachedLines,
+module.exports = { aiFirst, HELLO_LINE, HELLO_UNTYPED_LINE, HELLO_ACTIONS, STEP, OF, QUESTIONS, HANDS_LINES, TRY_CHIPS, FIRST_WINS, firstWins, GUIDE_DEMO_LINE, guideChip, HANDS_CARD, HANDS_DONE_LINE, HANDS_UNSURE_LINE, NOT_ENGLISH_LINE, VOICE_MB, VOICE_LANDED_LINE, VOICE_FAILED_LINE, DASHBOARD_STOPS, DASHBOARD_DONE_LINE, DASHBOARD_TUCK, DASHBOARD_FAILED_LINE, HOME_CHANGED_LINE, AI_OK_LINE,
+  shouldShow, onFirstWindow, englishLocale, nameFrom, typedName, hearFor, UNSTICK_MS, stuck, unstuck, keycaps, skipStep, continueActions, qaRows, homeChoices, sharingToggle, progressOf, card, tuckLine, spokenLines, cachedLines,
   DICTATE_PRACTICE, DICTATE_DONE_LINE, DICTATE_MISSED_LINE, dictateCard, PERMS, PERMS_SPOKEN, PERMS_SCREEN_STEPS, PERMS_SCREEN_AGAIN, permsCard };

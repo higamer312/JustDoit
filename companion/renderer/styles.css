@@ -893,6 +893,20 @@ body:has(#tour:not(.hidden)) #toolbar #knot-bloom { opacity: 0 !important; trans
 .gb-actions button:hover { background: rgba(255,255,255,.12); color: #fff; }
 .gb-actions button.primary:hover { filter: brightness(1.08); color: #0B1020; }
 
+/* Stop: up while anything runs, beside the Knot or the island (renderer.js placeStop). */
+#stop-now {
+  position: fixed; z-index: 9;
+  display: flex; align-items: center; gap: 7px;
+  padding: 7px 13px 7px 11px; border-radius: 999px;
+  border: 1px solid rgba(255,255,255,.22); background: #14161d; color: #fff;
+  font: 600 12.5px/1 var(--font); cursor: pointer; pointer-events: auto;
+  box-shadow: 0 6px 18px rgba(0,0,0,.45);
+}
+#stop-now i { width: 9px; height: 9px; border-radius: 2px; background: #ff5a4f; }
+#stop-now:hover { background: #ff5a4f; }
+#stop-now:hover i { background: #fff; }
+#stop-now:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
 /* The one-tap consent chip after a session. Skip is the default. */
 #keep-chip {
   position: fixed; z-index: 6;
