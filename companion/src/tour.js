@@ -1,5 +1,6 @@
 'use strict';
 const { PLANS } = require('../../src/plans/catalog');
+const { SETUP_NOTICE } = require('./ai-notice');
 // The first-run tour: eleven cards on the Knot's own sheet over the person's
 // real screen (renders-0115-2026-11-02, O1 direction B; reworked after
 // Pranav's live test of 2026-11-02, docs/tour-0115.md). The Knot's voice
@@ -88,10 +89,10 @@ const DASHBOARD_DONE_LINE = 'That is the dashboard. My icon in the menu bar open
 const DASHBOARD_TUCK = 'This is the dashboard.';
 const DASHBOARD_FAILED_LINE = 'I could not open the dashboard here. The tray icon opens it any time.';
 // Card 7. It also says, in plain words, what leaves the computer on an ask.
-const aiLeaves = (company) => ' When you ask, your question and a picture of your screen go to ' + company + '. Your voice, notes and reminders stay on this computer.';
+const aiLeaves = (company) => ' When you ask, your question and a picture of your screen go to ' + company + '. Your voice, notes and reminders stay on this computer. ' + SETUP_NOTICE;
 function aiFoundBody(id) {
   const p = PLANS[id] || PLANS.claude;
-  return p.name + ' is on this computer. I ' + (p.id === 'opencode' ? 'use its free models' : 'use your plan through it') + ', so there is no key to paste.' + aiLeaves(p.company);
+  return p.name + ' is on this computer. I ' + (p.free ? 'use its free models' : 'use your plan through it') + ', so there is no key to paste.' + aiLeaves(p.company);
 }
 const AI_MISSING_BODY = 'Use the Claude or ChatGPT plan you already pay for, or start free with OpenCode. I will help you set it up. There is no key to paste.' + aiLeaves('the company you pick');
 const AI_OK_LINE = 'It works. I can answer and point now.';

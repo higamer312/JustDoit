@@ -55,7 +55,7 @@
   $('#power-pause').onclick = e => run(async () => paintStatus(await api.control('pause')), e.currentTarget);
   $('#power-stop').onclick = e => run(async () => { paintStatus(await api.control('stop')); notice('Stopped.'); }, e.currentTarget);
   // What Pip runs on (Settings): plans.js paints the tiles; this is how much was asked today.
-  const plans = window.JustClickPlans.mount({ list: $('#plan-list'), api, run, esc, mac: MAC_KEYS });
+  const plans = window.JustClickPlans.mount({ list: $('#plan-list'), notice: $('#plan-notice'), api, run, esc, mac: MAC_KEYS });
   function paintPlan(s) {
     const u = s.usage;
     $('#plan-usage').textContent = u && u.requests ? 'Today: ' + u.requests + ' ask' + (u.requests === 1 ? '' : 's') + (u.failed ? ' (' + u.failed + ' failed)' : '') + (u.medianFirstTokenMs != null ? ', first word in about ' + (u.medianFirstTokenMs / 1000).toFixed(1) + ' s' : '') + '. These count toward your own plan.' : '';

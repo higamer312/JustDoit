@@ -19,6 +19,9 @@ function logAiError(code, detail) {
   try { fs.appendFileSync(path.join(app.getPath('userData'), 'ai-errors.log'), line); } catch {}
 }
 
+// To add a tool: a file in src/plans/ with status, ask, warm, close and (if it has one)
+// signIn; its entry in catalog.js; and its line here. plans-contract.test.js then
+// holds it to the same promises as the others.
 const MAKE = { claude: createClaudePlan, codex: createCodexPlan, opencode: createOpenCodePlan };
 const made = {}, finders = {};
 function finder(id) { return finders[id] || (finders[id] = createFinder(PLANS[id].command)); }
@@ -44,7 +47,7 @@ function setPlan(id) {
 }
 async function currentPlan() {
   if (chosen) return chosen;
-  for (const id of ['claude', 'codex']) if (await finder(id).path()) return id;
+  for (const p of Object.values(PLANS)) if (p.automatic && await finder(p.id).path()) return p.id;
   return '';
 }
 

@@ -9,6 +9,7 @@ const log = (o) => fs.appendFileSync(process.env.LOG, JSON.stringify(o) + '\n');
 log({ env: { HOME: process.env.HOME, CONFIG: JSON.parse(process.env.OPENCODE_CONFIG_CONTENT), KEY: process.env.OPENCODE_API_KEY || '' }, args: process.argv.slice(2) });
 const auth = 'Basic ' + Buffer.from('opencode:' + process.env.OPENCODE_SERVER_PASSWORD).toString('base64');
 const free = { cost: { input: 0, output: 0 }, capabilities: { input: { image: true } } };
+const pieces = how.reply ? how.reply.match(/[\s\S]{1,7}/g) : ['w1 ', 'w2 ', 'w3 ', 'w4 ', 'w5 '];
 let events = null, n = 0;
 const say = (type, properties) => events && events.write('data: ' + JSON.stringify({ type, properties }) + '\n\n');
 require('http').createServer((q, s) => {
@@ -31,8 +32,8 @@ require('http').createServer((q, s) => {
     say('message.part.updated', { sessionID: id, part: { id: 't', sessionID: id, type: 'text' } });
     let i = 0;
     const timer = setInterval(() => {
-      if (i++ < 5) { say('message.part.delta', { sessionID: id, partID: 't', field: 'text', delta: 'w' + i + ' ' }); return; }
+      if (i < pieces.length) { say('message.part.delta', { sessionID: id, partID: 't', field: 'text', delta: pieces[i++] }); return; }
       clearInterval(timer); say('session.idle', { sessionID: id });
-    }, 15);
+    }, how.reply ? 1 : 15);
   });
 }).listen(0, '127.0.0.1', function () { console.log('opencode server listening on http://127.0.0.1:' + this.address().port); });

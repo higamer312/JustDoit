@@ -6,10 +6,8 @@
 //
 // view() is pure, so a test can read what each state says.
 (function (root) {
-  const TITLE = { claude: 'Claude Code', codex: 'ChatGPT Codex', opencode: 'Free, with OpenCode' };
-  const tool = (p) => (p.id === 'opencode' ? 'OpenCode' : p.id === 'codex' ? 'Codex' : 'Claude Code');
   const planWord = (p) => (p.planName ? p.short + ' ' + p.planName.replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : p.short);
-  const sentTo = (p) => (p.id === 'opencode' ? 'Your question and screenshot go through OpenCode to ' + p.company + '.' : 'Your question and screenshot go to ' + p.company + '.');
+  const sentTo = (p) => (p.free ? 'Your question and screenshot go through ' + p.tool + ' to ' + p.company + '.' : 'Your question and screenshot go to ' + p.company + '.');
 
   // busy: '', 'install', 'update', 'signing' or 'testing'. others: the other plans that are ready.
   // -> { word, tone, dots, text, steps, buttons: [{ do, label, main }] }
@@ -19,20 +17,20 @@
     const use = using ? [] : [b('use', 'Use this')];
     if (busy === 'signing') return { word: 'Signing in', dots: true, text: 'Finish in your browser, then come back.' + (mac ? ' If no page opened, use Terminal.' : ''), buttons: [...(mac ? [b('terminal-sign-in', 'Open Terminal instead')] : []), b('cancel', 'Cancel')] };
     if (busy === 'terminal-sign-in') return { word: 'Waiting', dots: true, text: 'Finish signing in with Terminal. This moves on by itself when you are signed in.', buttons: [b('terminal-sign-in', 'Open Terminal again'), b('cancel', 'Cancel')] };
-    if (busy === 'install' && p.state === 'not_installed') return { word: 'Waiting', dots: true, text: mac ? 'Press Return in Terminal. This moves on by itself when ' + tool(p) + ' is installed.' : 'Follow the steps on the page that opened. This moves on by itself when ' + tool(p) + ' is installed.', buttons: [b('install', mac ? 'Open Terminal again' : 'Open the page again'), b('cancel', 'Cancel')] };
+    if (busy === 'install' && p.state === 'not_installed') return { word: 'Waiting', dots: true, text: mac ? 'Press Return in Terminal. This moves on by itself when ' + p.tool + ' is installed.' : 'Follow the steps on the page that opened. This moves on by itself when ' + p.tool + ' is installed.', buttons: [b('install', mac ? 'Open Terminal again' : 'Open the page again'), b('cancel', 'Cancel')] };
     if (busy === 'update') return { word: 'Updating', dots: true, text: mac ? 'Press Return in Terminal. When it says Done, press Test it.' : 'Follow the steps on the page that opened, then press Test it.', buttons: [b('test', 'Test it', true), b('update', mac ? 'Open Terminal again' : 'Open the page again')] };
     if (busy === 'testing') return { word: 'Testing', dots: true, text: 'Asking for one word.', buttons: [] };
     switch (p.state) {
       case 'off': return { word: 'Pip is off', text: 'Turn Pip on to use this.', buttons: [] };
-      case 'not_installed': return { word: 'Not installed', text: p.needs + '. ' + sentTo(p), steps: using ? [mac ? 'Terminal opens with the official install command filled in.' : 'The official install page opens.', mac ? 'Press Return to run it.' : 'Follow its steps.', 'Come back here.'] : null, buttons: [b('install', 'Install ' + tool(p), true), ...switchTo] };
+      case 'not_installed': return { word: 'Not installed', text: p.needs + '. ' + sentTo(p), steps: using ? [mac ? 'Terminal opens with the official install command filled in.' : 'The official install page opens.', mac ? 'Press Return to run it.' : 'Follow its steps.', 'Come back here.'] : null, buttons: [b('install', 'Install ' + p.tool, true), ...switchTo] };
       case 'signed_out': {
         const ranOut = p.error === 'cli_not_logged_in';
-        return { word: ranOut ? 'Signed out' : 'Not signed in', tone: ranOut ? 'bad' : '', text: ranOut ? 'Your ' + p.short + ' sign-in ran out. Sign in again to keep going.' : tool(p) + ' is installed. Sign in with your ' + p.short + ' account in your browser. Just Click never sees your password.', buttons: [b('sign-in', ranOut ? 'Sign in again' : 'Sign in', true), ...switchTo] };
+        return { word: ranOut ? 'Signed out' : 'Not signed in', tone: ranOut ? 'bad' : '', text: ranOut ? 'Your ' + p.short + ' sign-in ran out. Sign in again to keep going.' : p.tool + ' is installed. Sign in with your ' + p.short + ' account in your browser. Just Click never sees your password.', buttons: [b('sign-in', ranOut ? 'Sign in again' : 'Sign in', true), ...switchTo] };
       }
-      case 'limit': return { word: 'Limit reached', tone: 'warn', text: (p.id === 'opencode' ? 'The free models are used up for now.' : 'You’ve used up your plan for now.') + (p.resetLine ? ' ' + p.resetLine : '') + ' Reminders and opening apps still work.', buttons: [...switchTo, b('test', 'Try again')] };
-      case 'needs_update': return { word: 'Needs an update', tone: 'bad', text: 'This version is too old for Just Click.' + (mac ? ' Updating opens Terminal, same as installing.' : ''), buttons: [b('update', 'Update ' + tool(p), true), ...switchTo] };
+      case 'limit': return { word: 'Limit reached', tone: 'warn', text: (p.free ? 'The free models are used up for now.' : 'You’ve used up your plan for now.') + (p.resetLine ? ' ' + p.resetLine : '') + ' Reminders and opening apps still work.', buttons: [...switchTo, b('test', 'Try again')] };
+      case 'needs_update': return { word: 'Needs an update', tone: 'bad', text: 'This version is too old for Just Click.' + (mac ? ' Updating opens Terminal, same as installing.' : ''), buttons: [b('update', 'Update ' + p.tool, true), ...switchTo] };
       case 'failed': return { word: 'Not working', tone: 'bad', text: p.message || 'Something went wrong.', buttons: [b('test', 'Try again'), ...switchTo] };
-      default: return { word: 'Ready', tone: 'ok', text: using ? (p.id === 'opencode' ? 'Pip is using OpenCode’s free models. They change, and they have limits.' : 'Pip is using your ' + planWord(p) + ' plan.') : (p.id === 'opencode' ? p.needs + '. ' : '') + sentTo(p), buttons: [b('test', 'Test it'), ...use] };
+      default: return { word: 'Ready', tone: 'ok', text: using ? (p.free ? 'Pip is using ' + p.tool + '’s free models. They change, and they have limits.' : 'Pip is using your ' + planWord(p) + ' plan.') : (p.free ? p.needs + '. ' : '') + sentTo(p), buttons: [b('test', 'Test it'), ...use] };
     }
   }
 
@@ -40,20 +38,21 @@
   ICON.warn = ICON.bad;
   const icon = (tone) => (ICON[tone] ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICON[tone] + '</svg>' : '');
 
-  function mount({ list, api, run, esc, mac }) {
+  function mount({ list, notice, api, run, esc, mac }) {
     let panel = { current: '', plans: [] }, choosing = '', seq = 0, poll = null;
     const busy = {}, notes = {}, WAIT_MS = 15 * 60000;
     let waitUntil = 0;
 
     function paint() {
+      notice.textContent = panel.notice || '';
       const focus = list.contains(document.activeElement) ? [document.activeElement.dataset.plan, document.activeElement.dataset.do] : null;
       list.innerHTML = panel.plans.map((p) => {
         const using = p.id === panel.current, others = panel.plans.filter((o) => o.id !== p.id && o.state === 'ready');
         const v = view(p, { current: panel.current, busy: busy[p.id], others, mac });
         const chooser = choosing === p.id && others.length ? '<fieldset class="plan-choose"><legend>Pip will send your questions and screenshots to a different company.</legend>' +
-          others.map((o, i) => '<label><input type="radio" name="other-plan" value="' + o.id + '"' + (i ? '' : ' checked') + '><span><strong>' + esc(TITLE[o.id]) + '</strong><small>Sent to ' + esc(o.company) + '</small></span></label>').join('') +
+          others.map((o, i) => '<label><input type="radio" name="other-plan" value="' + o.id + '"' + (i ? '' : ' checked') + '><span><strong>' + esc(o.title) + '</strong><small>Sent to ' + esc(o.company) + '</small></span></label>').join('') +
           '<div class="plan-buttons"><button type="button" class="primary" data-plan="' + p.id + '" data-do="switch">Switch</button><button type="button" class="quiet" data-plan="' + p.id + '" data-do="stay">Stay on ' + esc(p.short) + '</button></div></fieldset>' : '';
-        return '<article class="plan-tile' + (using ? ' using' : '') + '" aria-label="' + esc(TITLE[p.id]) + (using ? ', in use' : '') + '"><div class="plan-head"><strong>' + esc(TITLE[p.id]) + '</strong>' +
+        return '<article class="plan-tile' + (using ? ' using' : '') + '" aria-label="' + esc(p.title) + (using ? ', in use' : '') + '"><div class="plan-head"><strong>' + esc(p.title) + '</strong>' +
           '<span class="plan-word ' + (v.tone || '') + '" role="status">' + (v.dots ? '<span class="plan-dots" aria-hidden="true"><i></i><i></i><i></i></span>' : icon(v.tone)) + esc(v.word) + '</span></div>' +
           '<p>' + esc(v.text) + '</p>' + (v.steps ? '<ol>' + v.steps.map((s) => '<li>' + esc(s) + '</li>').join('') + '</ol>' : '') +
           (notes[p.id] ? '<p class="plan-said" role="status">' + esc(notes[p.id]) + '</p>' : '') +
@@ -115,6 +114,6 @@
     return { refresh, stopWaiting: () => clearTimeout(poll) };
   }
 
-  const out = { view, mount, TITLE };
+  const out = { view, mount };
   if (typeof module !== 'undefined' && module.exports) module.exports = out; else root.JustClickPlans = out;
 })(typeof window !== 'undefined' ? window : globalThis);

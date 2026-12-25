@@ -20,6 +20,8 @@ const REQUEST_MS = 20000;
 const IDLE_MS = 10 * 60 * 1000;
 const SIGN_IN_MS = 10 * 60 * 1000;
 const STOP_GRACE_MS = 2000;
+// The app's prompts ask for sentences, tags or JSON. Codex must not reshape them.
+const FORMAT_RULE = 'You have no tools here. Reply in exactly the format the instructions ask for, and nothing else.';
 const TOOL_ITEMS = /^(commandExecution|fileChange|mcpToolCall|dynamicToolCall|webSearch|collabAgentToolCall)$/;
 
 // Codex's own error words -> the app's.
@@ -185,7 +187,7 @@ function createCodexPlan({ finder, baseDir, env, log = () => {}, spawn = nodeSpa
         const made = await s.call('thread/start', {
           cwd: s.cwd, ephemeral: true, isolatedDynamicTools: true, dynamicTools: [], environments: [], sandbox: 'read-only', approvalPolicy: 'never',
           modelProvider: provider, ...(model ? { model: model.model || model.id } : {}),
-          baseInstructions: o.system || 'Answer the person in plain words.', developerInstructions: 'Answer with words only.',
+          baseInstructions: o.system || 'Answer the person in plain words.', developerInstructions: FORMAT_RULE,
         });
         const id = made.thread && made.thread.id;
         if (made.isolatedDynamicTools !== true || !id) { end({ error: 'cli_unsupported', detail: 'Codex did not confirm its isolated mode' }); if (id) s.call('thread/unsubscribe', { threadId: id }).catch(() => {}); return; }

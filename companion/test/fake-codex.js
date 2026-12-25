@@ -5,6 +5,7 @@
 const fs = require('fs');
 const how = JSON.parse(process.env.FAKE || '{}');
 const say = (m) => process.stdout.write(JSON.stringify(m) + '\n');
+const pieces = how.reply ? how.reply.match(/[\s\S]{1,7}/g) : ['w1 ', 'w2 ', 'w3 ', 'w4 ', 'w5 '];
 let turns = 0;
 require('readline').createInterface({ input: process.stdin }).on('line', (line) => {
   const m = JSON.parse(line), p = m.params || {}, ok = (result) => say({ id: m.id, result });
@@ -25,9 +26,9 @@ require('readline').createInterface({ input: process.stdin }).on('line', (line) 
     say({ id: 'ask-1', method: 'item/commandExecution/requestApproval', params: { threadId } });
     let i = 0;
     const timer = setInterval(() => {
-      if (i++ < 5 || how.deaf) { say({ method: 'item/agentMessage/delta', params: { threadId, turnId, itemId: 'i', delta: 'w' + i + ' ' } }); return; }
+      if (i < pieces.length || how.deaf) { say({ method: 'item/agentMessage/delta', params: { threadId, turnId, itemId: 'i', delta: pieces[i++ % pieces.length] } }); return; }
       clearInterval(timer);
       say({ method: 'turn/completed', params: { threadId, turn: { id: turnId, status: 'completed' } } });
-    }, 15);
+    }, how.reply ? 1 : 15);
   } else if (m.id && m.method) ok({});
 });

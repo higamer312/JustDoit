@@ -883,6 +883,9 @@ body:has(#tour:not(.hidden)) #toolbar #knot-bloom { opacity: 0 !important; trans
 .gb-text { -webkit-user-select: text; user-select: text; }
 .gb-hint { margin-top: 5px; color: rgba(250,238,218,.45); font-size: 10.5px; line-height: 1.35; }
 .gb-hint:empty { display: none; }
+/* "AI can be wrong": under every answer, small and quiet, still readable. */
+.gb-notice { margin-top: 6px; color: var(--jc-text-muted, #AEA99F); font-size: 11px; line-height: 1.35; }
+.gb-notice:empty { display: none; }
 .gb-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .gb-actions:empty { display: none; }
 .gb-actions button {

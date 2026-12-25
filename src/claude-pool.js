@@ -267,6 +267,8 @@ function createClaudePool({ cliPath, cwd, env, log = () => {}, spawn = nodeSpawn
         if (!settled && !parser.produced && parser.retry && parser.retry.attempt >= 2 && (RETRY_SIGNED_OUT.test(parser.retry.error) || RETRY_NO_PLAN.test(parser.retry.error))) { killTree(child); finish(quietEnd(parser, now() - t0)); return; }
         if (parser.ended) finish(parser.error ? { error: parser.error, detail: parser.detail || parser.final.slice(0, 300), ...(parser.error === 'cli_spend_limit' && parser.resetsAt ? { resetsAt: parser.resetsAt } : {}) } : { text: parser.final, usage: parser.usage, costUsd: parser.costUsd, model: parser.model });
       };
+      // A letter such as é can arrive in two halves; decode across them.
+      if (child.stdout.setEncoding) child.stdout.setEncoding('utf8');
       child.stdout.on('data', (chunk) => {
         lineBuf += chunk;
         const lines = lineBuf.split(/\r?\n/);

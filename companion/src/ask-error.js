@@ -37,7 +37,7 @@ function plainAskError(raw) {
   if (/^off\b/i.test(text)) return 'Just Click is off. Turn it on from the menu bar icon to ask something.';
   if (/aborted|AbortError/i.test(text)) return 'Stopped.';
   const plan = PLANS[(/ \[plan:(\w+)\]/.exec(text) || [])[1]] || null;
-  const free = plan && plan.id === 'opencode';
+  const free = plan && plan.free;
   const who = plan ? plan.short : 'Your plan', tool = plan ? plan.name : 'The tool your plan uses';
   const has = (code) => text.startsWith(code);
   if (/no_ai|not installed/i.test(text) || (has('cli_missing') && !plan)) return NO_AI_COPY;

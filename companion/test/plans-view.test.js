@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const { view } = require('../home/plans');
 const { PLANS } = require('../../src/plans/catalog');
 
-const p = (id, state, more = {}) => ({ id, state, error: '', planName: '', resetLine: '', message: '', company: PLANS[id].company, short: PLANS[id].short, needs: PLANS[id].needs, ...more });
+const p = (id, state, more = {}) => ({ id, state, error: '', planName: '', resetLine: '', message: '', company: PLANS[id].company, short: PLANS[id].short, needs: PLANS[id].needs, tool: PLANS[id].tool, title: PLANS[id].title, free: PLANS[id].free, ...more });
 const labels = (v) => v.buttons.map((b) => b.label), main = (v) => v.buttons.filter((b) => b.main).map((b) => b.label);
 
 test('each state has a word, a sentence and the button that fixes it', () => {

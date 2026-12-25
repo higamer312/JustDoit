@@ -262,7 +262,7 @@ test('a slow look that a question overtook is dropped', async () => {
 test('failures read like something a person can act on', async () => {
   assert.match(plainAskError(new Error('cli_not_logged_in: Please run /login')), /signed out[\s\S]*your plan/);
   assert.match(plainAskError(new Error('cli_failed: Failed to authenticate: OAuth session expired and could not be refreshed')), /signed out/);
-  assert.match(plainAskError(new Error('429 quota')), /too many asks from your plan/);
+  assert.match(plainAskError(new Error('429 quota')), /too many asks right now/);
   const { a, w } = rig();
   w.reply = new Error('cli_not_logged_in');
   await a.start('typed');

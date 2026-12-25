@@ -55,7 +55,7 @@ function pickModel(providers, provider = PROVIDER, allowed = ALLOWED_MODELS) {
 function config(provider, allowed, extra) {
   const deny = { '*': 'deny' };
   return { share: 'disabled', autoupdate: false, enabled_providers: [provider], model: provider + '/' + allowed[0], small_model: provider + '/' + allowed[0],
-    permission: deny, agent: { pip: { mode: 'primary', prompt: 'Answer the person in plain words.', permission: deny } }, ...extra };
+    permission: deny, agent: { pip: { mode: 'primary', prompt: 'You have no tools here. Reply in exactly the format the instructions ask for, and nothing else.', permission: deny } }, ...extra };
 }
 
 function createOpenCodePlan({ finder, baseDir, env, log = () => {}, spawn = nodeSpawn, fetch = globalThis.fetch, provider = PROVIDER, allowed = ALLOWED_MODELS, extraConfig = {} }) {

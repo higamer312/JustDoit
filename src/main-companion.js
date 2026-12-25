@@ -48,6 +48,7 @@ const { createFolders, inside } = require('../companion/home/folders');
 const { createExamGuard, MESSAGE: EXAM_MESSAGE } = require('../companion/src/win/examguard');
 const { plainAskError, failureText } = require('../companion/src/ask-error');
 const { PLANS } = require('./plans/catalog');
+const { PLAN_NOTICE } = require('../companion/src/ai-notice');
 const tourMod = require('../companion/src/tour');
 const userData = app.getPath('userData');
 const routinesFile = path.join(userData, 'reflex-routines.json');
@@ -147,7 +148,8 @@ async function testPlan(id) {
 // "What Pip runs on" in Settings: each plan with its state and what the person is told about it.
 async function planPanel() {
   const { current, plans } = await ai.plans();
-  return { current, plans: plans.map(p => ({ ...p, company: PLANS[p.id].company, short: PLANS[p.id].short, needs: PLANS[p.id].needs, canSignIn: !!PLANS[p.id].terminalSignIn, message: p.error ? plainAskError(failureText({ error: p.error, plan: p.id })) : '' })) };
+  const words = ({ title, tool, short, free, company, needs }) => ({ title, tool, short, free, company, needs });
+  return { current, notice: PLAN_NOTICE, plans: plans.map(p => ({ ...p, ...words(PLANS[p.id]), message: p.error ? plainAskError(failureText({ error: p.error, plan: p.id })) : '' })) };
 }
 function planId(id) { if (!PLANS[id]) throw new Error('Unknown plan.'); return id; }
 async function usePlan(id) { companion.setSettings({ plan: ai.setPlan(planId(id)) }); return planPanel(); }
