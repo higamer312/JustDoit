@@ -1,7 +1,7 @@
 AGENT: Codex
-TASK: Footer revision
+TASK: Publish Just Click on GitHub Pages
 STATUS: Done
-BRANCH AND LAST COMMIT: codex/download-page — Remove the added endorsement disclaimer
-FILES ADDED: None. Updated website/index.html and website/STATUS.md.
-WHAT I CHECKED: Both footers match. Neither page mentions Hey Clicky. Creator links and original attribution remain.
-PROBLEMS OR QUESTIONS: None.
+BRANCH AND LAST COMMIT: codex/download-page — Record verified GitHub Pages launch
+FILES ADDED: None. Updated website/index.html, setup.html, style.css and STATUS.md.
+WHAT I CHECKED: Tested navigation at four widths. Verified the live pages and assets against local files and confirmed the GitHub About link and description.
+PROBLEMS OR QUESTIONS: Pages serves the public branch root. The site is at https://higamer312.github.io/JustDoit/website/. Both pages announce the upcoming macOS download. No DMG is published.
