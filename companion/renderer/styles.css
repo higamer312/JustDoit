@@ -1040,8 +1040,16 @@ html:not(.standalone) [data-standalone-only]{display:none!important}
 /* A mark Windows could not confirm: lighter, it says "about here". */
 #marks-layer .mark-loose { opacity: .72; }
 #marks-layer path.mark-still { animation: none; stroke-dashoffset: 0; }
+/* An arrow's point: filled, and it grows out of its own tip as the line gets there. */
+#marks-layer path.mark-head { stroke-dasharray: none; stroke-dashoffset: 0; animation: markHead 180ms cubic-bezier(.2,1.3,.4,1) both; }
+#marks-layer .mark-head.mark-ink { fill: rgb(30,30,30); stroke-width: 5; }
+#marks-layer .mark-head.mark-core { fill: #FE8A22; stroke-width: 2; }
+#marks-layer .mark-on-light .mark-head.mark-ink { fill: #FAEEDA; }
+#marks-layer .mark-on-light .mark-head.mark-core { fill: #D96516; }
+#marks-layer path.mark-head.mark-still { animation: none; }
+@keyframes markHead { from { opacity: 0; transform: scale(.3); } to { opacity: 1; transform: none; } }
 @keyframes markDraw { to { stroke-dashoffset: 0; } }
-@media (prefers-reduced-motion: reduce) { #marks-layer path { animation: none; stroke-dashoffset: 0; } #marks-layer .mark-note { animation: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { #marks-layer path { animation: none; stroke-dashoffset: 0; } #marks-layer path.mark-head { animation: none; } #marks-layer .mark-note { animation: none; opacity: 1; } }
 
 /* Circle something and ask (circle.js): the person's own line. Blue, dashed and tagged, where
    Pip's marks are orange and solid. It takes the mouse only while it is being drawn. */

@@ -19,9 +19,11 @@
 //   ledger, log, now, sleep
 //   system                     -> the instructions, when not the Windows ones (the Mac's, prompt.js systemFor)
 //
-// On a Mac (companion/src/hands/mac.js) read() reports controls: false: there is no control list
-// yet, so a window with none is still a real app, and "has the screen changed" is told by the
-// screenshot's fingerprint instead of the controls.
+// On a Mac (companion/src/hands/mac.js) read() reports controls: false when an app lists none: a
+// window with none is still a real app. picture: true (always there) has "has the screen changed"
+// told by the screenshot's fingerprint, because a Mac app's list says little of what is in it.
+// read() may also give app: { text, key, rules }, what the app itself says (src/apps/excel.js):
+// key changes when its content or selection does. appKey() -> that key now, or null.
 const { SYSTEM, userTurn } = require('./prompt');
 const { AgentStream } = require('./reply');
 const { settleSignature } = require('../guide/settle');
@@ -210,15 +212,15 @@ class HandsAgent {
       }
       if (T.openGrace > 0) T.openGrace--;
       let shot = null;
-      if (screen.controls === false && this.d.fingerprint && screen.cap) { try { shot = this.d.fingerprint(screen.cap); } catch (_) { shot = null; } }
-      const sig = (screen.fg ? (screen.fg.title || '') + '|' : '') + (shot != null ? 'shot:' + shot : settleSignature(screen.elements));
+      if ((screen.controls === false || screen.picture) && this.d.fingerprint && screen.cap) { try { shot = this.d.fingerprint(screen.cap); } catch (_) { shot = null; } }
+      const sig = (screen.fg ? (screen.fg.title || '') + '|' : '') + (shot != null ? 'shot:' + shot : settleSignature(screen.elements)) + (screen.app ? '|app:' + screen.app.key : '');
       T.sameScreen = sig === T.lastSig ? T.sameScreen + 1 : 0;
       T.lastSig = sig;
       let note = T.note; T.note = '';
       if (T.sameScreen >= 2) note = (note ? note + ' ' : '') + 'Nothing on screen has changed for two steps: do something genuinely different, or stop and say what is in the way.';
       const llm = this.d.llm();
       if (!llm || !llm.ready) { this.finish('error', NO_AI_COPY); return; }
-      const prompt = userTurn({ goal: T.goal, request: T.request, window: screen.fg ? { title: screen.fg.title, process: screen.fg.process } : null, elements: screen.elements, history: T.history, note, memory: this.d.memoryBlock() });
+      const prompt = userTurn({ goal: T.goal, request: T.request, window: screen.fg ? { title: screen.fg.title, process: screen.fg.process } : null, elements: screen.elements, history: T.history, note, app: screen.app || null, memory: this.d.memoryBlock() });
       const rs = new AgentStream();
       let said = 0;
       const onDelta = (piece) => { if (gen !== this.gen) return; for (const s of rs.feed(piece)) this.d.speak(s, said++ === 0); };
@@ -247,7 +249,7 @@ class HandsAgent {
       if (tags.emptyType) { this.d.log('model sent an empty type; dropped'); T.note = 'You sent [DO:type] with no text. Never do that: if you do not know what the user wants typed, ask them in one sentence, with no action.'; }
 
       // Carry out the actions in order; a card or a failure ends the chain.
-      const ctx = { elements: screen.elements, cap: screen.cap, originPhys: screen.originPhys, fg: screen.fg, files: T.files, browser: T.browser || null, target: T.target || null };
+      const ctx = { elements: screen.elements, cap: screen.cap, originPhys: screen.originPhys, fg: screen.fg, app: screen.app || null, stopped: () => gen !== this.gen, files: T.files, browser: T.browser || null, target: T.target || null };
       const results = [];
       let halted = false, changed = null;
       for (const action of tags.actions) {
@@ -268,7 +270,7 @@ class HandsAgent {
         if (!card && typeof this.d.actions.nameAt === 'function') {
           const named = await this.d.actions.nameAt(action, ctx);
           if (gen !== this.gen) return;
-          if (named) card = this.d.consent.preview(action, { targetName: named, fieldName: named, toName: '', fileName: '', windowTitle: ctx.fg ? ctx.fg.title : '', nearby: '' });
+          if (named) card = this.d.consent.preview(action, { targetName: named, fieldName: named, toName: '', fileName: '', windowTitle: ctx.fg ? ctx.fg.title : '', nearby: '', sheet: Boolean(ctx.app) });
         }
         if (card) {
           const answered = await this.askFirst(card, action, gen);
@@ -301,6 +303,12 @@ class HandsAgent {
         // Believe "done" only when the last action reported fine and, after a click, the screen moved.
         const lastRes = results.length ? results[results.length - 1] : null;
         const lastClick = lastRes && ['click', 'press', 'type'].includes(lastRes.action);
+        // A cell filled or a format set moves too few pixels to see: the app is asked before "done" is doubted.
+        if (lastClick && changed === false && screen.app && this.d.appKey) {
+          let key = null; try { key = await this.d.appKey(); } catch (_) { key = null; }
+          if (gen !== this.gen) return;
+          if (key && key !== screen.app.key) changed = true;
+        }
         if (lastClick && changed === false && T.rejections < DONE_REJECTIONS) { T.rejections++; T.note = 'You said done, but the screen did not change after that step. Check it actually worked.'; continue; }
         // A paste the field could not confirm (live 2026-10-13: an empty YouTube
         // search box was called done): look once more before believing it.
@@ -420,7 +428,7 @@ class HandsAgent {
       if (action.name === 'drag') { const el = this.d.actions.findElement ? this.d.actions.findElement({ id: action.args.to_id, text: action.args.to_text }, ctx.elements) : null; if (el) toName = el.name || ''; }
       if (action.name === 'open_file') { const hit = ctx.files && ctx.files[Number(action.args.index) - 1]; if (hit) fileName = hit.name || ''; }
     } catch (_) { /* a name is a courtesy */ }
-    return this.d.consent.preview(action, { targetName, fieldName, toName, fileName, windowTitle: ctx.fg ? ctx.fg.title : '', nearby: '' });
+    return this.d.consent.preview(action, { targetName, fieldName, toName, fileName, windowTitle: ctx.fg ? ctx.fg.title : '', nearby: '', sheet: Boolean(ctx.app) });
   }
 
   // The card by the Knot: Yes or Not now, or a spoken answer. Resolves true on yes.

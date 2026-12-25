@@ -44,6 +44,9 @@ const SYSTEM = [
   '- If the click is irreversible (Submit, Pay, Send, Delete, Purchase, Post, Publish), say so in the sentence, for example "Click Submit. This sends it."',
   '- [DONE] when the goal is reached or nothing more needs clicking; then the sentence is a short closing line and the point is none.',
   '- If the front window is not the app the goal needs, the sentence says which app to open, point none.',
+  '- Work out the whole way to the goal first, then give only the next step of it.',
+  '- Check the last step before giving the next one. If it did not do what it should have, say how to put it right. Never repeat a step that did not work: go another way (the menu bar, a keyboard shortcut, another control).',
+  '- A menu or a keyboard shortcut is often easier than a tiny button. For a step done on the keyboard, give the exact keys or text and point at where it goes.',
   '- Plain words. Never say "I can see" and never describe the screenshot. Never say ids, coordinates or tags out loud; they only go in the tags.',
 ].join('\n');
 
@@ -59,11 +62,12 @@ function clip(s, n) { s = String(s == null ? '' : s).replace(/\s+/g, ' ').trim()
 function elementLines(elements) {
   return (elements || []).slice(0, MAX_ELEMENTS).map((e) => {
     const b = e.box || [0, 0, 0, 0];
-    return `${e.id} | ${e.type || '?'} | ${JSON.stringify(clip(e.name, 60))} | ${b.map((v) => Number(v).toFixed(3)).join(',')}`;
+    return `${e.id} | ${e.type || '?'} | ${JSON.stringify(clip(e.name, 60))} | ${b.map((v) => Number(v).toFixed(3)).join(',')}${e.state ? ' | ' + clip(e.state, 30) : ''}`;
   });
 }
 
-// { task, history:[{instruction}], window:{title,process}, elements:[{id,type,name,box}] }
+// { task, history:[{instruction}], window:{title,process}, elements:[{id,type,name,box}], app }
+// app: what the app itself says ({ text, rules }: src/apps/excel.js), where there is such an app.
 function buildPointRequest(input) {
   const lines = elementLines(input.elements);
   const history = (input.history || []).map((h, i) => `${i + 1}. ${clip(h.instruction, 100)}${h.outcome ? ' (' + h.outcome + ')' : ''}`);
@@ -74,6 +78,8 @@ function buildPointRequest(input) {
     history.length ? history.join('\n') : '(none yet)',
     'Controls in the front window (id | type | name | box x,y,w,h as fractions of the screen):',
     lines.length ? lines.join('\n') : '(none available: use a bbox with a label, or null)',
+    ...(input.app && input.app.text ? ['', input.app.text] : []),
+    ...(input.app && input.app.rules ? ['', input.app.rules] : []),
     ...(input.hint && input.hint.instruction ? ['', 'Last time, at this point, the step was: ' + clip(input.hint.instruction, 100) + (input.hint.target && input.hint.target.name ? ' (control "' + clip(input.hint.target.name, 60) + '")' : '') + '. Use it if it still applies.'] : []),
     // A follow-up: what was just done, so "and how do I resize it" has an "it".
     ...(input.previous && input.previous.task ? ['', 'Just before this the user asked: ' + clip(input.previous.task, 200) + (input.previous.steps && input.previous.steps.length ? '. Steps they did: ' + input.previous.steps.map((st) => clip(st, 80)).join('; ') : '') + '. This ask probably continues from there.'] : []),

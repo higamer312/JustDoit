@@ -32,6 +32,13 @@
 - Keep `LICENSE`, `THIRD-PARTY.md` and the credit to the original in the README and in Settings.
 - Tests: `npm test`. Run the app without its first hello: `npm run smoke`.
 
+## Showing steps on the screen
+
+- `companion/src/guide/how-to.js` decides by code which asks go straight to the guide (buttons, menus, Excel). Add a phrase there, with a test, when a real ask went the wrong way.
+- On a Mac the guide reads the controls through nus-hands (`ax.list`), only with Accessibility on. Without it, it works from the picture.
+- Excel's cells are in no control list. `companion/src/apps/excel.js` asks Excel itself, reads only the cells on the screen, and never writes through scripting (Excel cannot undo that). `excel-actions.js` types through the keyboard and reads the cells back.
+- Another app that can say what is in it plugs in at `readAppState` in `companion/index.js`.
+
 ## The tutor
 
 - `companion/src/tutor/` is homework help: `rules.js` (school levels, what each class allows), `request.js` (what

@@ -220,7 +220,17 @@
       asking: 'asking', pointing: 'pointing', turn: 12,
       overPointing: ['listening', 'reading', 'thinking', 'error', 'sleeping'],
       size: 116, feet: .4, leanX: .45, leanY: 10, nod: .03, nodRate: 1.6, edge: .8, edgeBlur: 9, line: hexRgb('#FE8A22'),
+      // The pointing picture's wing, as parts of its square: where it leaves the body, and its tip.
+      wing: { root: .34, tip: [.095, .545] },
     },
+    // Pip's arrow (2026-12-25): out of the wing, one round sweep, a solid point. line, edge and
+    // round: how thick, its ink, and the point's soft corners. head: the point's length (at most
+    // headShare of a short arrow), half its width and how deep its back is cut, as parts of that.
+    // bow: how far it bulges, as a part of its length; level: this flat or flatter, it bulges
+    // upward. gap: how far off the ring it stops. Then the move into pointing, seconds: the wing
+    // out (over: how far past, swapBy: the pictures have changed over by here), in, the turn
+    // (thinnest: never flatter than this), and fold: the wing goes in with this much arrow left.
+    arrow: { line: 4.2, edge: 2.2, round: 2.4, head: 19, headShare: .42, half: .5, notch: .74, bow: .17, bowMin: 9, bowMax: 95, level: .35, gap: 9, unfoldTime: .34, foldTime: .2, over: 1.9, swapBy: .4, turnTime: .22, thinnest: .16, fold: .12 },
     // What the Knot says while it is doing something (2026-11-03). At rest and
     // asleep it is only ink and white. On a change one lap of colour runs round
     // the strand from the tail, laying a thin core down behind it, while a soft
@@ -264,7 +274,7 @@
     flight: { speed: 900, min: .5, max: 1.1, ease: [.45, 0, .2, 1], bow: .18, bowMax: 90, stretchPer: .00016, stretchMax: .16, trailMin: 40 },
     // The lasso: thrown a little wide, then pulled snug. gap and power set the hug;
     // power 2 is an oval, higher follows the control's corners.
-    lasso: { gap: 9, power: 3.4, sweep: 1.06, points: 96, startAt: .6, draw: .62, ease: [.35, 0, .15, 1], rewind: .28, thrown: 7, cinch: .5, ripple: 1.4, rippleWaves: 3, landing: 86, leadPoints: 14 },
+    lasso: { gap: 9, power: 3.4, sweep: 1.06, points: 96, startAt: .6, draw: .62, ease: [.35, 0, .15, 1], rewind: .28, thrown: 7, cinch: .5, ripple: 1.4, rippleWaves: 3, landing: 126, leadPoints: 14 },
     // How far the Knot loosens while the lasso is out (slack 1 = fully paid out).
     unravel: { hold: .5, depth: .55, shrink: .04 },
     // The region mark (O4, option C, the small pen, Pranav's pick 2026-11-02):

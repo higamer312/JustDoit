@@ -40,6 +40,18 @@ test('a step that moved on stops the guess; no screen at all never counts as a c
   assert.equal(r.clicked, false);
 });
 
+test('with a click count: a click that moves no pixel is seen, and a tooltip is not one', async () => {
+  const c = clock(); let ticks = 0;
+  let r = await guessClick({ rect, ...c, cursor: () => ({ x: 120, y: 110 }), clicks: async () => (++ticks > 3 ? 8 : 7), grab: async () => frame(10), limitMs: 9000 });
+  assert.equal(r.clicked, true); assert.equal(r.sure, true);
+  let n = 0;
+  r = await guessClick({ rect, ...clock(), cursor: () => ({ x: 120, y: 110 }), clicks: async () => 7, grab: async () => frame(++n * 40), limitMs: 3000 });
+  assert.equal(r.clicked, false);
+  n = 0;
+  r = await guessClick({ rect, ...clock(), cursor: () => ({ x: 120, y: 110 }), clicks: async () => null, grab: async () => frame(++n > 3 ? 200 : 10), limitMs: 9000 });
+  assert.equal(r.clicked, true, 'no count to be had: the screen decides'); assert.ok(!r.sure);
+});
+
 test('near() gives a little room around the control', () => {
   assert.ok(near({ x: 95, y: 98 }, rect));
   assert.ok(!near({ x: 60, y: 98 }, rect));

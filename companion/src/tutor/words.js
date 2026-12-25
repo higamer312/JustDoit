@@ -1,5 +1,6 @@
 // What a student says or types to the tutor, read by code so it is instant.
 'use strict';
+const { howTo } = require('../guide/how-to');
 
 const LEAD = '^\\s*(?:(?:hey|hi|ok|okay|so|um+|uh+|please|pip|just click|just|now|well|alright|and|can you|could you|would you|will you|can i|could i|i want you to|i want to|i want|i need you to|i need|let\'s|go ahead and)[\\s,]+)*';
 const END = '(?:\\s+(?:please|now|for me|again|too|thanks))*[\\s.!?]*$';
@@ -42,6 +43,9 @@ function tutorWords(text, { showing = false, kept = false } = {}) {
   if (showing) for (const [act, re] of ON_CARD) if (re.test(t)) return { act };
   if (CHECK.some((re) => re.test(t))) return { act: 'check' };
   if (kept && REOPEN.test(t)) return { act: 'reopen' };
+  // "What buttons do I press to make a chart in Excel" is about the app, not the homework.
+  const how = howTo(t);
+  if (how === 'app' || (how && !showing)) return null;
   if (HELP.test(t) || (PROBLEM.test(t) && !NOT_LESSON.test(t))) return { act: 'help', text: t };
   // Another problem by number starts a new lesson; a question is about this one.
   if (showing && /\b(?:problem|question|exercise|number)\s*#?\d+/i.test(t)) return { act: 'help', text: t };

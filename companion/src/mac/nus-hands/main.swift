@@ -16,6 +16,8 @@
 //   {"id":6,"op":"keys.text","text":"hello","enter":false,"pid":456,"selfPid":123}
 //   {"id":7,"op":"keys.press","keys":[91,78],"pid":456,"selfPid":123}   Windows key numbers (VK)
 //   {"id":8,"op":"ax.focused"} / {"op":"ax.frompoint","x":..,"y":..}   name, role and frame only
+//   {"id":8,"op":"ax.list","pid":456,"max":150,"budgetMs":900}   the controls in the app's front window
+//   {"id":8,"op":"mouse.count"}   how many clicks so far, so a guided step knows when it was clicked
 //   {"id":9,"op":"keys.media","key":"volume_up","times":3}   volume_up | volume_down | mute | play
 //   {"id":10,"op":"win.snap","side":"left","selfPid":123}    left | right | max: the front window
 //
@@ -33,7 +35,7 @@ import AppKit
 import ApplicationServices
 import Carbon
 
-let HELPER_VERSION = 3
+let HELPER_VERSION = 4
 let LONG_TEXT = 300
 let helperPid = Int(getpid())
 let systemWide = AXUIElementCreateSystemWide()
@@ -261,6 +263,13 @@ func key(_ code: CGKeyCode, down: Bool, flags: CGEventFlags) {
   e.flags = flags
   e.post(tap: .cghidEventTap)
 }
+// A key posted with a modifier flag leaves macOS believing that modifier is held, for the person's
+// next click too, until something lets it go (seen on a real Mac, 2026-12-25).
+func letGo(_ codes: [CGKeyCode]) {
+  sleepMs(8)
+  for c in codes { key(c, down: false, flags: CGEventFlags()) }
+  sleepMs(8)
+}
 func chord(_ vks: [Int]) {
   var flags = CGEventFlags()
   for v in vks { if let f = MOD_FLAGS[v] { flags.insert(f) } }
@@ -276,6 +285,7 @@ func chord(_ vks: [Int]) {
     sleepMs(8)
     key(k, down: false, flags: flags)
   }
+  letGo(vks.compactMap { MOD_KEYS[$0] })
 }
 // One character (all its UTF-16 units, up to 20) as a key down and up carrying that text.
 func typeCharacter(_ ch: Character) {
@@ -308,6 +318,7 @@ func paste(_ text: String) -> Bool {
   key(0x09, down: true, flags: .maskCommand)
   sleepMs(8)
   key(0x09, down: false, flags: .maskCommand)
+  letGo([0x37])
   // The app reads the clipboard a moment after the key (a browser later than an editor).
   pump(450)
   pb.clearContents()
@@ -514,8 +525,118 @@ func opFocused() -> [String: Any] {
   return ["ok": true, "element": describe(f), "secureInput": secureInputOn()]
 }
 func opFromPoint(_ req: [String: Any]) -> [String: Any] {
-  guard let x = num(req["x"]), let y = num(req["y"]), let el = elementAt(x, y) else { return ["ok": true, "element": NSNull()] }
+  guard let x = num(req["x"]), let y = num(req["y"]), var el = elementAt(x, y) else { return ["ok": true, "element": NSNull()] }
+  // Pip's own overlay lies over everything: under it, ask the app in front itself.
+  var owner: pid_t = 0
+  if let mine = int(req["ignorePid"]), mine > 0, AXUIElementGetPid(el, &owner) == .success, Int(owner) == mine {
+    let front = frontPid()
+    var below: AXUIElement?
+    guard front > 0, front != mine, AXUIElementCopyElementAtPosition(AXUIElementCreateApplication(pid_t(front)), Float(x), Float(y), &below) == .success, let b = below else { return ["ok": true, "element": NSNull()] }
+    el = b
+  }
   return ["ok": true, "element": describe(el)]
+}
+// How many clicks there have been, never where or on what: macOS keeps this count for everyone.
+func opClicks() -> [String: Any] {
+  let n = CGEventSource.counterForEventType(.combinedSessionState, eventType: .leftMouseUp)
+  return ["ok": true, "count": Int(n)]
+}
+
+// -------- the controls in the front window --------
+// What a person could press, type in or choose there, with its name, kind and frame: the Mac's
+// answer to the Windows control list. Read breadth first, so the toolbar and the tabs are in before
+// anything deep, and only until `budgetMs`. The same rule as above: names, roles, frames and
+// "on, off, selected, greyed out", never the text inside a text field. The cells of a table are left
+// out (a spreadsheet has thousands): the app reads those another way.
+let CONTROL_ROLES: Set<String> = [
+  "AXButton", "AXMenuButton", "AXPopUpButton", "AXDisclosureTriangle", "AXTextField", "AXTextArea", "AXSearchField",
+  "AXSecureTextField", "AXComboBox", "AXCheckBox", "AXRadioButton", "AXTab", "AXMenuItem", "AXMenuBarItem", "AXLink",
+  "AXSlider", "AXIncrementor", "AXColorWell",
+]
+let GRID_ROLES: Set<String> = ["AXTable", "AXOutline", "AXGrid", "AXBrowser"]
+let AREA_ROLES: Set<String> = ["AXToolbar", "AXTabGroup", "AXSheet", "AXPopover", "AXSplitGroup", "AXScrollArea", "AXWebArea"]
+let CLIP_ROLES: Set<String> = ["AXScrollArea", "AXWebArea", "AXWindow", "AXSheet"]
+let LIST_ATTRS = ["AXRole", "AXSubrole", "AXTitle", "AXDescription", "AXPosition", "AXSize", "AXChildren", "AXEnabled", "AXSelected", "AXIdentifier", "AXHelp"]
+let LIST_KIDS = 400
+
+struct Seen {
+  var role = "", subrole = "", title = "", desc = "", ident = "", help = ""
+  var rect: CGRect? = nil
+  var kids: [AXUIElement] = []
+  var enabled = true, selected = false
+}
+// Every attribute in one question: one by one, a big window takes seconds.
+func look(_ el: AXUIElement) -> Seen? {
+  var ref: CFArray?
+  guard AXUIElementCopyMultipleAttributeValues(el, LIST_ATTRS as CFArray, AXCopyMultipleAttributeOptions(), &ref) == .success,
+        let vals = ref as? [AnyObject], vals.count == LIST_ATTRS.count else { return nil }
+  func text(_ i: Int) -> String { return (vals[i] as? String) ?? "" }
+  func flag(_ i: Int, _ otherwise: Bool) -> Bool { return CFGetTypeID(vals[i]) == CFBooleanGetTypeID() ? CFBooleanGetValue((vals[i] as! CFBoolean)) : otherwise }
+  var s = Seen()
+  s.role = text(0); s.subrole = text(1); s.title = text(2); s.desc = text(3); s.ident = text(9); s.help = text(10)
+  // An attribute the element does not have comes back as an error value, which both reads below refuse.
+  var p = CGPoint.zero, z = CGSize.zero
+  if CFGetTypeID(vals[4]) == AXValueGetTypeID(), AXValueGetValue(vals[4] as! AXValue, .cgPoint, &p),
+     CFGetTypeID(vals[5]) == AXValueGetTypeID(), AXValueGetValue(vals[5] as! AXValue, .cgSize, &z) { s.rect = CGRect(origin: p, size: z) }
+  if let kids = vals[6] as? [AXUIElement] { s.kids = Array(kids.prefix(LIST_KIDS)) }
+  s.enabled = flag(7, true); s.selected = flag(8, false)
+  return s
+}
+func opList(_ req: [String: Any]) -> [String: Any] {
+  guard trusted() else { return notTrusted() }
+  let t0 = Date()
+  let budget = Double(max(100, min(2500, int(req["budgetMs"]) ?? 900))) / 1000.0
+  let cap = max(1, min(400, int(req["max"]) ?? 150))
+  let selfPid = int(req["selfPid"]) ?? -1
+  let pid = int(req["pid"]) ?? frontPid()
+  if pid <= 0 || pid == selfPid || pid == helperPid { return ["ok": false, "error": "no app in front to read"] }
+  let app = AXUIElementCreateApplication(pid_t(pid))
+  _ = AXUIElementSetMessagingTimeout(app, 0.3)
+  struct Step { let el: AXUIElement; let clip: CGRect?; let depth: Int }
+  var queue: [Step] = []
+  // An open menu first: when one is up, it is what the next click is about.
+  if let bar = axElement(axAttr(app, "AXMenuBar")) { queue.append(Step(el: bar, clip: nil, depth: 0)) }
+  if let w = axElement(axAttr(app, "AXFocusedWindow")) ?? axElement(axAttr(app, "AXMainWindow")) { queue.append(Step(el: w, clip: nil, depth: 0)) }
+  var out: [[String: Any]] = [], areas: [[String: Any]] = []
+  var visited = 0, at = 0, truncated = false
+  while at < queue.count {
+    if out.count >= cap || Date().timeIntervalSince(t0) > budget { truncated = true; break }
+    let step = queue[at]
+    at += 1
+    guard let s = look(step.el) else { continue }
+    visited += 1
+    let secure = s.subrole == "AXSecureTextField" || s.role == "AXSecureTextField"
+    // Scrolled away, or cut off by the window: not on the screen, so not something to point at.
+    var shown = s.rect
+    if let r = s.rect, let c = step.clip { let i = r.intersection(c); shown = i.isNull || i.width < 3 || i.height < 3 ? nil : i }
+    if let r = shown, r.width >= 3, r.height >= 3 {
+      if CONTROL_ROLES.contains(s.role) {
+        var name = s.title.isEmpty ? s.desc : s.title
+        if name.isEmpty && (s.role == "AXButton" || s.role == "AXRadioButton") { name = axString(step.el, "AXValue") }
+        if name.isEmpty { name = s.help }
+        if name.isEmpty, let label = axElement(axAttr(step.el, "AXTitleUIElement")) { name = axString(label, "AXValue") }
+        var one: [String: Any] = ["id": out.count + 1, "role": s.role, "subrole": s.subrole, "name": String(name.prefix(120)), "automationId": String(s.ident.prefix(80)), "isPassword": secure, "rect": rectDict(r)]
+        var state = ""
+        if !s.enabled { state = "greyed out" }
+        else if s.selected { state = "selected" }
+        else if s.role == "AXCheckBox" || s.role == "AXRadioButton" { if let v = axAttr(step.el, "AXValue") as? NSNumber { state = v.intValue != 0 ? "on" : "off" } }
+        if !state.isEmpty { one["state"] = state }
+        // A nameless picture button still says where it is, but a nameless link or cell says nothing.
+        if !name.isEmpty || s.role == "AXTextField" || s.role == "AXTextArea" || s.role == "AXComboBox" { out.append(one) }
+      } else if AREA_ROLES.contains(s.role), areas.count < 40 {
+        areas.append(["role": s.role, "name": String((s.title.isEmpty ? s.desc : s.title).prefix(80)), "rect": rectDict(r)])
+      }
+    }
+    if step.depth >= 24 || secure || GRID_ROLES.contains(s.role) { continue }
+    // The menus of the menu bar: only the open one has anything on the screen.
+    if s.role == "AXMenuBarItem" && !s.selected { continue }
+    if step.clip != nil && shown == nil && s.rect != nil && s.role != "AXGroup" { continue }
+    // A menu or a popover hangs outside the window it belongs to, so nothing cuts it off.
+    let free = s.role == "AXMenu" || s.role == "AXPopover"
+    let clip = free ? nil : CLIP_ROLES.contains(s.role) ? (shown ?? step.clip) : step.clip
+    for k in s.kids { queue.append(Step(el: k, clip: clip, depth: step.depth + 1)) }
+  }
+  return ["ok": true, "elements": out, "containers": areas, "visited": visited, "truncated": truncated, "ms": Int(Date().timeIntervalSince(t0) * 1000), "pid": pid]
 }
 
 // The keyboard's own volume and play keys (the quick commands "turn it up", "mute", "pause"): the
@@ -589,6 +710,8 @@ func handle(_ req: [String: Any]) -> [String: Any] {
   case "keys.text": return opText(req)
   case "ax.focused": return opFocused()
   case "ax.frompoint": return opFromPoint(req)
+  case "ax.list": return opList(req)
+  case "mouse.count": return opClicks()
   case "keys.media": return opMedia(req)
   case "win.snap": return opSnap(req)
   default: return ["error": "unknown op " + str(req["op"])]

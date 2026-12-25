@@ -108,7 +108,7 @@ test('main: Allow asks macOS, or opens the right pane of System Settings; the ca
   assert.match(main, /if \(action === 'tour-perm-screen' && tour\.perms\)/);
   assert.match(main, /if \(action === 'tour-perm-microphone' && tour\.perms\)/);
   assert.match(main, /if \(action === 'tour-perm-accessibility' && tour\.perms\)/);
-  assert.match(ask, /which === 'accessibility' && before !== 'granted'\) \{ await macClearOld\('accessibility'\); try \{ require\('electron'\)\.systemPreferences\.isTrustedAccessibilityClient\(true\);/, 'asking puts Just Click in the list');
+  assert.match(ask, /which === 'accessibility' && before !== 'granted'\) \{ macAccessNoteAsked\(\); await macClearOld\('accessibility'\); try \{ require\('electron'\)\.systemPreferences\.isTrustedAccessibilityClient\(true\);/, 'asking puts Just Click in the list');
   assert.match(main, /accessibility: 'x-apple\.systempreferences:com\.apple\.preference\.security\?Privacy_Accessibility'/);
   assert.match(main, /st\.accessibility = !macHelperPath\(\) \? 'unavailable'/);
   assert.match(main, /if \(action === 'tour-perm-restart' && tour\.perms\) \{ tourPermsRestart\(\); return; \}/);
@@ -231,6 +231,28 @@ test('each permission is tried, not only read: Works, or what to do', () => {
   assert.match(r, /if \(a\.id === 'tour-perm-hear'\) permHear\(\);/, 'only its button opens the microphone');
   assert.equal((r.match(/permHear\(\)/g) || []).length, 2);
   assert.match(main, /if \(tour && tour\.perms\) send\('tour:update', \{ stopHearing: true \}\);/, 'Stop ends it');
+});
+
+test('Accessibility is asked for by one function: never when it works, one card per build, then a line', () => {
+  const main = read('companion/index.js');
+  assert.equal((main.match(/accessCard\('needs-access'/g) || []).length, 1, 'nothing else puts the card up');
+  const cut = (from, to) => main.slice(main.indexOf(from), main.indexOf(to));
+  const run = (trusted) => {
+    const sent = [], prefs = {};
+    const make = () => new Function('macTrusted', 'flash', 'send', 'MacHands', 'MacPerms', 'hooks', 'process', cut('function macAskAccess(opts)', 'function getReflex()') + '; return macAskAccess;')(
+      () => trusted, () => sent.push('line'), () => sent.push('card'), { ACCESS_LINES: { again: 'x' }, accessCard: () => ({}) }, { buildId: () => run.build }, { tourPrefs: { get: () => prefs, set: (k, v) => { prefs[k] = v; } } }, { resourcesPath: '/r' });
+    return { sent, make };
+  };
+  run.build = 'a';
+  const off = run(false), ask = off.make();
+  assert.equal(ask(), true); ask(); ask();
+  off.make()();   // the next launch of the same build
+  assert.deepEqual(off.sent, ['card', 'line', 'line', 'line']);
+  run.build = 'b'; off.make()();
+  assert.equal(off.sent.at(-1), 'card', 'a new build asks once again');
+  const on = run(true); assert.equal(on.make()(), false); assert.deepEqual(on.sent, []);
+  const keys = cut('function macKeysNoAccess()', '// The one place that asks');
+  assert.ok(keys.indexOf('macTrusted(true)') < keys.indexOf('macAskAccess('), 'on, but the helper says off: a restart, never the card');
 });
 
 test('renderer: the rows drawn as text, and kept up to date', () => {
