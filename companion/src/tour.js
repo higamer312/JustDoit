@@ -107,7 +107,7 @@ function aiFoundBody(id) {
   const p = PLANS[id] || PLANS.claude;
   return p.name + ' is on this computer. I ' + (p.free ? 'use its free models' : 'use your plan through it') + ', so there is no key to paste.' + aiLeaves(p.company);
 }
-const AI_MISSING_BODY = 'Use the Claude or ChatGPT plan you already pay for, or start free with OpenCode. I will help you set it up. There is no key to paste.' + aiLeaves('the company you pick');
+const AI_MISSING_BODY = 'Use the Claude or ChatGPT plan you already pay for, or start free with OpenCode. I will help you set it up.' + aiLeaves('the company you pick');
 const AI_OK_LINE = 'It works. I can answer and point now.';
 const HOME_CHANGED_LINE = 'You can change this later on the dashboard.';
 
@@ -233,8 +233,8 @@ function card(step, info = {}) {
   if (step === STEP.home) return Object.assign(base, { kind: 'home', title: 'Where should I live?', body: 'Free, I sit where you put me and you can drag me anywhere. In the island bar I dock at the top of the screen and my words run along it. Tap one and watch.', spoken: 'Where should I live? Tap one and watch me move.', choices: homeChoices(caps.island), status: '', actions: continueActions(false) });
   if (step === STEP.sharing) return Object.assign(base, { kind: 'sharing', title: 'On a call or a recording', body: 'Off, people on your call see me too. On, I am invisible in screen shares and recordings, so only you see me.', spoken: 'On a call, I can stay out of the picture. Your choice.', toggle: sharingToggle(caps), note: caps.captureForcedOff ? 'Turned off for this session by its settings.' : '', status: '', actions: continueActions(false) });
   if (step === STEP.ai) {
-    if (caps.cli) return Object.assign(base, { kind: 'ai', title: 'Your own plan answers', body: aiFoundBody(caps.plan), spoken: 'I answer with your own AI plan.', status: '', actions: [{ id: 'tour-test-ai', label: 'Test it' }].concat(continueActions(false)) });
-    return Object.assign(base, { kind: 'ai', title: 'Your own plan answers', body: AI_MISSING_BODY, spoken: 'I answer with your own AI plan. There is no key to paste.', status: '',
+    if (caps.cli) return Object.assign(base, { kind: 'ai', title: 'Your own plan answers', body: aiFoundBody(caps.plan), spoken: 'I answer with your own AI plan.', status: '', actions: [{ id: 'tour-test-ai', label: 'Test it' }, { id: 'tour-pick-plan', label: 'Other plans' }].concat(continueActions(false)) });
+    return Object.assign(base, { kind: 'ai', title: 'Pick what I run on', body: AI_MISSING_BODY, spoken: 'I answer with your own AI plan. There is no key to paste.', status: '',
       actions: [{ id: 'tour-pick-plan', label: 'Choose a plan', primary: true }, { id: 'tour-test-ai', label: 'It is set up, check' }, { id: 'tour-next', label: 'Later' }] });
   }
   if (step === STEP.guide) {
