@@ -27,7 +27,8 @@
 - Before a dmg goes public, search the unpacked app for `/Users/`: whisper.cpp built on someone's own Mac keeps their folder path, user
   name included, unless it is compiled with `-ffile-prefix-map`. Keep people's names and email addresses out of code and comments too.
 - Every public version needs a higher number in `package.json`: the updater compares only that, not the release's tag. After building the dmg
-  run `npm run update:file` on the Mac that holds the key, and put both files on the release. Without the second file nobody is offered it.
+  run `npm run update:file` on the Mac that holds the key, try the pair with
+  `node scripts/check-update.js`, and put both files on the release. Without the second file nobody is offered it.
   Mark a bad version "DO NOT download" in its title and the updater skips it.
 - Colours come from the Just Click palette: gold `#FEC63A` for the one main action, charcoal text on gold.
   State colours live in `companion/renderer/knot-spec.js`; a test keeps the CSS equal to them.
