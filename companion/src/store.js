@@ -161,6 +161,10 @@ let sealed = false;
 let pending = {};
 let lastTry = 0;
 const RETRY_MS = 5000;
+// A save refused only because the system keychain is locked for now (macOS, Windows or a
+// Linux keyring), with no encrypted file waiting to be read. The settings in memory are
+// complete, and are saved again once encryption is available.
+let waitForEncryption = false;
 // True once an encrypted file was read or written in this run: plain text is never
 // written over it, even if the file is removed or the Keychain locks again.
 let encryptedAtRest = false;
@@ -207,9 +211,10 @@ function deepMerge(base, over) {
   return out;
 }
 
+function isEncryptedShape(raw) { return !!(raw && raw.encrypted && typeof raw.payload === 'string'); }
 function readSettingsFile(file) {
   const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
-  if (raw && raw.encrypted && typeof raw.payload === 'string') {
+  if (isEncryptedShape(raw)) {
     return { parsed: JSON.parse(safeStorage.decryptString(Buffer.from(raw.payload, 'base64'))), plaintext: false };
   }
   return { parsed: raw, plaintext: true };
@@ -278,9 +283,27 @@ function load() {
   if (legacyPlaintext || migrated) save();
   return data;
 }
+function isEncryptedText(text) {
+  try { return isEncryptedShape(JSON.parse(text)); } catch (_) { return false; }
+}
 function isSealed() {
-  try { const raw = JSON.parse(fs.readFileSync(FILE, 'utf8')); return !!(raw && raw.encrypted && typeof raw.payload === 'string'); }
+  try { return isEncryptedText(fs.readFileSync(FILE, 'utf8')); }
   catch (_) { return false; }
+}
+// Plain text is only for a machine with no system keychain at all: Linux using Electron's
+// basic_text backend. On macOS, Windows and Linux with a real keyring, an unavailable
+// keychain is locked for now, and the save waits.
+function plainAllowed() {
+  if (process.platform !== 'linux') return false;
+  try { return safeStorage.getSelectedStorageBackend() === 'basic_text'; } catch (_) { return false; }
+}
+// One retry window for both waits: an encrypted file that could not be read (sealed) and
+// a locked keychain that held a save (waitForEncryption). The clock moves before each
+// probe, so a still-locked keychain is not asked again on every read.
+function retryDue() {
+  if (Date.now() - lastTry < RETRY_MS) return false;
+  lastTry = Date.now();
+  return true;
 }
 // Try the encrypted file again. True once it has been read.
 function reopen() {
@@ -324,8 +347,13 @@ function writeAtomic(text) {
     fs.closeSync(fd);
     fd = null;
     if (mainKnownGood && fs.existsSync(FILE)) {
-      fs.copyFileSync(FILE, bakTmp);
-      fs.renameSync(bakTmp, BACKUP);
+      // Keep the file being replaced as the backup, but never keep a plain-text copy
+      // once the new file is encrypted.
+      const old = fs.readFileSync(FILE, 'utf8');
+      if (!isEncryptedText(text) || isEncryptedText(old)) {
+        fs.copyFileSync(FILE, bakTmp);
+        fs.renameSync(bakTmp, BACKUP);
+      }
     }
     fs.renameSync(tmp, FILE);
   } catch (e) {
@@ -339,10 +367,18 @@ function save() {
   try {
     reopen();
     const available = safeStorage.isEncryptionAvailable();
+    const lockedOut = sealed || encryptedAtRest || isSealed();
     // Never plain text over encrypted settings: the file was encrypted when it was read,
     // or it still is on disk (encryption can go away after a good read), or it is only
-    // locked for now. An encrypted file stays encrypted or the save is refused.
-    if (!available && (sealed || encryptedAtRest || isSealed())) throw new Error('the saved settings are locked, so nothing was written over them');
+    // locked for now. A machine with a system keychain only uses plain text where no
+    // keychain exists (Linux basic_text). A locked Keychain elsewhere holds the save.
+    if (!available && (lockedOut || !plainAllowed())) {
+      if (!sealed) { waitForEncryption = true; lastTry = Date.now(); }
+      throw new Error(lockedOut
+        ? 'the saved settings are locked, so nothing was written over them'
+        : 'the system keychain is locked, so nothing was saved yet');
+    }
+    waitForEncryption = false;
     keepUnreadable();
     const json = JSON.stringify(data, null, 2);
     if (available) {
@@ -373,7 +409,11 @@ module.exports = {
   setStandalone(value) { standalone = value === true; },
   getSettings() {
     load();
-    if (sealed && Date.now() - lastTry >= RETRY_MS && reopen() && Object.keys(pending).length) save();
+    if (sealed) {
+      if (retryDue() && reopen() && Object.keys(pending).length) save();
+    } else if (waitForEncryption && retryDue() && safeStorage.isEncryptionAvailable()) {
+      save();
+    }
     return data;
   },
   setSettings(patch) { load(); if (sealed) pending = deepMerge(pending, patch || {}); data = deepMerge(data, patch || {}); save(); return data; },

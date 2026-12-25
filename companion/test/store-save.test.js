@@ -13,10 +13,11 @@ const root = path.resolve(__dirname, '..');
 const storeFile = path.join(root, 'src', 'store.js');
 
 // A fresh store over a fake electron, with what it logs.
-function rig({ encrypt, decrypt, available = true, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nus-store-')) } = {}) {
+function rig({ encrypt, decrypt, available = true, backend = 'basic_text', dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nus-store-')) } = {}) {
   const logs = [];
   const safeStorage = {
     isEncryptionAvailable: () => available,
+    getSelectedStorageBackend: () => backend,
     encryptString: encrypt || ((s) => Buffer.from(s)),
     decryptString: decrypt || ((b) => b.toString()),
   };
@@ -34,6 +35,13 @@ function rig({ encrypt, decrypt, available = true, dir = fs.mkdtempSync(path.joi
 }
 const sealed = (o) => JSON.stringify({ encrypted: true, payload: Buffer.from(JSON.stringify(o)).toString('base64') });
 const onDisk = (file) => JSON.parse(Buffer.from(JSON.parse(fs.readFileSync(file, 'utf8')).payload, 'base64').toString());
+
+// Run a function with process.platform set to another OS, for the macOS and Windows paths.
+function onPlatform(name, fn) {
+  const original = Object.getOwnPropertyDescriptor(process, 'platform');
+  Object.defineProperty(process, 'platform', { ...original, value: name });
+  try { return fn(); } finally { Object.defineProperty(process, 'platform', original); }
+}
 
 test('a good file: read, a switch saved, the boot line says so', () => {
   const r = rig();
@@ -126,6 +134,90 @@ test('no encryption on this machine: plain text as before, and it says so once',
   r.quiet(() => { r.store.setSettings({ hands: true }); r.store.setSettings({ tasks: true }); });
   assert.equal(JSON.parse(fs.readFileSync(r.file, 'utf8')).tasks, true);
   assert.equal(r.logs.filter((l) => /saving as plain text/.test(l)).length, 1);
+});
+
+test('on macOS and Windows, a first save with a locked Keychain waits instead of writing plain text', () => {
+  for (const os of ['darwin', 'win32']) {
+    let locked = true;
+    const r = rig();
+    r.safeStorage.isEncryptionAvailable = () => !locked;
+    const now = Date.now;
+    try {
+      onPlatform(os, () => {
+        r.quiet(() => {
+          assert.equal(r.store.getSettings().hands, false);
+          r.store.setSettings({ hands: true, apiKeys: { anthropic: 'sk-secret' } });
+          assert.equal(fs.existsSync(r.file), false, os + ': no plain-text file is created');
+          assert.match(r.store.saveError(), /locked/);
+          assert.ok(!r.logs.some((l) => /saving as plain text/.test(l)));
+          assert.equal(r.store.getSettings().apiKeys.anthropic, 'sk-secret', os + ': the change holds for this run');
+          let probes = 0;
+          const available = r.safeStorage.isEncryptionAvailable;
+          r.safeStorage.isEncryptionAvailable = () => { probes++; return available(); };
+          Date.now = () => now() + 6000;
+          r.store.getSettings();
+          assert.equal(probes, 1, os + ': one probe after the wait, still locked');
+          r.store.getSettings();
+          assert.equal(probes, 1, os + ': no probe again in the same wait window');
+          locked = false;
+          Date.now = () => now() + 12000;
+          r.store.getSettings();
+        });
+      });
+    } finally { Date.now = now; }
+    assert.equal(r.store.saveError(), '', os + ': saved once the Keychain unlocked');
+    assert.equal(JSON.parse(fs.readFileSync(r.file, 'utf8')).encrypted, true, os + ': saved encrypted');
+    assert.deepEqual([onDisk(r.file).hands, onDisk(r.file).apiKeys.anthropic], [true, 'sk-secret']);
+  }
+});
+
+test('on a Mac with a locked Keychain, a legacy plain-text file stays as it was until the Keychain unlocks, then is saved encrypted with no plain-text backup', () => {
+  let locked = true;
+  const r = rig();
+  r.safeStorage.isEncryptionAvailable = () => !locked;
+  const before = JSON.stringify({ plan: 'claude', apiKeys: { anthropic: 'sk-secret' } });
+  fs.writeFileSync(r.file, before);
+  const now = Date.now;
+  try {
+    onPlatform('darwin', () => {
+      r.quiet(() => {
+        assert.equal(r.store.getSettings().plan, 'claude');
+        assert.equal(fs.readFileSync(r.file, 'utf8'), before, 'the plain file is not rewritten while locked');
+        assert.match(r.store.saveError(), /locked/);
+        r.store.setSettings({ tasks: true });
+        assert.equal(fs.readFileSync(r.file, 'utf8'), before, 'still plain and unchanged');
+        assert.equal(r.store.getSettings().tasks, true, 'the change holds for this run');
+        locked = false;
+        Date.now = () => now() + 6000;
+        r.store.getSettings();
+      });
+    });
+  } finally { Date.now = now; }
+  assert.equal(r.store.saveError(), '');
+  assert.equal(JSON.parse(fs.readFileSync(r.file, 'utf8')).encrypted, true);
+  assert.deepEqual([onDisk(r.file).plan, onDisk(r.file).tasks, onDisk(r.file).apiKeys.anthropic], ['claude', true, 'sk-secret']);
+  assert.equal(fs.existsSync(r.backup), false, 'no plain-text copy is kept as the backup');
+});
+
+test('on Linux with a real keyring, a locked keyring waits instead of writing plain text', () => {
+  let locked = true;
+  const r = rig({ backend: 'gnome_libsecret' });
+  r.safeStorage.isEncryptionAvailable = () => !locked;
+  const now = Date.now;
+  try {
+    r.quiet(() => {
+      r.store.setSettings({ hands: true });
+      assert.equal(fs.existsSync(r.file), false, 'no plain-text file is created');
+      assert.match(r.store.saveError(), /locked/);
+      assert.ok(!r.logs.some((l) => /saving as plain text/.test(l)));
+      locked = false;
+      Date.now = () => now() + 6000;
+      r.store.getSettings();
+    });
+  } finally { Date.now = now; }
+  assert.equal(r.store.saveError(), '');
+  assert.equal(JSON.parse(fs.readFileSync(r.file, 'utf8')).encrypted, true);
+  assert.equal(onDisk(r.file).hands, true);
 });
 
 test('a locked Keychain never puts plain text over encrypted settings, and they come back with the changes on top', () => {
