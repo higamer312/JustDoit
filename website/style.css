@@ -22,7 +22,7 @@ body {
 
 a { color: inherit; text-decoration: none; }
 :focus-visible { outline: 3px solid #FFE5A0; outline-offset: 5px; }
-header, nav, nav a, .brand, .download, .keys {
+header, nav, nav a, .brand, .primary, .keys {
   display: flex;
   align-items: center;
 }
@@ -45,7 +45,22 @@ p, dd, dt span, footer { color: var(--muted); }
 .hero, .row { display: grid; grid-template-columns: 1fr 1fr; align-items: center; }
 .hero { padding: 48px 0 64px; }
 .hero p { font-size: clamp(1.16rem, 1.7vw, 1.4rem); max-width: 23em; margin: 18px 0 30px; }
-.download {
+.hero .availability, .intro .availability {
+  color: var(--ink);
+  font-size: 1rem;
+  font-weight: 600;
+  margin: 20px 0 14px;
+}
+.availability::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin: 0 9px 2px 0;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.primary {
   width: fit-content;
   gap: 11px;
   color: #1E1E1E;
@@ -54,8 +69,8 @@ p, dd, dt span, footer { color: var(--muted); }
   border-radius: 24px;
   font-weight: 700;
 }
-.download:hover { background: #FFE5A0; }
-.download:active { background: #D96516; }
+.primary:hover { background: #FFE5A0; }
+.primary:active { background: #D96516; }
 .hero .requirements { max-width: 27em; font-size: .95rem; margin: 14px 0 0; }
 .hello {
   display: grid;
@@ -135,7 +150,7 @@ footer a:hover { color: var(--accent); }
   .hello span { font-size: .88rem; left: calc(50% - 135px); padding: 6px 12px; }
   h1 { font-size: clamp(3.4rem, 15vw, 4.8rem); }
   .hero p { margin: 12px auto 24px; }
-  .download, .hero .requirements { margin-inline: auto; }
+  .primary, .hero .requirements { margin-inline: auto; }
   .features { margin: 20px 0 40px; }
   article { padding: 8px 22px 24px; }
   article img { width: 86px; height: auto; }
