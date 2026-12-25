@@ -102,7 +102,22 @@
     };
   }
 
-  const api = { LIVE, STEP_EVERY_MS, FLASH_MS, facts, dress, flashFor, wanted, rgbOf, accentFor, stepper };
+  // How far the pill moves so it covers nothing in `keep`: along its own line to the nearer clear
+  // side, and only when neither side has room, straight down below it. Zero when it is not in the
+  // way, and when there is nowhere to go. All { x, y, w, h }; view: { w, h }.
+  const ASIDE_GAP = 10, EDGE = 8;
+  function stepAside(box, keep, view, drop) {
+    const stay = { x: 0, y: 0 };
+    if (!box || !keep) return stay;
+    if (box.x >= keep.x + keep.w || keep.x >= box.x + box.w || box.y >= keep.y + keep.h || keep.y >= box.y + box.h) return stay;
+    const sides = [keep.x - ASIDE_GAP - box.w, keep.x + keep.w + ASIDE_GAP]
+      .filter((x) => x >= EDGE && x + box.w <= view.w - EDGE).map((x) => Math.round(x - box.x)).sort((a, b) => Math.abs(a) - Math.abs(b));
+    if (sides.length) return { x: sides[0], y: 0 };
+    const y = keep.y + keep.h + drop;
+    return y + box.h <= view.h - EDGE ? { x: 0, y: Math.round(y - box.y) } : stay;
+  }
+
+  const api = { stepAside, LIVE, STEP_EVERY_MS, FLASH_MS, facts, dress, flashFor, wanted, rgbOf, accentFor, stepper };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.NusPill = api;
 })(typeof window !== 'undefined' ? window : globalThis);

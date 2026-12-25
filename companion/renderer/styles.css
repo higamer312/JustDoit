@@ -1194,7 +1194,10 @@ body.hands-driving #hands-glow { display: block; }
   font-family: var(--font); pointer-events: none;
   transition: box-shadow 180ms ease;
 }
-body.island #island { display: flex; }
+body.island #island { display: flex; transform: translate(var(--isl-dx, 0px), var(--isl-dy, 0px)); }
+/* In the notch Pip is out on its own, so the words slide out of the way by themselves. */
+body.island.notch #island { transition: transform 240ms cubic-bezier(.2,.8,.2,1); }
+@media (prefers-reduced-motion: reduce) { body.island.notch #island { transition: none; } }
 #island .isl-slot { flex: 0 0 40px; height: 40px; }
 #island .isl-text { display: none; flex-direction: column; justify-content: center; min-height: 40px; padding: 0 6px 0 14px; min-width: 0; opacity: 0; transition: opacity 70ms ease-out; }
 #island.has-text .isl-text { display: flex; opacity: 1; }
@@ -1249,6 +1252,9 @@ body.island.notch #island::before, body.island.notch #island::after { content: '
 body.island.notch #island::before { left: calc(-1 * var(--notch-ear)); background: radial-gradient(circle at 0 100%, transparent calc(var(--notch-ear) - .5px), #000 var(--notch-ear)); }
 body.island.notch #island::after { right: calc(-1 * var(--notch-ear)); background: radial-gradient(circle at 100% 100%, transparent calc(var(--notch-ear) - .5px), #000 var(--notch-ear)); }
 body.island.notch #island .isl-slot { display: none; }
+/* Below what it made room for it no longer hangs from the menu bar: round all the way, no ears. */
+body.island.notch #island.low { border-radius: var(--notch-r); }
+body.island.notch #island.low::before, body.island.notch #island.low::after { display: none; }
 /* Docked in the notch the Knot is drawn small, but its box is the full 72 px: the hit area is kept to the
    drawn Knot, so it never takes clicks meant for the menu bar's icons beside the notch or for the window
    below the menu bar (with nothing shown at rest, this keeps it inside the notch). While the thread is out
