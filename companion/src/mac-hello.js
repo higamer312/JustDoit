@@ -30,10 +30,38 @@ const SCRIPT = [
   '  set t to item 1 of argv',
   '  set n to count of characters of t',
   '  tell application "TextEdit"',
-  '    make new document',
-  '    set w to front window',
+  // A TextEdit that is only just starting says it is not running, or has no window yet (-600, -609, -1728):
+  // waited out, up to about ten seconds. Refused by the person (-1743) or anything else: over at once.
+  '    set tries to 0',
+  '    repeat',
+  '      try',
+  '        launch',
+  '        make new document',
+  '        exit repeat',
+  '      on error e number k',
+  '        set tries to tries + 1',
+  '        if tries > 20 or k is not in {-600, -609} then error "new document: " & e number k',
+  '        delay 0.5',
+  '      end try',
+  '    end repeat',
+  '    set tries to 0',
+  '    repeat',
+  '      try',
+  '        set w to front window',
+  '        get text of document of w',
+  '        exit repeat',
+  '      on error e number k',
+  '        set tries to tries + 1',
+  '        if tries > 20 or k is -1743 then error "its window: " & e number k',
+  '        delay 0.5',
+  '      end try',
+  '    end repeat',
   '    activate',
-  '    delay 0.6',
+  '    repeat 10 times',
+  '      delay 0.3',
+  '      if frontmost then exit repeat',
+  '    end repeat',
+  '    delay 0.3',
   '    set shown to ""',
   '    repeat with i from 1 to n',
   '      if frontmost is false then return "stopped " & (i - 1) & " front"',
@@ -72,7 +100,7 @@ function readResult(code, out, err) {
   m = /^stopped (\d+) (\w+)/.exec(o);
   if (code === 0 && m) return { outcome: 'stopped', why: STOPPED[m[2]] || 'the person typed', typed: Number(m[1]) };
   if (/-1743|not authori[sz]ed|Not allowed to send Apple events/i.test(e)) return { outcome: 'skipped', why: 'Automation for TextEdit not allowed', typed: 0 };
-  if (/-1728|-600|isn.t running|Can.t get application/i.test(e)) return { outcome: 'skipped', why: 'TextEdit not available', typed: 0 };
+  if (/-1728|-600|isn.t running|Can.t get application/i.test(e)) return { outcome: 'skipped', why: 'TextEdit not available: ' + e.trim().slice(-160), typed: 0 };
   return { outcome: 'skipped', why: 'osascript ' + (code == null ? 'stopped' : 'exit ' + code) + (e ? ': ' + e.trim().slice(0, 160) : ''), typed: 0 };
 }
 

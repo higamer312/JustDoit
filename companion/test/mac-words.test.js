@@ -56,7 +56,7 @@ test('the TextEdit hello: one osascript, the text as its last argument, no keyst
 
 test('the TextEdit hello holds its window, not the name "Untitled", and waits out a busy moment (2026-12-01)', () => {
   const script = MH.SCRIPT.join('\n');
-  assert.match(script, /make new document\n\s*set w to front window\n/, 'the window of the document it just made');
+  assert.match(script, /make new document\n\s*exit repeat\n[\s\S]{0,260}?set w to front window\n/, 'the window of the document it just made');
   assert.doesNotMatch(script, /set d to make new document|text of d\b/, 'never the document by its name, which TextEdit changes');
   assert.match(script, /if \(text of document of w\) is not shown then return "stopped " & \(i - 1\) & " typed"/, 'still stops when the person types');
   assert.match(script, /try\n\s*set text of document of w to shown\n\s*exit repeat\n\s*on error/);

@@ -1427,8 +1427,8 @@
   }
   function tourSend(action, text) { if (nus.guideAsk) nus.guideAsk({ action, text: text || '' }); }
   function tourButton(a) {
-    const b = document.createElement('button'); b.type = 'button'; b.textContent = a.label; if (a.primary) b.className = 'primary'; b.disabled = !!a.disabled;
-    b.addEventListener('click', (e) => { e.stopPropagation(); trMark('click'); if (a.id === 'tour-desktop') { if (nus.desktopTour) nus.desktopTour(); tourSend('tour-finish'); return; } tourSend(a.id); if (a.id === 'tour-perm-hear') permHear(); });
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = a.label; if (a.primary) b.className = 'primary'; b.disabled = !!a.disabled; b.dataset.id = a.id;
+    b.addEventListener('click', (e) => { e.stopPropagation(); trMark('click'); if (a.id === 'tour-desktop') { if (nus.desktopTour) nus.desktopTour(); tourSend('tour-finish'); return; } if (a.id === 'tour-next' && tourTyped()) { trMid.querySelector('.tr-input').requestSubmit(); return; } tourSend(a.id); if (a.id === 'tour-perm-hear') permHear(); });
     return b;
   }
   // The permissions card's microphone test, opened only by its button: is anything heard within six seconds.
@@ -1516,12 +1516,20 @@
     }
     if (card.input) {
       const f = add('form', 'tr-input'); const inp = document.createElement('input'); inp.type = card.input.secret ? 'password' : 'text'; inp.placeholder = card.input.placeholder || ''; inp.maxLength = card.input.secret ? 4096 : 160; inp.spellcheck = false; inp.autocomplete = 'off';
-      const b = document.createElement('button'); b.type = 'submit'; b.textContent = card.input.label || 'Send'; f.appendChild(inp); f.appendChild(b);
-      f.addEventListener('submit', (e) => { e.preventDefault(); const v = inp.value.trim(); if (!v) return; inp.value = ''; trMark('click'); tourSend(card.input.action, v); });
+      f.appendChild(inp);
+      if (card.input.label) { const b = document.createElement('button'); b.type = 'submit'; b.textContent = card.input.label; f.appendChild(b); }
+      else { f.dataset.next = '1'; inp.addEventListener('input', tourTypedNext); }
+      f.addEventListener('submit', (e) => { e.preventDefault(); const v = inp.value.trim(); if (!v) return; inp.value = ''; tourTypedNext(); trMark('click'); tourSend(card.input.action, v); });
     }
     if (card.note) add('div', 'tr-note', card.note);
   }
-  function renderTourActions(actions) { trActions.innerHTML = ''; for (const a of actions || []) trActions.appendChild(tourButton(a)); }
+  function renderTourActions(actions) { trActions.innerHTML = ''; for (const a of actions || []) trActions.appendChild(tourButton(a)); tourTypedNext(); }
+  // A box with no button of its own (the name) is sent by the card's Continue, which lights once something is typed.
+  function tourTyped() { const i = trMid.querySelector('.tr-input[data-next] input'); return i ? i.value.trim() : ''; }
+  function tourTypedNext() {
+    const b = trActions.querySelector('[data-id="tour-next"]'), a = b && ((tourCard && tourCard.actions) || []).find((x) => x.id === 'tour-next');
+    if (a) b.disabled = !!a.disabled && !tourTyped();
+  }
   function renderTourHead(card) {
     // The hello card comes before the counted cards: no step, no dots.
     // The permissions card comes before them too. card.place is where a card is on this computer's way.
