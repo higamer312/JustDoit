@@ -86,6 +86,7 @@ module.exports = {
     hardenedRuntime: false,
     gatekeeperAssess: false,
     identity: null,
+    minimumSystemVersion: '13.0',   // what README and the setup guide say; Electron's own is 12
     // Speech to text on the Mac: whisper.cpp (MIT) built on the macOS runner from the same release
     // as the Windows binaries (b4938, CPU only), and the base English model (MIT). The workflow
     // puts them in vendor/whisper-mac and vendor/whisper-models before this build runs.
