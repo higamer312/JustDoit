@@ -121,12 +121,89 @@ test('a failed encrypt and a failed write are each logged with the message, and 
   assert.equal(onDisk(w.file).hands, true, 'nothing was lost: the whole object goes');
 });
 
-test('no encryption on this machine: plain text as before, and it says so once', () => {
+function platform(t, value) {
+  const original = Object.getOwnPropertyDescriptor(process, 'platform');
+  Object.defineProperty(process, 'platform', { value });
+  t.after(() => Object.defineProperty(process, 'platform', original));
+}
+
+test('Linux without system encryption saves plain text and says so once', (t) => {
+  platform(t, 'linux');
   const r = rig({ available: false });
   r.quiet(() => { r.store.setSettings({ hands: true }); r.store.setSettings({ tasks: true }); });
   assert.equal(JSON.parse(fs.readFileSync(r.file, 'utf8')).tasks, true);
   assert.equal(r.logs.filter((l) => /saving as plain text/.test(l)).length, 1);
 });
+
+test('migrating plain settings never copies readable keys into the backup', () => {
+  const r = rig();
+  fs.writeFileSync(r.file, JSON.stringify({ apiKeys: { anthropic: 'sk-old' } }));
+  r.quiet(() => r.store.getSettings());
+  assert.equal(onDisk(r.file).apiKeys.anthropic, 'sk-old');
+  assert.doesNotMatch(fs.readFileSync(r.backup, 'utf8'), /sk-old/);
+  assert.equal(onDisk(r.backup).apiKeys.anthropic, 'sk-old');
+});
+
+test('reading an encrypted main file cleans up an existing plain backup without a user edit', () => {
+  const r = rig();
+  const before = sealed({ plan: 'claude' });
+  fs.writeFileSync(r.file, before);
+  fs.writeFileSync(r.backup, JSON.stringify({ apiKeys: { anthropic: 'sk-stale' } }));
+  r.quiet(() => r.store.getSettings());
+  assert.equal(fs.readFileSync(r.file, 'utf8'), before);
+  if (fs.existsSync(r.backup)) assert.equal(JSON.parse(fs.readFileSync(r.backup)).encrypted, true);
+});
+
+for (const system of ['linux', 'darwin', 'win32']) {
+  test(system + ': two saves while the backup is locked preserve both files and replay changes after unlock', (t) => {
+    platform(t, system);
+    let locked = true;
+    const r = rig({ available: false, decrypt: b => {
+      if (locked) throw new Error('locked');
+      return b.toString();
+    } });
+    const backup = sealed({ plan: 'claude', hands: true, apiKeys: { anthropic: 'sk-held' } });
+    fs.writeFileSync(r.file, '{torn');
+    fs.writeFileSync(r.backup, backup);
+    r.quiet(() => {
+      r.store.setSettings({ tasks: true });
+      r.store.setSettings({ plan: 'codex' });
+      assert.match(r.store.saveError(), /locked/);
+      assert.equal(r.store.getSettings().tasks, true);
+      assert.equal(fs.readFileSync(r.file, 'utf8'), '{torn');
+      assert.equal(fs.readFileSync(r.backup, 'utf8'), backup);
+      assert.equal(fs.readdirSync(r.dir).length, 2);
+      locked = false;
+      r.safeStorage.isEncryptionAvailable = () => true;
+      const now = Date.now();
+      t.mock.method(Date, 'now', () => now + 6000);
+      assert.equal(r.store.getSettings().hands, true);
+    });
+    assert.equal(r.store.saveError(), '');
+    const saved = onDisk(r.file);
+    assert.deepEqual([saved.hands, saved.tasks, saved.plan, saved.apiKeys.anthropic], [true, true, 'codex', 'sk-held']);
+    assert.equal(fs.readFileSync(r.backup, 'utf8'), backup);
+  });
+}
+
+for (const system of ['darwin', 'win32']) {
+  test(system + ': first save waits for encryption and retries without another edit', (t) => {
+    platform(t, system);
+    const r = rig({ available: false });
+    r.quiet(() => {
+      r.store.setSettings({ tasks: true });
+      assert.match(r.store.saveError(), /locked|unavailable/);
+      assert.equal(r.store.getSettings().tasks, true);
+      assert.deepEqual(fs.readdirSync(r.dir), []);
+      r.safeStorage.isEncryptionAvailable = () => true;
+      const now = Date.now();
+      t.mock.method(Date, 'now', () => now + 6000);
+      r.store.getSettings();
+    });
+    assert.equal(r.store.saveError(), '');
+    assert.equal(onDisk(r.file).tasks, true);
+  });
+}
 
 test('a locked Keychain never puts plain text over encrypted settings, and they come back with the changes on top', () => {
   let locked = true;
