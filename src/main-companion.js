@@ -115,6 +115,8 @@ function settingsPatch(patch) {
   for (const key of ['openMic', 'persistTranscripts', 'saveAudio', 'speakReplies', 'smart', 'proactive', 'hideFromCapture', 'sounds', 'focusGuard', 'tasks', 'hands', 'knotIsland']) if (typeof patch[key] === 'boolean') clean[key] = patch[key];
   // Draw on the screen (0.1.38): answers about the screen mark what they talk about.
   if (typeof patch.drawOnScreen === 'boolean') clean.drawOnScreen = patch.drawOnScreen;
+  // Look things up online (companion/src/lookup.js): on unless the person turns it off.
+  if (typeof patch.webLookups === 'boolean') clean.webLookups = patch.webLookups;
   // Close when LockDown Browser opens (companion/src/win/examguard.js): on unless the person turns it off.
   if (typeof patch.examShutoff === 'boolean') clean.examShutoff = patch.examShutoff;
   // The greeting: on or off, said out loud or only shown, and how long after the person is back.
@@ -410,7 +412,7 @@ app.whenReady().then(async () => {
   sttLocal.init({ userData });
   folders = createFolders({ api, database, userData, onProgress: value => send('home:indexing', value) });
   ai.setPlan(store.getSettings().plan);
-  companion = companionApp.initCompanion({ standalone: true, desktopComplete: (p,o) => ai.complete(p, require('../companion/src/computer-words').paramsWithComputer(o || {})), desktopWarm: o => ai.warm(o), stopAnswers: () => ai.stopAll(), setAnswersEnabled: on => ai.setEnabled(on),
+  companion = companionApp.initCompanion({ standalone: true, desktopComplete: (p,o) => ai.complete(p, require('../companion/src/computer-words').paramsWithComputer(o || {})), desktopWarm: o => ai.warm(o), canLookup: () => ai.canLookup(), desktopLookup: (q,o) => ai.lookup(q,o), stopAnswers: () => ai.stopAll(), setAnswersEnabled: on => ai.setEnabled(on),
     audioRoot: () => path.join(userData,'companion','audio'), showDesktop: openHome, restartApp: () => leave.restart(),
     showMyNus: () => { const w = openHome(); const go = () => send('home:view', { view: 'mynus' }); if (w.webContents.isLoading()) w.webContents.once('did-finish-load', go); else go(); },
     showSettings: section => { const w = openHome(); const go = () => send('home:view', { view: 'settings', section: String(section || '') }); if (w.webContents.isLoading()) w.webContents.once('did-finish-load', go); else go(); },

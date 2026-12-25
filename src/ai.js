@@ -222,6 +222,27 @@ async function complete(prompt, opts = {}) {
     return { ...result, plan: id };
   } finally { running.delete(ctl); }
 }
+
+// Look one search phrase up on the web, on the plan that is answering. Only a plan with a
+// search-only mode has this (src/plans/lookup.js). -> { notes, sites } or { error }.
+async function canLookup() { const id = await currentPlan(); return Boolean(enabled && id && plan(id).lookup); }
+async function lookup(query, { signal } = {}) {
+  if (!enabled) return { error: 'off' };
+  const ctl = new AbortController();
+  running.add(ctl);
+  try {
+    const id = await currentPlan();
+    if (ctl.signal.aborted) return { error: 'aborted' };
+    if (!id || !plan(id).lookup) return { error: 'no_lookup' };
+    const startedAt = Date.now();
+    const r = await plan(id).lookup(query, { signal: signal ? AbortSignal.any([signal, ctl.signal]) : ctl.signal });
+    // The search words are never written to a log.
+    if (r.error && r.error !== 'aborted') logAiError(id + ' ' + r.error, r.detail);
+    else if (!r.error) console.log('[ai] ' + id + ' lookup wall=' + (Date.now() - startedAt) + 'ms');
+    return r;
+  } finally { running.delete(ctl); }
+}
+
 async function testConnection(id, signal) {
   const result = await complete('Reply with exactly the word OK and nothing else.', { fast: true, plan: id, signal });
   if (result.error) return result;
@@ -269,4 +290,4 @@ async function setupOpenCode(report, save) {
   }
 }
 
-module.exports = { freeOption, setupOpenCode, cancelOpenCode, status, plans, setPlan, currentPlan, signIn, cancelSignIn, inTerminal, complete, warm, testConnection, stopAll, setEnabled, shutdown };
+module.exports = { freeOption, setupOpenCode, cancelOpenCode, status, plans, setPlan, currentPlan, signIn, cancelSignIn, inTerminal, complete, canLookup, lookup, warm, testConnection, stopAll, setEnabled, shutdown };

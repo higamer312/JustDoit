@@ -7,6 +7,10 @@
   or OpenCode (`src/plans/`). No API keys, no accounts, no usage counting, and no server of ours or of the original's.
 - Each tool may only send words back: no tools, no commands, none of the person's own tool setup. Codex must confirm
   its isolated mode or it is refused; OpenCode runs in a home folder of the app's own. Never switch plans for the person.
+- The one exception is a lookup (`src/plans/lookup.js`): a separate process that gets a few search words, never the screen, files
+  or notes, and can only search the web. `companion/src/lookup.js` asks for it in the middle of an answer. Never pass `lookup` where the
+  reply can act (Hands) or where the prompt holds a page, a file or notes. A page is opened only if the search returned that address.
+  A new Codex version or model is used for lookups only after `node scripts/check-codex-lookup.js <codex> [model]` passes.
 - Adding a tool: a file in `src/plans/`, its entry in `catalog.js`, its line in `src/ai.js`, and a stand-in in
   `companion/test/plans-contract.test.js`, which runs every feature's prompt and reply through it.
 - That AI can be wrong is said once, on the setup tour's plan card (`tour.js`). Do not repeat it by answers or say it aloud.
