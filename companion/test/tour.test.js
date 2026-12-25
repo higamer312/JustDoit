@@ -120,10 +120,17 @@ test('every step has a path with nothing set up, and the card says so', () => {
   assert.equal(T.englishLocale('en-US'), true); assert.equal(T.englishLocale('en'), true);
   assert.equal(T.englishLocale('mr-IN'), false); assert.equal(T.englishLocale('de'), false); assert.equal(T.englishLocale(''), false);
   // The lines kept as files cover every path, and none carries a name.
-  const cached = T.cachedLines();
+  const cached = T.cachedLines(false);
   assert.ok(cached.length >= 30, 'cached lines: ' + cached.length);
   for (const l of cached) assert.doesNotMatch(l, /Maya/);
   assert.ok(cached.includes(cards[6].spoken) && cached.includes(T.card(T.STEP.ai, { caps: Object.assign({}, full, { cli: true }) }).spoken));
+  // The Mac's way through is shorter, so it keeps fewer lines: every card on it, spoken or typed.
+  const mac = T.cachedLines(true);
+  for (const extra of [{}, { macTyped: true, whisper: false }]) {
+    const caps = Object.assign({}, full, { mac: true, macTyped: false, hands: false }, extra);
+    for (const step of T.order(caps)) { const line = T.card(step, { caps }).spoken; assert.ok(!line || mac.includes(line), 'not kept for a Mac: ' + line); }
+  }
+  for (const l of mac) assert.doesNotMatch(l, /Maya/);
 });
 
 test('the name is heard by doing: "my name is Maya" and a bare name count, a sentence does not', () => {
