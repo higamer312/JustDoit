@@ -55,7 +55,7 @@
         return '<article class="plan-tile' + (using ? ' using' : '') + '" aria-label="' + esc(p.title) + (using ? ', in use' : '') + '"><div class="plan-head"><strong>' + esc(p.title) + '</strong>' +
           '<span class="plan-word ' + (v.tone || '') + '" role="status">' + (v.dots ? '<span class="plan-dots" aria-hidden="true"><i></i><i></i><i></i></span>' : icon(v.tone)) + esc(v.word) + '</span></div>' +
           '<p>' + esc(v.text) + '</p>' + (v.steps ? '<ol>' + v.steps.map((s) => '<li>' + esc(s) + '</li>').join('') + '</ol>' : '') +
-          (notes[p.id] ? '<p class="plan-said" role="status">' + esc(notes[p.id]) + '</p>' : '') +
+          (notes[p.id] && p.state !== 'off' ? '<p class="plan-said" role="status">' + esc(notes[p.id]) + '</p>' : '') +
           (chooser || (v.buttons.length ? '<div class="plan-buttons">' + v.buttons.map((x) => '<button type="button" class="' + (x.main ? 'primary' : 'quiet') + '" data-plan="' + p.id + '" data-do="' + x.do + '">' + esc(x.label) + '</button>').join('') + '</div>' : '')) + '</article>';
       }).join('');
       if (focus) { const again = list.querySelector('[data-plan="' + focus[0] + '"][data-do="' + focus[1] + '"]') || list.querySelector('[data-plan="' + focus[0] + '"]'); if (again) again.focus(); }

@@ -51,7 +51,7 @@
     $('#power-pause').disabled = $('#power-stop').disabled = !s.running;
     $('#show-knot').disabled = !s.running;
   }
-  $('#rail-toggle').onclick = $('#power-toggle').onclick = e => run(async () => paintStatus(await api.control(currentStatus && currentStatus.running ? 'off' : 'on')), e.currentTarget);
+  $('#rail-toggle').onclick = $('#power-toggle').onclick = e => run(async () => { paintStatus(await api.control(currentStatus && currentStatus.running ? 'off' : 'on')); if (view === 'settings') await plans.refresh(); }, e.currentTarget);
   $('#power-pause').onclick = e => run(async () => paintStatus(await api.control('pause')), e.currentTarget);
   $('#power-stop').onclick = e => run(async () => { paintStatus(await api.control('stop')); notice('Stopped.'); }, e.currentTarget);
   // What Pip runs on (Settings): plans.js paints the tiles; this is how much was asked today.
