@@ -301,6 +301,7 @@ const PERMS = [
     steps: ['In the list that opened, find Just Click and turn its switch on. macOS may ask for your Mac password.', 'Already on from an earlier copy? Turn it off, then on again.'] },
 ];
 const PERMS_SPOKEN = 'Your Mac asks you to allow each of these. I only look when you ask me to.';
+const PERMS_RESTARTING = 'Got it. I am restarting so I can see your screen, and I will carry on from here.';
 const PERMS_SCREEN_AGAIN = 'Still off after the restart. Try again: I clear the old switch so macOS asks fresh.';
 function permsCard(info = {}) {
   const st = info.status || {}, asked = info.asked || {}, now = info.grantedNow || {}, before = info.askedBefore || {};
@@ -320,7 +321,7 @@ function permsCard(info = {}) {
   });
   const count = rows.filter((r) => r.on).length, all = count === rows.length;
   const enough = list.every((p) => p.optional || isOn(p)), restartWanted = rows.some((r) => r.action && r.action.id === 'tour-perm-restart');
-  return { step: STEP.mic, of: OF, kind: 'perms', skip: true, note: '', progress: null,
+  return { step: STEP.mic, of: OF, kind: 'perms', restartReady: enough && restartWanted, skip: true, note: '', progress: null,
     title: 'Let Pip see and hear',
     body: 'macOS asks you to allow each one. You can turn any of them off later in System Settings.',
     spoken: PERMS_SPOKEN,
@@ -380,4 +381,4 @@ function cachedLines(mac = process.platform === 'darwin') {
 
 module.exports = { aiFirst, HELLO_LINE, HELLO_UNTYPED_LINE, HELLO_ACTIONS, STEP, OF, QUESTIONS, HANDS_LINES, TRY_CHIPS, FIRST_WINS, firstWins, GUIDE_DEMO_LINE, guideChip, HANDS_CARD, HANDS_DONE_LINE, HANDS_UNSURE_LINE, NOT_ENGLISH_LINE, VOICE_MB, VOICE_LANDED_LINE, VOICE_FAILED_LINE, DASHBOARD_STOPS, DASHBOARD_DONE_LINE, DASHBOARD_TUCK, DASHBOARD_FAILED_LINE, HOME_CHANGED_LINE, AI_OK_LINE, readMs, lineCapMs,
   shouldShow, onFirstWindow, englishLocale, nameFrom, typedName, hearFor, UNSTICK_MS, stuck, unstuck, keycaps, skipStep, order, firstStep, nextStep, place, stepWords, keyActions, keyRecordCard, STOP_SPOKEN, STOP_DONE_LINE, STOP_WAYS, continueActions, qaRows, homeChoices, sharingToggle, progressOf, card, tuckLine, spokenLines, cachedLines,
-  DICTATE_PRACTICE, DICTATE_DONE_LINE, DICTATE_MISSED_LINE, dictateCard, PERMS, PERMS_SPOKEN, PERMS_SCREEN_AGAIN, permsCard };
+  DICTATE_PRACTICE, DICTATE_DONE_LINE, DICTATE_MISSED_LINE, dictateCard, PERMS, PERMS_SPOKEN, PERMS_SCREEN_AGAIN, PERMS_RESTARTING, permsCard };

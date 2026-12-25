@@ -44,7 +44,7 @@ module.exports = {
   directories: { output: 'dist-companion', buildResources: 'build' },
   // LICENSE and THIRD-PARTY.md go in the app itself: the credit travels with every copy.
   files: ['companion/**/*', 'src/main-companion.js', 'src/ai.js', 'src/claude-pool.js', 'src/plans/catalog.js', 'src/plans/find.js', 'src/plans/claude.js', 'src/plans/codex.js', 'src/plans/opencode.js', 'src/plans/opencode-api.js', 'src/plans/opencode-install.js', 'src/plans/terminal.js', 'src/stt-local.js', 'src/whisper-server.js',
-    'src/crash.js', 'src/quit-guard.js', 'src/autostart.js', 'src/db.js', 'package.json', 'LICENSE', 'THIRD-PARTY.md', 'licenses/**',
+    'src/crash.js', 'src/quit-guard.js', 'src/leave.js', 'src/children.js', 'src/autostart.js', 'src/db.js', 'package.json', 'LICENSE', 'THIRD-PARTY.md', 'licenses/**',
     '!**/*.test.js', '!**/*.bak-*', '!companion/test/**', '!docs/**', '!scripts/**', '!supabase/**',
     // Developer-only checks and the unused 3D Knot stay out of the asar.
     '!companion/verify-focus-guard.cjs', '!companion/renderer/knot3d.js', '!companion/installer/**',

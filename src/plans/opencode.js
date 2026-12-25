@@ -11,6 +11,7 @@
 //
 // Pure Node: spawn and fetch are injected for tests.
 const { spawn: nodeSpawn, execFile } = require('child_process');
+const { track } = require('../children');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
@@ -97,7 +98,7 @@ function createOpenCodePlan({ finder, baseDir, env, log = () => {}, spawn = node
   }
   function launch(cliPath, args, cwd, e) {
     const shim = /\.(cmd|bat)$/i.test(cliPath);
-    return spawn(shim ? 'cmd.exe' : cliPath, [...(shim ? ['/c', cliPath] : []), ...args], { cwd, env: e, windowsHide: true, detached: !IS_WIN, stdio: ['ignore', 'pipe', 'pipe'] });
+    return track(spawn(shim ? 'cmd.exe' : cliPath, [...(shim ? ['/c', cliPath] : []), ...args], { cwd, env: e, windowsHide: true, detached: !IS_WIN, stdio: ['ignore', 'pipe', 'pipe'] }), { group: !IS_WIN });
   }
 
   async function start() {

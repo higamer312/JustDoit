@@ -10,6 +10,7 @@
 //
 // Pure Node: spawn is injected for tests.
 const { spawn: nodeSpawn } = require('child_process');
+const { track } = require('../children');
 const fs = require('fs');
 const path = require('path');
 const { killTree } = require('../claude-pool');
@@ -86,7 +87,7 @@ function createCodexPlan({ finder, baseDir, env, log = () => {}, spawn = nodeSpa
     fs.mkdirSync(cwd, { recursive: true });
     const stamp = stampOf(cliPath);
     const shim = /\.(cmd|bat)$/i.test(cliPath);
-    const child = spawn(shim ? 'cmd.exe' : cliPath, [...(shim ? ['/c', cliPath] : []), 'app-server'], { cwd, env: env(), windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = track(spawn(shim ? 'cmd.exe' : cliPath, [...(shim ? ['/c', cliPath] : []), 'app-server'], { cwd, env: env(), windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }));
     const s = { child, cwd, cliPath, stamp, version: '', next: 0, waiting: new Map(), turns: new Map(), logins: new Map(), models: null, dead: false, stderr: '' };
     const die = (code, detail) => {
       if (s.dead) return;

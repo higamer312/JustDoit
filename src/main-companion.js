@@ -19,7 +19,7 @@ function dataDirFromArgv(argv = process.argv) {
 app.setName('Just Click');
 const dir = dataDirFromArgv();
 app.setPath('userData', dir ? path.resolve(dir) : path.join(app.getPath('appData'), 'Just Click AI Companion'));
-if (!app.requestSingleInstanceLock()) { app.quit(); return; }
+if (!app.requestSingleInstanceLock({ exe: app.isPackaged ? process.execPath : '' })) { app.quit(); return; }
 // The lag recorder (companion/src/lag): off in a normal install; on in a dev run, with NUS_LAG=1, or
 // with a lag-on.txt in the profile. It wraps IPC and timers, so it goes in before anything registers.
 require('../companion/src/lag').install({ version: app.isPackaged ? app.getVersion() : 'dev' });
@@ -29,13 +29,17 @@ const school = require('../companion/src/tutor/rules');
 const { createAutostart, isLoginLaunch } = require('./autostart');
 // A second copy the person started (the shortcut, with Nus already in the tray) opens the dashboard
 // and is a real action. One that Windows started at sign-in is neither: it is ignored (src/autostart.js).
-app.on('second-instance', (_event, argv) => {
+app.on('second-instance', (_event, argv, _cwd, from) => {
   if (isLoginLaunch(argv)) return;
+  // Another copy of the app on this computer: it closed itself, so ask which one to use.
+  if (databaseReady && app.isPackaged && from && from.exe && from.exe !== process.execPath) { otherCopy(from.exe); return; }
   // Before the database is open there is no dashboard to show.
   if (databaseReady && app.isReady()) openHome();
 });
 require('./crash').installCrashHandlers(app, dialog);
 const { createQuitGuard } = require('./quit-guard');
+const { createLeave } = require('./leave');
+const children = require('./children');
 const companionApp = require('../companion');
 const store = require('../companion/src/store');
 store.setStandalone(true);
@@ -340,6 +344,7 @@ function registerHomeIpc() {
   });
   handle('home:control', async action => {
     const actions = { show: () => companion.show(), hide: () => companion.hide(), tutorial: () => companion.startTour(),
+      restart: () => { setImmediate(() => leave.restart()); return companion.status(); }, quit: () => { setImmediate(() => app.quit()); return companion.status(); },
       stop: () => companion.stop(), off: () => companion.disable(), on: () => companion.enable(), pause: () => companion.pause() };
     // "Move the Knot to" a corner: it travels there and remembers the spot.
     for (const corner of ['tl', 'tr', 'bl', 'br']) actions['move-' + corner] = () => { companion.moveKnot({ corner }); return companion.status(); };
@@ -347,8 +352,31 @@ function registerHomeIpc() {
   });
 }
 const guardQuit = createQuitGuard({ flush: () => databaseReady ? api.flushPersist() : { ok: true },
-  ask: async outcome => { const result = await dialog.showMessageBox({ type: 'warning', title: 'Just Click could not save', message: 'Your latest changes have not been saved.', detail: outcome.message || 'Keep the app open and check available disk space.', buttons: ['Keep open','Quit without saving'], defaultId: 0, cancelId: 0 }); return result.response === 1 ? 'quit_without_saving' : 'stay'; },
+  ask: async outcome => { const result = await dialog.showMessageBox({ type: 'warning', title: 'Just Click could not save', message: 'Your latest changes have not been saved.', detail: outcome.message || 'Keep the app open and check available disk space.', buttons: ['Keep open','Quit without saving'], defaultId: 0, cancelId: 0 }); if (result.response !== 1) leave.stayed(); return result.response === 1 ? 'quit_without_saving' : 'stay'; },
   retryQuit: () => setImmediate(() => app.quit()) });
+const leave = createLeave({ app, log: m => console.log(m),
+  beforeRestart: () => companion?.beforeRestart(),
+  hide: () => companion?.leaveScreen(),
+  endHelpers: () => {
+    try { companion?.unregisterShortcuts(); } catch { /* shortcuts end with the app */ }
+    ai.shutdown();
+    children.endAll();
+    // What stopping just changed is saved too; the quit guard saved everything before it.
+    if (databaseReady) api.flushPersist();
+  } });
+// Only one copy runs at a time, and the first one wins. Opening a newer copy used to bring back the old
+// one without a word, so a new build looked as if it had changed nothing (2026-12-25).
+let askingCopy = false;
+async function otherCopy(exe) {
+  if (askingCopy) return;
+  askingCopy = true;
+  try {
+    const place = p => (/^(.+?\.app)\//.exec(p) || [, p])[1];
+    const r = await dialog.showMessageBox({ type: 'question', title: 'Just Click', message: 'Another copy of Just Click is already open.',
+      detail: 'Open now: ' + place(process.execPath) + '\n\nYou just opened: ' + place(exe), buttons: ['Switch to the one I just opened', 'Keep this one'], defaultId: 0, cancelId: 1 });
+    if (r.response === 0) leave.restart(exe); else openHome();
+  } finally { askingCopy = false; }
+}
 // Proctored exams: say it once, then close. The box is not waited on because
 // a lockdown browser can cover it; the quit happens either way.
 function standDown(name) {
@@ -358,12 +386,9 @@ function standDown(name) {
   setTimeout(() => app.quit(), 8000);
 }
 const examGuard = createExamGuard({ onExam: standDown, enabled: () => store.getSettings().examShutoff !== false });
-app.on('before-quit', event => { if (companion?.isCapturing()) companion.setCapturing(false); guardQuit(event); });
-// Quitting ends every Claude Code process this app started, a running answer included.
-app.on('will-quit', () => {
-  companion?.unregisterShortcuts();
-  ai.shutdown();
-});
+app.on('before-quit', event => { if (companion?.isCapturing()) companion.setCapturing(false); if (guardQuit(event)) leave.leaving(); });
+// Quitting ends every process this app started (src/children.js), a running answer included.
+app.on('will-quit', () => leave.finish());
 app.on('window-all-closed', () => {});
 app.on('activate', () => { if (databaseReady) openHome(); });
 app.whenReady().then(async () => {
@@ -386,7 +411,7 @@ app.whenReady().then(async () => {
   folders = createFolders({ api, database, userData, onProgress: value => send('home:indexing', value) });
   ai.setPlan(store.getSettings().plan);
   companion = companionApp.initCompanion({ standalone: true, desktopComplete: (p,o) => ai.complete(p, require('../companion/src/computer-words').paramsWithComputer(o || {})), desktopWarm: o => ai.warm(o), stopAnswers: () => ai.stopAll(), setAnswersEnabled: on => ai.setEnabled(on),
-    audioRoot: () => path.join(userData,'companion','audio'), showDesktop: openHome,
+    audioRoot: () => path.join(userData,'companion','audio'), showDesktop: openHome, restartApp: () => leave.restart(),
     showMyNus: () => { const w = openHome(); const go = () => send('home:view', { view: 'mynus' }); if (w.webContents.isLoading()) w.webContents.once('did-finish-load', go); else go(); },
     showSettings: section => { const w = openHome(); const go = () => send('home:view', { view: 'settings', section: String(section || '') }); if (w.webContents.isLoading()) w.webContents.once('did-finish-load', go); else go(); },
     onCapturePolicy: () => { /* the dashboard stays visible to shares; the Knot alone follows the switch */ },
@@ -457,9 +482,9 @@ app.whenReady().then(async () => {
   // The first run: the Knot types its hello into Notepad, then asks to show more (companion/src/hello.js).
   // NUS_HELLO=0 turns it off for scripted checks and benches that start a fresh profile.
   if (firstRun && !SMOKE && process.env.NUS_HELLO !== '0') setTimeout(() => { try { companion.helloFirstRun(); } catch (e) { console.log('[hello] ' + e.message); } }, 4000);
-  // Mac: the permissions card asked for a restart (or macOS's own Quit & Reopen came while it was up):
-  // the tour carries on by itself (companion/index.js tourPermsCard, the tour_resume preference).
-  if (process.platform === 'darwin' && !SMOKE && !firstRun && companion.isEnabled() && api.getPreferences().tour_resume === true && api.getPreferences().tour_done !== true) setTimeout(() => { try { companion.startTour('home'); } catch (e) { console.log('[tour] ' + e.message); } }, 4000);
+  // Mac: restarted in the middle of the tour, by Just Click or by macOS's own Quit & Reopen. It carries on
+  // by itself, once, also when the tour was taken again (companion/index.js, the tour_resume preference).
+  if (process.platform === 'darwin' && !SMOKE && !firstRun && companion.isEnabled() && api.getPreferences().tour_resume) setTimeout(() => { try { companion.resumeTour(); } catch (e) { console.log('[tour] ' + e.message); } }, 4000);
   // A chosen start-with-Windows is written again at each start, so it stays as
   // set and follows the exe if an update moved it (Clicky 1.0.50 had to fix exactly this).
   // The second item older versions left under Electron's default name goes at every start, chosen or not.
