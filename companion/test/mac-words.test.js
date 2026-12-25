@@ -99,8 +99,8 @@ const MW = require('../renderer/mac-words.js');
 test('the main process loads the same list, and its text pass knows the Mac keys and places', () => {
   const cases = [
     ['Press Ctrl+Shift+Space to bring it back, or use the tray icon.', 'Press Control+Shift+Space to bring it back, or use the Just Click icon in the menu bar.'],
-    ['That is the dashboard. The tray icon opens it any time.', 'That is the dashboard. The Just Click icon in the menu bar opens it any time.'],
-    ['You can change this later from the tray or on the dashboard.', 'You can change this later from the Just Click icon in the menu bar or on the dashboard.'],
+    ['That is the dashboard. My icon in the menu bar opens it any time.', 'That is the dashboard. The Just Click icon in the menu bar opens it any time.'],
+    ['You can change this later on the dashboard.', 'You can change this later from the Just Click icon in the menu bar or on the dashboard.'],
     ['Hold Ctrl+Alt+Space to talk.', 'Hold Control+Option+Space to talk.'],
     ['Ctrl+Shift+T selects what is under the cursor.', 'Control+Shift+T selects what is under the cursor.'],
     ['My voice did not download. The Windows voice stays for now.', 'My voice did not download. The Mac voice stays for now.'],

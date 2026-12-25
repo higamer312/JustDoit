@@ -45,7 +45,7 @@ function firstWins(caps = {}) {
   const winOnly = caps.mac ? new Set(['feeds', 'homework_start']) : new Set();
   return FIRST_WINS.filter((w) => (ai || !w.ai) && !winOnly.has(w.struggle)).slice(0, 3);
 }
-const GUIDE_DEMO_LINE = 'This is Settings. Keys, your voice and Hands live here.';
+const GUIDE_DEMO_LINE = 'This is Settings. The off switch, your plan and my voice live here.';
 // Card 8's suggested question fits the window in front (live 2026-11-03: "Where
 // do I attach a file?" with OBS in front, and the model talked about a chat tool).
 const BROWSERS = /^(?:chrome|msedge|firefox|brave|opera|vivaldi|arc|iexplore)$/i;
@@ -69,7 +69,7 @@ const HELLO_UNTYPED_LINE = "Hey, I'm Pip. I live on your screen. Wanna see what 
 const HELLO_ACTIONS = [{ id: 'tour-next', label: 'Show me', primary: true }, { id: 'tour-later', label: 'Not now' }];
 const HANDS_DONE_LINE = 'That was me on your mouse. Ask me to do something in any app and I will.';
 // The action could not see the words land: the card says so, never "that was me".
-const HANDS_UNSURE_LINE = 'I typed that, but I could not see it land. Have a look at Notepad.';
+const HANDS_UNSURE_LINE = 'I typed that, but I could not see it land. Have a look at the document.';
 const NOT_ENGLISH_LINE = 'Just Click speaks English for now.';
 // The voice download: the model is about 350 MB (companion/src/voice/index.js).
 const VOICE_MB = 350;
@@ -84,7 +84,7 @@ const DASHBOARD_STOPS = [
   { view: 'folders', line: 'Folders: the folders I read, so I can answer from your own files.' },
   { view: 'settings', line: 'Settings: the off switch, your plan, my voice, and where I live.' },
 ];
-const DASHBOARD_DONE_LINE = 'That is the dashboard. The tray icon opens it any time.';
+const DASHBOARD_DONE_LINE = 'That is the dashboard. My icon in the menu bar opens it any time.';
 const DASHBOARD_TUCK = 'This is the dashboard.';
 const DASHBOARD_FAILED_LINE = 'I could not open the dashboard here. The tray icon opens it any time.';
 // Card 7. It also says, in plain words, what leaves the computer on an ask.
@@ -92,7 +92,7 @@ const AI_LEAVES = ' When you ask, your question and a picture of your screen go 
 const AI_FOUND_BODY = 'Claude Code is on this computer. I use your plan through it, so there is no key to paste.' + AI_LEAVES;
 const AI_MISSING_BODY = 'Install Claude Code, open Terminal, type claude, and sign in with your Claude plan. Then come back here. There is no key to paste.' + AI_LEAVES;
 const AI_OK_LINE = 'It works. I can answer and point now.';
-const HOME_CHANGED_LINE = 'You can change this later from the tray or on the dashboard.';
+const HOME_CHANGED_LINE = 'You can change this later on the dashboard.';
 
 // Who sees it: an install whose first dashboard window opened on a build with
 // the tour. An upgrade has home_seen already and never sees it. Done or
@@ -202,19 +202,19 @@ function card(step, info = {}) {
   if (step === STEP.home) return Object.assign(base, { kind: 'home', title: 'Where should I live?', body: 'Free, I sit where you put me and you can drag me anywhere. In the island bar I dock at the top of the screen and my words run along it. Tap one and watch.', spoken: 'Where should I live? Tap one and watch me move.', choices: homeChoices(caps.island), status: '', actions: continueActions(false) });
   if (step === STEP.sharing) return Object.assign(base, { kind: 'sharing', title: 'On a call or a recording', body: 'Off, people on your call see me too. On, I am invisible in screen shares and recordings, so only you see me.', spoken: 'On a call, I can stay out of the picture. Your choice.', toggle: sharingToggle(caps), note: caps.captureForcedOff ? 'Turned off for this session by its settings.' : '', status: '', actions: continueActions(false) });
   if (step === STEP.ai) {
-    if (caps.cli) return Object.assign(base, { kind: 'ai', title: 'Your own plan answers', body: AI_FOUND_BODY, spoken: 'I answer with your own Claude plan.', status: '', actions: [{ id: 'tour-test-ai', label: 'Test it' }].concat(continueActions(false)) });
-    return Object.assign(base, { kind: 'ai', title: 'Your own plan answers', body: AI_MISSING_BODY, spoken: 'I answer with your own Claude plan, through Claude Code.', status: '',
+    if (caps.cli) return Object.assign(base, { kind: 'ai', title: 'Your own plan answers', body: AI_FOUND_BODY, spoken: 'I answer with your own AI plan.', status: '', actions: [{ id: 'tour-test-ai', label: 'Test it' }].concat(continueActions(false)) });
+    return Object.assign(base, { kind: 'ai', title: 'Your own plan answers', body: AI_MISSING_BODY, spoken: 'I answer with your own AI plan. There is no key to paste.', status: '',
       actions: [{ id: 'tour-get-claude', label: 'How to install it' }, { id: 'tour-test-ai', label: 'I am signed in, check' }, { id: 'tour-next', label: 'Later' }] });
   }
   if (step === STEP.guide) {
     if (caps.source && caps.macTyped) return Object.assign(base, { kind: 'guide', title: 'I see what you see', body: 'Click me and type a question about the window behind this card.', spoken: 'Click me and type a question about the window behind this card.', chip: GUIDE_CHIP_ANY, status: '', actions: continueActions(true) });
     if (caps.source && caps.mac) return Object.assign(base, { kind: 'guide', title: 'I see what you see', body: 'Hold the keys, ask me about the window behind this card, and let go. Or click me and type.', spoken: 'Hold the keys and ask me about the window behind this card.', keys: keycaps(caps.ptt, caps.mac), chip: GUIDE_CHIP_ANY, status: '', actions: continueActions(true) });
     if (caps.source) return Object.assign(base, { kind: 'guide', title: 'I see what you see', body: 'Hold the keys and ask me about the window behind this card.', spoken: 'Hold the keys and ask me about the window behind this card.', keys: keycaps(caps.ptt, caps.mac), chip: GUIDE_CHIP_ANY, status: '', actions: continueActions(true) });
-    return Object.assign(base, { kind: 'guide', title: 'I see what you see', body: 'No AI is set up yet, so I will show you on the dashboard.', spoken: 'No AI is set up yet, so I will show you on the dashboard.', status: '', actions: [{ id: 'tour-show', label: 'Show me', primary: true }] });
+    return Object.assign(base, { kind: 'guide', title: 'I see what you see', body: 'I need a plan to answer with. I will show you on the dashboard.', spoken: 'I need a plan to answer with. I will show you on the dashboard.', status: '', actions: [{ id: 'tour-show', label: 'Show me', primary: true }] });
   }
   if (step === STEP.hands) {
     if (caps.hands) return Object.assign(base, { kind: 'hands', title: 'I can use the mouse too', body: 'Say yes on the card and I will open Notepad and type a short list while you watch. Press Esc to stop me at any time.', spoken: 'I can use the mouse too. Say yes on the card and watch.', status: '', actions: [] });
-    return Object.assign(base, { kind: 'hands', title: 'I can use the mouse too', body: 'Hands is not available on this computer yet.', spoken: 'Hands is not available on this computer yet.', status: '', actions: continueActions(false) });
+    return Object.assign(base, { kind: 'hands', title: 'I can use the mouse too', body: 'I cannot use the mouse on this Mac yet.', spoken: 'I cannot use the mouse on this Mac yet.', status: '', actions: continueActions(false) });
   }
   if (step === STEP.dashboard) return Object.assign(base, { kind: 'dashboard', title: 'The dashboard', body: 'Everything I keep and every setting lives on the dashboard. Here it is, beside this card.', spoken: 'Last thing: the dashboard, where everything lives.', status: '', actions: continueActions(true) });
   const title = name ? "That's it, " + name + '.' : "That's it.";
