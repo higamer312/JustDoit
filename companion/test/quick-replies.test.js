@@ -213,7 +213,7 @@ test('the ack goes out before the action, the model or the screen read', () => {
   // The reflex layer: decided, then the ack, then the keys or the launch.
   const reflexSrc = read('src', 'reflex', 'index.js');
   const fire = reflexSrc.slice(reflexSrc.indexOf('async function fire('), reflexSrc.indexOf('// People pause after the verb'));
-  assert.ok(fire.indexOf('onWillFire(d)') > 0 && fire.indexOf('onWillFire(d)') < fire.indexOf('await exec.run(d)'));
+  assert.ok(fire.indexOf('onWillFire(d)') > 0 && fire.indexOf('onWillFire(d)') < fire.indexOf('await exec.run(d, stopped)'));
   assert.match(main, /onWillFire: \(d\) => \{ const k = ackForIntent\(d\.intent\); if \(k && d\.final && reflexTurn\) sayAck\(k, reflexTurn\.source, reflexTurn\.heardAt\); \}/);
   // Hands, the guide, the page and homework.
   const answer = main.slice(main.indexOf('function routeAnswer('), main.indexOf('const ANSWER_SYSTEM'));
@@ -296,7 +296,7 @@ test('"stop" and "I got it from here" cut Pip off', () => {
   for (const t of ['stop', 'Stop.', 'stop talking', 'I got it from here.', "I've got it", 'okay I got it from here', 'I can take it from here', "I'll take it from here", 'got it', 'be quiet', 'shh', "I'm good"]) assert.equal(classifyUtterance(t).kind, 'dismiss', t);
   for (const t of ['I got it working, now open Word', 'stop the music', 'how do I stop this']) assert.equal(classifyUtterance(t).kind, 'ask', t);
   const route = main.slice(main.indexOf('async function routeUtterance('), main.indexOf('function routeUtteranceSlow('));
-  assert.match(route, /if \(classifyUtterance\(text\)\.kind === 'dismiss' && !\(assignment && assignment\.isOn\(\)\)\) \{ routeLog\('-> stop: "' \+ String\(text\)\.slice\(0, 60\) \+ '"'\); stopEverything\('voice'\); return; \}/);
+  assert.match(route, /if \(classifyUtterance\(text\)\.kind === 'dismiss' && \(saysStop\(text\) \|\| !\(assignment && assignment\.isOn\(\)\)\)\) \{ routeLog\('-> stop: "' \+ String\(text\)\.slice\(0, 60\) \+ '"'\); stopEverything\('voice'\); return; \}/);
   assert.ok(route.indexOf("classifyUtterance(text).kind === 'dismiss'") < route.indexOf('r.handle(text'));
   assert.match(read('preload.js'), /'voice:hush'/);
   assert.match(ui, /nus\.on\('voice:hush', \(\) => stopSpeaking\(\)\)/);
@@ -356,7 +356,7 @@ test('a reply cut off says no more of its lines; the next reply speaks', () => {
   const start = main.slice(main.indexOf('function pttStart()'), main.indexOf('async function pttStop('));
   assert.match(start, /speechTurn\+\+;/);
   // A plain answer cut off shows no bubble afterwards.
-  assert.match(main, /if \(speechStoppedAt > t0\) \{ outcome = 'stopped'; return; \}/);
+  assert.match(main, /if \(speechStoppedAt > t0 \|\| stopped\(\)\) \{ outcome = 'stopped'; return; \}/);
 });
 
 test('the words so far show by Pip while the key is held, and are masked from screenshots', () => {

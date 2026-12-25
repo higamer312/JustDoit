@@ -140,6 +140,9 @@ class GuideSession {
 
   active() { return this.state !== 'idle'; }
 
+  // Every model call of a session hangs on this, so winding it back ends the call too.
+  callSignal() { if (!this.calls) this.calls = new AbortController(); return this.calls.signal; }
+
   setState(state) {
     if (this.state === state) return;
     this.state = state;
@@ -250,6 +253,7 @@ class GuideSession {
     if (!this.active()) return;
     this.d.log('dismiss: ' + reason);
     this.gen++;
+    if (this.calls) { this.calls.abort(); this.calls = null; }
     this.clearExplain();
     this.stopWatch();
     this.setState('winding');
@@ -479,7 +483,7 @@ class GuideSession {
       if (gen !== this.gen || s.epoch !== epoch) return;
       for (const ev of rs.feed(text)) speak(ev);
     };
-    const modelP = withTimeout(llm.complete({ system: req.system, turns: [{ role: 'user', text: req.text }], imageDataUrl: cap.dataUrl, json: false, maxTokens: 400, onDelta }), MODEL_TIMEOUT_MS, 'model')
+    const modelP = withTimeout(llm.complete({ system: req.system, turns: [{ role: 'user', text: req.text }], imageDataUrl: cap.dataUrl, json: false, maxTokens: 400, onDelta, signal: this.callSignal() }), MODEL_TIMEOUT_MS, 'model')
       .then((raw) => {
         if (gen === this.gen && s.epoch === epoch) for (const ev of rs.end()) speak(ev);
         if (said > 0 && gen === this.gen) s.saidStep = epoch;
@@ -671,7 +675,7 @@ class GuideSession {
     let raw = null, err = null, streamed = false;
     this.modelsInFlight += 1;
     try {
-      raw = await withTimeout(llm.complete({ system: req.system, turns: [{ role: 'user', text: req.text }], imageDataUrl: cap.dataUrl, json: false, maxTokens: req.maxTokens, onDelta: (piece) => { streamed = true; for (const ev of rs.feed(piece)) take(ev); } }), MODEL_TIMEOUT_MS, 'model');
+      raw = await withTimeout(llm.complete({ system: req.system, turns: [{ role: 'user', text: req.text }], imageDataUrl: cap.dataUrl, json: false, maxTokens: req.maxTokens, signal: this.callSignal(), onDelta: (piece) => { streamed = true; for (const ev of rs.feed(piece)) take(ev); } }), MODEL_TIMEOUT_MS, 'model');
     } catch (e) { err = e; } finally { this.modelsInFlight -= 1; }
     // The walk is awaited even when the answer is not shown: one still queued
     // in the probe would hold up the next thing asked of it.

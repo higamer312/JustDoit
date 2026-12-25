@@ -135,7 +135,8 @@ class HandsAgent {
     // the task but the reply kept streaming to completion, tokens and all.
     if (this.abort) { try { this.abort.abort(); } catch (_) { /* already done */ } this.abort = null; }
     if (this.d.consent && this.d.consent.pending) this.d.consent.pending.cancel(reason);
-    this.finish('stopped', reason === 'esc' || reason === 'voice' ? '' : 'Okay, stopped.');
+    // However it was stopped, it says nothing: the mouse is back, and Stop means quiet.
+    this.finish('stopped', '');
   }
 
   // The focus guard closed what this run is working in: it ends on the guard's

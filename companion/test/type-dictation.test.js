@@ -186,7 +186,7 @@ function joinRig({ whole = async () => '', wanted = (t) => carriesText(t) } = {}
   assert.ok(a > 0 && b > a);
   const routed = []; const log = []; const asked = [];
   const rules = require('../src/reflex/rules');
-  const ctx = { ptt: { held: true, finals: 0, press: 7 }, routed, log, asked, setTimeout, clearTimeout, console, heardSegment() {}, handsOn: () => false, handsFollowUp: () => false,
+  const ctx = { ptt: { held: true, finals: 0, press: 7 }, routed, log, asked, setTimeout, clearTimeout, console, stopCheck: () => () => false, heardSegment() {}, handsOn: () => false, handsFollowUp: () => false,
     carriesText: rules.carriesText, endsMidPhrase: rules.endsMidPhrase, trimCutOff: rules.trimCutOff, wholePressWanted: wanted, routeLog: (m) => log.push(m),
     getListener: () => ({ whole: async (pcm) => { asked.push(pcm); return whole(pcm); } }), routeUtterance: (t, s, at) => routed.push([t, at]) };
   vm.runInNewContext(main.slice(a, b).replace('MID_PHRASE_MS = 1500', 'MID_PHRASE_MS = 40'), ctx);

@@ -134,7 +134,8 @@ class Assignment {
   // Another bubble (a pointing step) replaced ours.
   covered() { this.up = false; }
 
-  stop() {
+  // quiet: Stop did it, and nothing is said after a stop.
+  stop({ quiet = false } = {}) {
     if (!this.on && !this.view) return;
     this.on = false;
     this.gen++;
@@ -149,7 +150,7 @@ class Assignment {
     this.d.log('off');
     if (wasShowing) this.d.send('guide:done', { sessionId: null, offerKeep: false });
     else this.d.send('guide:state', { state: null });
-    this.d.send('guide:hint', { text: 'Assignment mode off.', ms: 3000, speak: 'Assignment mode off.' });
+    this.d.send('guide:hint', { text: 'Assignment mode off.', ms: 3000, speak: quiet ? undefined : 'Assignment mode off.' });
   }
 
   // The person asked something: about the problem on screen, or about the

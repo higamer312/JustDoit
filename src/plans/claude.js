@@ -56,7 +56,7 @@ function createClaudePlan({ finder, baseDir, env, log = () => {}, spawn = nodeSp
   async function warm(o = {}) {
     if (resting()) return false;
     const cliPath = await finder.path();
-    if (!cliPath || (o.still && !o.still())) return false;
+    if (!cliPath || (o.still && !o.still()) || (o.wanted && !o.wanted())) return false;
     try { return getPool(cliPath).warm({ model: modelOf(o), effort: effortOf(o), system: o.system }); } catch { return false; }
   }
 
