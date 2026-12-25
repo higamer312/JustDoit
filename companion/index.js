@@ -38,6 +38,8 @@ const MacPerms = require('./src/mac-perms');
 const { Assignment, classifyAsk } = require('./src/guide/assignment');
 const { Tutor } = require('./src/tutor/session');
 const { tutorWords, wantsAnswer } = require('./src/tutor/words');
+const Excel = require('./src/apps/excel');
+const { howTo, stuckWords } = require('./src/guide/how-to');
 const { EVERYWHERE: SCHOOL_RULE } = require('./src/tutor/rules');
 const { completeWithLookup } = require('./src/lookup');
 const { resolveMark } = require('./src/guide/marks');
@@ -2942,7 +2944,7 @@ function probeReady() { return Boolean(probe && probe.available); }
 let reflex = null;
 let reflexStarted = false;
 // The one process that presses keys. Separate from the probe, which only reads.
-let hands = null;
+let hands = null, macSidecar = null;
 // Not on Windows: an inert stand-in, so no caller can start a helper that cannot run there.
 const NO_HANDS = { available: false, start() {}, stop() {}, on() {}, status: () => ({ available: false, lastError: 'Windows only' }), request: () => Promise.reject(new Error('Hands is Windows only')) };
 // On a Mac: the Swift helper (companion/src/mac/nus-hands). It runs whenever it is in the build,
@@ -2976,7 +2978,7 @@ function getHands() {
   if (IS_MAC) {
     if (!macHelperPath()) return NO_HANDS;
     if (!hands) {
-      const sidecar = createProbe({ exe: macHelperPath(), log: (m) => handsLog('helper ' + m) });
+      const sidecar = macSidecar = createProbe({ exe: macHelperPath(), log: (m) => handsLog('helper ' + m) });
       // The agent's x and y are pixels of the screenshot it last read, so they are turned into points on that display.
       hands = MacHands.createMacHands({ sidecar, points: { screenToDip: (pt) => screenPoints().screenToDip(pt, macHandsDisplay), dipToScreen: (pt) => screenPoints().dipToScreen(pt) } });
       hands.start();
@@ -2989,6 +2991,42 @@ function getHands() {
     hands.start();
   }
   return hands;
+}
+// The Mac's controls for the guide (src/guide/session.js reader): the same helper, with places on
+// Pip's own display. Only with Accessibility on; without it the guide works from the picture.
+let macReaderFor = null, macReader = null;
+function macControls() {
+  if (!IS_MAC || !isOn() || !macTrusted() || !getHands().available || !macSidecar) return null;
+  if (macReaderFor !== macSidecar) {
+    macReaderFor = macSidecar;
+    const mine = () => (win && !win.isDestroyed() ? screen.getDisplayMatching(win.getBounds()) : null);
+    macReader = MacHands.createMacProbe(MacHands.createMacHands({ sidecar: macSidecar, points: { screenToDip: (pt) => screenPoints().screenToDip(pt, mine()), dipToScreen: (pt) => screenPoints().dipToScreen(pt) } }), { selfPid: process.pid });
+  }
+  return macReader;
+}
+async function macClickCount() { const r = macControls() ? await getHands().request('mouse.count', {}, 600) : null; return r && r.ok ? r.count : null; }
+// What the app in front says about itself, for the guide and for Hands: Excel on a Mac so far
+// (src/apps/excel.js). null for every other app.
+let excel = null;
+function getExcel() {
+  if (!IS_MAC) return null;
+  if (!excel) excel = Excel.createExcel({ log: (m) => routeLog('excel: ' + m), onRefused: () => flash('To see your cells I need one more switch: System Settings, Privacy & Security, Automation, Just Click, Microsoft Excel.', 9000) });
+  return excel;
+}
+async function readAppState(fg, rules) {
+  if (!IS_MAC || !isOn() || !Excel.isExcel(fg)) return null;
+  const x = getExcel(), sheet = await x.read();
+  if (!sheet || !isOn()) return null;
+  return {
+    text: Excel.describe(sheet), rules, key: sheet.key, content: sheet.content, selection: sheet.selection,
+    // The words read off the screenshot tie the sheet to the screen.
+    place: async (ref, cap) => {
+      const read = await guideWords(cap);
+      const o = screenPoints().dipToScreen({ x: cap.display.bounds.x, y: cap.display.bounds.y }), kx = cap.pxWidth / read.width, ky = cap.pxHeight / read.height;
+      const words = read.lines.flatMap((l) => l.words).map((w) => ({ text: w.t, x: o.x + w.x * kx, y: o.y + w.y * ky, w: w.w * kx, h: w.h * ky }));
+      return x.place(ref, { state: sheet, words, scale: cap.pxWidth / cap.display.bounds.width });
+    },
+  };
 }
 function kickGuideSnapshot(reason) {
   if (state.busy || (guide && guide.active())) return;
@@ -3598,18 +3636,23 @@ async function handsRead() {
   const elements = ((list && list.elements) || []).filter((e) => e.rect).map((e) => ({ id: e.id, name: e.name, type: e.type, automationId: e.automationId, isPassword: e.isPassword, rect: e.rect, box: cap ? (() => { const n = normRect(e.rect, cap, originPhys); return [n.x, n.y, n.w, n.h]; })() : null }));
   return { fg, cap, elements, originPhys };
 }
-// The same read on a Mac: the front app and its window from the helper, and the screenshot. No
-// control list yet (slice 3), so the agent clicks by the screenshot's x and y.
+// The same read on a Mac: the front app, its window and its controls from the helper, and the
+// screenshot. An app that lists nothing is worked by the screenshot's x and y.
 let macHandsDisplay = null;   // the display of the last screenshot Hands read
 async function handsReadMac() {
   const front = async () => { try { const r = await getHands().request('fg', { ignorePid: process.pid }, 2500); return r && r.hwnd ? r : null; } catch (e) { handsLog('fg failed: ' + e.message); return null; } };
   let fg = await front();
   for (let i = 0; i < 3 && isSwitcher(fg); i++) { await new Promise((r) => setTimeout(r, 350)); fg = await front(); }
+  const listP = fg ? handsMacProbe().request('uia.list', { pid: fg.pid, max: 150, budgetMs: 900 }, 2500).catch((e) => { handsLog('no controls: ' + e.message); return null; }) : null;
+  const appP = readAppState(fg, Excel.HANDS_RULES).catch(() => null);
   const cap = await guideCapture();
   macHandsDisplay = cap && cap.display ? cap.display : null;
+  const list = await listP, app = await appP;
   const originPhys = cap ? screenPoints().dipToScreen({ x: cap.display.bounds.x, y: cap.display.bounds.y }) : { x: 0, y: 0 };
-  return { fg, cap, elements: [], originPhys, controls: false };
+  const elements = ((list && list.elements) || []).map((e) => Object.assign({}, e, { box: cap ? (() => { const n = normRect(e.rect, cap, originPhys); return [n.x, n.y, n.w, n.h]; })() : null }));
+  return { fg, cap, elements, originPhys, app, picture: true, controls: elements.length > 0 };
 }
+function handsMacProbe() { return MacHands.createMacProbe({ request: (op, p, ms) => getHands().request(op, p, ms) }, { selfPid: process.pid }); }
 // The apps Hands can open: the reflex layer already scanned the Start menu at
 // boot, so its list is reused. Scanning again would tie up the probe right
 // when the first task needs it to read the screen; only with no reflex list
@@ -3652,7 +3695,7 @@ function buildActions() {
   const { FILE_KINDS, HOME_FOLDERS, cleanFileQuery } = require('./src/hands/actions');
   return createActions({
     // A Mac reads the front app, the focused field and the control under a point from the helper.
-    probe: IS_MAC ? MacHands.createMacProbe({ request: (op, p, ms) => getHands().request(op, p, ms) }) : { request: (op, p, ms) => probe.request(op, p, ms) },
+    probe: IS_MAC ? handsMacProbe() : { request: (op, p, ms) => probe.request(op, p, ms) },
     hands: { request: (op, p, ms) => { if (op === 'keys.text') diaryTyped(30 * 60000); if (!/^mouse[.]/.test(op)) return getHands().request(op, p, ms); overlayMouse.set(true); handsMouseOps++; handsMouseAt = Date.now(); return Promise.resolve(getHands().request(op, p, ms)).finally(() => { handsMouseOps--; handsMouseAt = Date.now(); }); } },
     shell,
     pointAt: (rect, o) => {
@@ -3667,6 +3710,7 @@ function buildActions() {
     apps: () => handsAppList(),
     searchFiles: IS_MAC ? MacHands.createMacFileSearch({ homedir: os.homedir(), kinds: FILE_KINDS, folders: HOME_FOLDERS, clean: cleanFileQuery }) : createFileSearch({ homedir: os.homedir(), execFile }),
     mac: IS_MAC,
+    excel: getExcel(),
     refuseSite: guardLine,
     openPath: async (p) => { const home = os.homedir().toLowerCase(); if (!String(p).toLowerCase().startsWith(home)) return 'outside your home folder'; return shell.openPath(p); },
     log: (m) => console.log(m),
@@ -3687,6 +3731,7 @@ function getAgent() {
     // On a Mac the Windows instructions plus the Mac's (no control list, cmd keys, TextEdit).
     system: IS_MAC ? handsSystemFor('darwin') : undefined,
     actions,
+    appKey: async () => { const s = IS_MAC && isOn() ? await getExcel().read() : null; return s ? s.key : null; },
     consent: { preview: handsConsent.preview, pending },
     send,
     speak: (text, first) => { if (first) send('guide:hint', { text, ms: 9000 }); if (agent && agent.task && agent.task.source === 'voice') send('guide:say', { text, first, sessionId: null, stream: 'hands' }); },
@@ -4729,7 +4774,7 @@ function guideDebugLog(file, rec) {
 let guideSnapshot = null;
 function getGuideSnapshot() {
   if (process.env.NUS_GUIDE_PREFETCH === '0') return null;
-  if (!guideSnapshot) guideSnapshot = createSnapshotter({ probe: () => probe, front: IS_MAC ? () => eyesFront() : null, capture: guideCapture, selfPid: process.pid, log: (m) => console.log('[guide]', m) });
+  if (!guideSnapshot) guideSnapshot = createSnapshotter({ probe: () => probe, front: IS_MAC ? () => eyesFront() : null, reader: macControls, capture: guideCapture, selfPid: process.pid, log: (m) => console.log('[guide]', m) });
   return guideSnapshot;
 }
 let guideFastPoint = null;
@@ -4792,6 +4837,9 @@ function getGuide() {
     },
     get probe() { return probe; },
     front: IS_MAC ? () => eyesFront() : null,
+    reader: macControls,
+    clicks: IS_MAC ? macClickCount : null,
+    appState: (fg) => readAppState(fg, Excel.GUIDE_RULES),
     llm: () => drawFakeBrain() || guideLlm(),
     send,
     // On a Mac with two displays the pixel ranges overlap; what the guide marks is on Pip's own display.
@@ -6590,6 +6638,9 @@ async function routeUtterance(text, source, heard, uttId, assignmentAlreadyCheck
   if (await findOnScreen(text, source, heardAt) || stopped()) return;
   // Asks with their own path (rewrite the selection) skip the reflex layer,
   // whose "write ..." rule would type the words out instead.
+  // "What buttons do I press to make a chart", "search this sheet for ...": the guide, before the
+  // quick commands can take a word of it for a web search or drop it (src/guide/how-to.js).
+  if (howTo(text) && !launchesThenAsks(text) && !(assignment && assignment.isOn())) { routeLog('how-to: straight to the guide'); kickGuideSnapshot('a how-to ask'); routeUtteranceSlow(text, source, heardAt); return; }
   if (ownPath(text)) { routeUtteranceSlow(text, source, heardAt); return; }
   if (routeProjectAsk(text, source, heardAt)) return;
   if (handsClaims(text)) { routeUtteranceSlow(text, source, heardAt); return; }
@@ -6721,6 +6772,11 @@ function routeUtteranceSlow(text, source, heardAt) {
   // (live 2026-11-03: "open mic on, settings" was dropped twice behind a
   // pointer nobody wanted, and only "wind up" could clear it).
   if (guide && guide.active() && (rewriteAsk(kind.text) || handsClaims(kind.text) || isTask(kind.text) || settingByVoice(kind.text) || bareLaunch(kind.text, handsAppList()))) { routeLog('a pointing guide gives way to the command'); guide.dismiss('voice'); }
+  // "I can't find it", "nothing happened": the same goal, another way.
+  if (guidePointing() && !roomMic && stuckWords(kind.text) && guide.stuck(kind.text)) { routeLog('-> guide, another way: "' + kind.text.slice(0, 60) + '"'); sayAck('guide', source, heardAt); return; }
+  // A whole new question takes over from the old walkthrough (live 2026-12-25: "what buttons to press
+  // to insert a diagram" was dropped behind one that a half-heard "Monkey, can you?" had started).
+  if (guide && guide.active() && !roomMic && (howTo(kind.text) || kind.text.trim().split(/\s+/).length >= 4)) { routeLog('a new question takes over from the walkthrough'); guide.dismiss('new ask'); }
   if (guide && guide.active()) { routeLog('dropped: a walkthrough is still running'); flash('Still on the last one. Say "wind up" first.', 3500); restoreKnotState(); return; }
   if (state.busy) { routeLog('dropped: busy'); send('llm:busy', {}); restoreKnotState(); return; }
   // "What's my brief", "what did I ask Claude about ...", "what's in my vault
@@ -6743,7 +6799,7 @@ function routeUtteranceSlow(text, source, heardAt) {
   // screenshot, answered in words (src/guide/screen-ask.js). Either way an
   // answer, never a pointer (live 2026-11-11: "summarize the output here" was
   // walked through clicks and told to type "summarize" into Claude's box).
-  const pg = screenAsk(kind.text) || readsPage(kind.text);
+  const pg = howTo(kind.text) ? null : screenAsk(kind.text) || readsPage(kind.text);
   if (pg) {
     const by = source === 'typed' ? 'typed' : 'voice';
     sayAck('reading', source, heardAt);
@@ -6842,7 +6898,8 @@ function routeAnswer(kind, text, source, heardAt) {
   // Hands reads a moment later, and the model took it for page text.)
   // A Mac with the switch on but no Accessibility yet: the card again, instead of a guess in words.
   if (IS_MAC && !handsOn() && store.getSettings().hands === true && isTask(kind.text) && showMacAccessCard(macAccess(true))) { routeLog('Hands on a Mac is waiting for Accessibility: "' + kind.text.slice(0, 80) + '"'); restoreKnotState(); return; }
-  if (handsOn() && isTask(kind.text)) {
+  const shown = howTo(kind.text);   // they asked to be shown, so Hands does not do it for them
+  if (handsOn() && !shown && isTask(kind.text)) {
     // A task heard on the open mic may be anyone in the room: the talk key is
     // the user's own hand, so Hands starts only from it (security audit 2026-11-01).
     if (source === 'voice' && OPEN_MIC) { routeLog('open mic: Hands task not started: "' + kind.text.slice(0, 80) + '"'); flash('Hold the talk key to give Hands a task.', 3500); restoreKnotState(); return; }
@@ -6864,7 +6921,7 @@ function routeAnswer(kind, text, source, heardAt) {
   const guideFollowUp = Boolean(guide && guide.recentlyEnded && guide.recentlyEnded() && guide.recent && guide.recent.steps && guide.recent.steps.length) && !(Date.now() - lastPlainAt < 180000);
   // "Help", "can you help me", "um so like": ask back, no screen read, no model.
   if (!guideFollowUp && vagueAsk(kind.text)) { routeLog('-> ask back: "' + kind.text.slice(0, 40) + '"'); sayShort(CLARIFY_LINE, source, heardAt, 'ask back'); return; }
-  if (!needsScreen(kind.text) && !guideFollowUp) { routeLog('-> plain answer: "' + kind.text.slice(0, 80) + '"'); lastPlainAt = Date.now(); answerPlain(kind.text, source === 'typed' ? 'typed' : 'voice', heardAt); return; }
+  if (!shown && !needsScreen(kind.text) && !guideFollowUp) { routeLog('-> plain answer: "' + kind.text.slice(0, 80) + '"'); lastPlainAt = Date.now(); answerPlain(kind.text, source === 'typed' ? 'typed' : 'voice', heardAt); return; }
   routeLog('-> guide: "' + kind.text.slice(0, 80) + '"');
   sayAck('guide', source, heardAt);
   if (source === 'typed') { getGuide().start(kind.text, 'typed', { askedAt: heardAt }); return; }

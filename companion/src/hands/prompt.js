@@ -47,11 +47,11 @@ const SYSTEM = [
   '"search youtube for study music and play one" (later step, results on screen): "Picking a focus mix. [DO:click {"id": 41}]" then, once it plays, the done line names it by the title on screen: "Done, <that title> is playing in Chrome. [DONE]"',
 ].join('\n');
 
-// The Mac beta (slice 1 and 2): no controls list yet, Command for shortcuts, TextEdit for notes.
+// The Mac: Command for shortcuts, TextEdit for notes, and apps that list few controls or none.
 // Added after the Windows instructions, which stay as they are.
 const MAC_HANDS = [
   'On this Mac:',
-  '- There is no controls list yet. Click by x and y from the screenshot, and give every click a "label" with the words on the thing you click: [DO:click {"x": 0.81, "y": 0.12, "label": "Send"}]. Type into a box by clicking it first, then [DO:type] with no id.',
+  '- Click a listed control by its id. When the thing is not in the list (some apps list few controls or none), click by x and y from the screenshot, and give that click a "label" with the words on the thing you click: [DO:click {"x": 0.81, "y": 0.12, "label": "Send"}]. Type into a box by clicking it first, then [DO:type] with no id.',
   '- Shortcuts use cmd, not ctrl: cmd+n for a new document or window, cmd+t for a new tab, cmd+l for the address bar, cmd+a, cmd+c, cmd+v, cmd+z, cmd+f, cmd+s. ctrl is the Control key and is almost never what you want.',
   '- The plain text editor is TextEdit (there is no Notepad). If TextEdit opens on its file window, press cmd+n for a new document. Notes, Safari, Google Chrome and Finder are apps too.',
 ].join('\n');
@@ -60,7 +60,7 @@ function systemFor(platform = process.platform) { return platform === 'darwin' ?
 function clip(s, n) { s = String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
 
 // turns so far: [{ reply, results:[{ action, report }] }]. elements: the controls with box fractions.
-function userTurn({ goal, request, window, elements, history, note, memory, scrolled }) {
+function userTurn({ goal, request, window, elements, history, note, memory, scrolled, app }) {
   const lines = [];
   if (memory) lines.push(memory, '');
   lines.push('Goal: ' + clip(goal || request, 300));
@@ -69,6 +69,9 @@ function userTurn({ goal, request, window, elements, history, note, memory, scro
   const els = elementLines(elements || []);
   lines.push('Controls in the front window (id | type | name | box x,y,w,h as fractions of the screenshot):');
   lines.push(els.length ? els.join('\n') : '(none listed: use x,y from the screenshot, or the keyboard)');
+  // What the app itself says (src/apps/excel.js), and how to work in it.
+  if (app && app.text) lines.push('', app.text);
+  if (app && app.rules) lines.push('', app.rules);
   if (history && history.length) {
     lines.push('', 'So far (step, what you did, what came back):');
     history.forEach((h, i) => {

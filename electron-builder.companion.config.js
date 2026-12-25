@@ -104,7 +104,7 @@ module.exports = {
       // The words in macOS's microphone question, asked on the first press of the talk key.
       NSMicrophoneUsageDescription: 'Just Click listens only while you use the talk key, and turns your words into text on this Mac.',
       // The first-run hello types into a new TextEdit document (companion/src/mac-hello.js): macOS asks once.
-      NSAppleEventsUsageDescription: 'Just Click opens one new TextEdit document on your first start and types a hello into it. It does not read or change your other documents.',
+      NSAppleEventsUsageDescription: 'Just Click opens one new TextEdit document on your first start and types a hello into it. When you ask for help in Excel, it reads the cells on your screen and can select a cell.',
       NSCameraUsageDescription: 'Just Click does not use the camera. macOS asks because screen capture shares the permission group.',
       NSAudioCaptureUsageDescription: 'Just Click can hear a lecture or meeting only while you turn it on.',
     },
