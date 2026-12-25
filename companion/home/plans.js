@@ -15,6 +15,17 @@
     const using = current === p.id, b = (act, label, main) => ({ do: act, label, main: Boolean(main && using) });
     const switchTo = using && others.length ? [b('other', 'Use another plan')] : [];
     const use = using ? [] : [b('use', 'Use this')];
+    if (p.managed && (busy === 'setup' || p.state === 'setting_up')) {
+      return { word: 'Setting up', dots: true, text: p.progress || 'Checking for OpenCode…', buttons: [b('cancel-free', 'Cancel')] };
+    }
+    if (p.managed && p.state !== 'off' && (!using || p.state !== 'ready')) {
+      const retry = ['limit', 'failed', 'needs_update'].includes(p.state);
+      const text = p.state === 'limit' ? 'Free usage is exhausted for now. Try again later.' :
+        (p.message || (p.state === 'installed' ? 'OpenCode is installed. I’ll check the connection.' :
+          'I’ll download OpenCode for Just Click (65 MB) and test it. No sign-in. Free models change and have limits.'));
+      return { word: retry ? 'Not ready' : p.state === 'installed' ? 'Installed' : 'Free', tone: retry ? 'warn' : '',
+        text: text + ' ' + sentTo(p), buttons: [b('setup', retry ? 'Try again' : 'Set up and use OpenCode', true), ...switchTo] };
+    }
     if (busy === 'signing') return { word: 'Signing in', dots: true, text: 'Finish in your browser, then come back.' + (mac ? ' If no page opened, use Terminal.' : ''), buttons: [...(mac ? [b('terminal-sign-in', 'Open Terminal instead')] : []), b('cancel', 'Cancel')] };
     if (busy === 'terminal-sign-in') return { word: 'Waiting', dots: true, text: 'Finish signing in with Terminal. This moves on by itself when you are signed in.', buttons: [b('terminal-sign-in', 'Open Terminal again'), b('cancel', 'Cancel')] };
     if (busy === 'install' && p.state === 'not_installed') return { word: 'Waiting', dots: true, text: mac ? 'Press Return in Terminal. This moves on by itself when ' + p.tool + ' is installed.' : 'Follow the steps on the page that opened. This moves on by itself when ' + p.tool + ' is installed.', buttons: [b('install', mac ? 'Open Terminal again' : 'Open the page again'), b('cancel', 'Cancel')] };
@@ -88,7 +99,26 @@
       notes[id] = ''; await api.planTerminal(id, what);
       busy[id] = wait; waitUntil = Date.now() + WAIT_MS; paint(); await refresh();
     }
+    api.on('home:free-progress', text => {
+      const tile = panel.plans.find(p => p.id === 'opencode');
+      if (!tile) return;
+      if (!text) {
+        if (!busy.opencode) run(refresh);
+        return;
+      }
+      tile.state = 'setting_up';
+      tile.progress = text;
+      paint();
+    });
     const acts = {
+      setup: async id => {
+        notes[id] = ''; busy[id] = 'setup'; paint();
+        try {
+          const r = await api.setupFree();
+          notes[id] = r.ok ? 'The free model answered. You’re ready to go.' : r.message;
+        } finally { busy[id] = ''; await refresh(); }
+      },
+      'cancel-free': async () => { await api.cancelFree(); },
       use: async (id) => { panel = await api.planUse(id); notes[id] = ''; paint(); },
       test,
       install: (id) => terminal(id, 'install', 'install'),

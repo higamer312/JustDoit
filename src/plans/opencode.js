@@ -48,7 +48,7 @@ function pickModel(providers, provider = PROVIDER, allowed = ALLOWED_MODELS) {
     const m = p.models && p.models[id];
     if (!m) return false;
     const c = m.cost || {}, sees = m.capabilities && m.capabilities.input ? m.capabilities.input.image : m.attachment;
-    return !c.input && !c.output && Boolean(sees);
+    return c.input === 0 && c.output === 0 && Boolean(sees);
   }) || null;
 }
 

@@ -1,0 +1,87 @@
+'use strict';
+// Apple Silicon only. Pin both the upstream release ZIP and its single executable.
+// Updating the pin requires rechecking the isolation and permissions in opencode.js.
+const fs = require('node:fs');
+const fsp = fs.promises;
+const path = require('node:path');
+const { createHash } = require('node:crypto');
+const { pipeline } = require('node:stream/promises');
+const { execFile } = require('node:child_process');
+const { promisify } = require('node:util');
+
+const supported = process.platform === 'darwin' && process.arch === 'arm64';
+const release = {
+  version: '1.19.6',
+  bytes: 64493115,
+  archive: 'c0be3f34dde2fdcb31b25120f303c6ed5b69b828f16e5e0fbecff21a882adda1',
+  binary: 'caf965f08f58574a79a9b5b579856d1cf443e8ed55d310e3529ddd5ae8cf5698',
+};
+
+async function digest(file, signal) {
+  const hash = createHash('sha256');
+  await pipeline(fs.createReadStream(file), hash, { signal });
+  return hash.digest('hex');
+}
+
+function installer(base, pin = release, request = globalThis.fetch) {
+  const root = path.join(base, 'tools', 'opencode', pin.version);
+  const file = path.join(root, 'opencode');
+  let verified;
+  async function installed(signal) {
+    signal?.throwIfAborted();
+    try {
+      const stat = await fsp.lstat(file, { bigint: true });
+      if (!stat.isFile()) return null;
+      await fsp.access(file, fs.constants.X_OK);
+      const stamp = [stat.ino, stat.size, stat.ctimeNs].join(':');
+      if (verified !== stamp && await digest(file, signal) !== pin.binary) return null;
+      verified = stamp;
+      return file;
+    } catch (e) {
+      if (['ENOENT', 'EACCES'].includes(e.code)) return null;
+      throw e;
+    }
+  }
+
+  async function install(signal, report) {
+    report('Checking for OpenCode…');
+    if (await installed(signal)) return file;
+    signal.throwIfAborted();
+    await fsp.mkdir(root, { recursive: true, mode: 0o700 });
+    const stage = await fsp.mkdtemp(path.join(root, '.setup-'));
+    try {
+      const zip = path.join(stage, 'release.zip');
+      const cli = path.join(stage, 'opencode');
+      const timeout = AbortSignal.any([signal, AbortSignal.timeout(180000)]);
+      report('Downloading OpenCode…');
+      const response = await request('https://github.com/anomalyco/opencode/releases/download/v' + pin.version + '/opencode-darwin-arm64.zip', { signal: timeout });
+      if (!response.ok || !response.body) throw new Error('download');
+      let bytes = 0, last = 0;
+      const hash = createHash('sha256');
+      await pipeline(response.body, async function* (chunks) {
+        for await (const chunk of chunks) {
+          bytes += chunk.length;
+          if (bytes > pin.bytes) throw new Error('verification');
+          hash.update(chunk);
+          const pct = Math.floor(bytes / pin.bytes * 100);
+          if (pct >= last + 5) { last = pct; report('Downloading OpenCode… ' + pct + '%'); }
+          yield chunk;
+        }
+      }, fs.createWriteStream(zip, { flags: 'wx', mode: 0o600 }), { signal: timeout });
+      if (bytes !== pin.bytes || hash.digest('hex') !== pin.archive) throw new Error('verification');
+      report('Verifying OpenCode…');
+      await promisify(execFile)('/usr/bin/unzip', ['-q', zip, 'opencode', '-d', stage], {
+        signal, timeout: 45000, env: { PATH: '/usr/bin:/bin' }
+      });
+      if (await digest(cli, signal) !== pin.binary) throw new Error('verification');
+      await fsp.chmod(cli, 0o700);
+      signal.throwIfAborted();
+      await fsp.rename(cli, file);
+      return file;
+    } finally {
+      await fsp.rm(stage, { recursive: true, force: true });
+    }
+  }
+  return { installed, install };
+}
+module.exports = { installer, supported };
