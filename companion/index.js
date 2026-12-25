@@ -38,6 +38,7 @@ const { Assignment, classifyAsk } = require('./src/guide/assignment');
 const { Tutor } = require('./src/tutor/session');
 const { tutorWords, wantsAnswer } = require('./src/tutor/words');
 const { EVERYWHERE: SCHOOL_RULE } = require('./src/tutor/rules');
+const { completeWithLookup } = require('./src/lookup');
 const { resolveMark } = require('./src/guide/marks');
 const Circle = require('./src/circle');
 const { createAssignmentRouter, earlyVoiceCommand } = require('./src/guide/assignment-router');
@@ -240,6 +241,7 @@ function appGuide() {
     'The dashboard has Home, Saved, Files, and Settings. Home shows what Pip is doing and opens My week. Saved holds kept walkthroughs, routines, and notes, as a list or a map. Files holds the folders Pip reads. ' +
     'For schoolwork: "help me with this problem" opens the lesson card beside their work, with one hint at a time; "next step", "show me the full working" and "check my work" go on from there; "homework mode" also notices the next problem by itself. The school level and the rule for each class are in Settings, Schoolwork. ' +
     PLAN_GUIDE + ' ' +
+    (store.getSettings().webLookups === false ? '' : 'With Claude Code or ChatGPT Codex, Pip can look a fact up online for a question; only a few search words are sent, and "Look things up online" in Settings turns it off. ') +
     'The tray opens the dashboard and has Quit. Closing the dashboard leaves Pip and hotkeys running. There is no plan source yet.' +
     // Rides on every answer, so a plain question is no way round the hints (src/tutor).
     '\n\n' + SCHOOL_RULE;
@@ -4019,8 +4021,22 @@ function companionGuideContext(llm) {
     // said: the person's own words, where the turn is a longer prompt. Without them the notes come in their usual order.
     const notes = notesFor(said || (guide && guide.session && guide.session.task) || '');
     if (notes && turns.length) turns[turns.length - 1] = { ...turns[turns.length - 1], text: notes + '\n\n' + turns[turns.length - 1].text };
-    return llm.complete({ ...params, turns, system: guideSystemPrompt(params.system) });
+    const { lookup, ...asked } = { ...params, turns, system: guideSystemPrompt(params.system) };
+    if (!lookup || !(await lookupsOn())) return llm.complete(asked);
+    return completeWithLookup({ complete: llm.complete, params: asked, lookup: (q, signal) => hooks.desktopLookup(q, { signal }), stopped: llm.stopped, privateWords: lookupPrivateWords(),
+      // The words that leave this computer are on the screen while they do.
+      onLookup: (q) => flash('Looking up: ' + q, 20000), log: (m) => console.log('[lookup] ' + m) });
   } };
+}
+// Looking things up online (src/lookup.js): only for a question the person asked, never for Hands,
+// which can act, and only on a plan that has a search-only mode.
+async function lookupsOn() {
+  if (store.getSettings().webLookups === false || typeof hooks.desktopLookup !== 'function') return false;
+  try { return await hooks.canLookup(); } catch (_) { return false; }
+}
+// Never part of a search: the person's own full name (a first name alone is also a common word), and anything saved as private.
+function lookupPrivateWords() {
+  try { return getMemory().facts.filter((f) => f.sensitive || (/^name\./.test(f.key) && /\S\s+\S/.test(f.value))).map((f) => f.value); } catch (_) { return []; }
 }
 // Start a Claude Code process for the next guide step while the person is
 // still talking or typing (src/claude-pool.js). Harmless when another brain
@@ -4056,6 +4072,7 @@ function planLlm() {
     get provider() { return lastPlan; },
     model: GUIDE_FAST_MODEL,
     warmHint: () => lastDesktopWarm,
+    stopped: () => born !== stopSeq,
     async complete({ system, turns, imageDataUrl, onDelta, signal, model, effort }) {
       const r = born !== stopSeq ? { error: 'aborted' } : await hooks.desktopComplete(conversationPrompt(turns), { model: model || GUIDE_FAST_MODEL, fast: true, effort, system, image: imageDataUrl || undefined, onDelta, signal });
       lastDesktopWarm = r && typeof r.warm === 'boolean' ? r.warm : null;
@@ -6807,7 +6824,7 @@ async function answerPlain(text, source, heardAt, opts = {}) {
     if (!llm || !llm.ready) throw new Error(NO_AI_COPY);
     noteAsk();
     const system = answerSystem(opts.system || ANSWER_SYSTEM);
-    answer = await llm.complete({ system, ask: text, turns: [{ role: 'user', text: opts.prompt || text }], json: false, maxTokens: opts.maxTokens || 300, noFolders: !!opts.prompt, onDelta: (piece) => { for (const ev of rs.feed(piece)) sayEarly(ev); } });
+    answer = await llm.complete({ system, ask: text, turns: [{ role: 'user', text: opts.prompt || text }], json: false, maxTokens: opts.maxTokens || 300, noFolders: !!opts.prompt, lookup: !opts.prompt, onDelta: (piece) => { for (const ev of rs.feed(piece)) sayEarly(ev); } });
     for (const ev of rs.end()) sayEarly(ev);
     const spoken = rs.spoken.join(' ').trim() || String(answer || '').trim();
     // Cut off with "stop" while it was still answering: nothing more pops up.

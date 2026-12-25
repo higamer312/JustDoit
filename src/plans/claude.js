@@ -7,6 +7,7 @@ const { track } = require('../children');
 const fs = require('fs');
 const path = require('path');
 const { createClaudePool, killTree } = require('../claude-pool');
+const { claudeLookup } = require('./lookup');
 
 const MODEL = 'claude-sonnet-5';
 const TIMEOUT_MS = 180000;
@@ -74,6 +75,15 @@ function createClaudePlan({ finder, baseDir, env, log = () => {}, spawn = nodeSp
     return result;
   }
 
+  // One search phrase, looked up in a process of its own (lookup.js). The pool stays without tools.
+  async function lookup(query, { signal } = {}) {
+    const cliPath = await finder.path();
+    if (!cliPath) return { error: 'cli_missing' };
+    const cwd = path.join(baseDir, 'claude-cwd');
+    try { fs.mkdirSync(cwd, { recursive: true }); } catch {}
+    return claudeLookup({ cliPath, cwd, env: env(), model: MODEL, query, signal, spawn });
+  }
+
   async function status() {
     const cliPath = await finder.path();
     if (!cliPath) return { installed: false, signedIn: false };
@@ -103,7 +113,7 @@ function createClaudePlan({ finder, baseDir, env, log = () => {}, spawn = nodeSp
     });
   }
 
-  return { id: 'claude', status, ask, warm, signIn, close, noteResult, resting };
+  return { id: 'claude', status, ask, lookup, warm, signIn, close, noteResult, resting };
 }
 
 module.exports = { createClaudePlan, readAuthStatus, MODEL, SIGNED_OUT_REST_MS };

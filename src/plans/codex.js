@@ -14,6 +14,7 @@ const { track } = require('../children');
 const fs = require('fs');
 const path = require('path');
 const { killTree } = require('../claude-pool');
+const { codexLookup } = require('./lookup');
 
 // The first Codex that confirms isolated mode (0.178.0 ignores it; checked on Linux, 2026-12-25).
 const OLDEST = '0.179.0';
@@ -239,6 +240,15 @@ function createCodexPlan({ finder, baseDir, env, log = () => {}, spawn = nodeSpa
     });
   }
 
+  // One search phrase, looked up in a process of its own (lookup.js). The server stays without tools.
+  async function lookup(query, { signal } = {}) {
+    const cliPath = await finder.path();
+    if (!cliPath) return { error: 'cli_missing' };
+    const cwd = path.join(baseDir, 'codex-cwd');
+    fs.mkdirSync(cwd, { recursive: true });
+    return codexLookup({ cliPath, cwd, env: env(), query, signal, spawn });
+  }
+
   async function status() {
     if (!(await finder.path())) return { installed: false, signedIn: false };
     try {
@@ -282,7 +292,7 @@ function createCodexPlan({ finder, baseDir, env, log = () => {}, spawn = nodeSpa
     else if (starting) starting.then((s) => s.kill('aborted', ''), () => {});
   }
 
-  return { id: 'codex', status, ask, warm, signIn, close };
+  return { id: 'codex', status, ask, lookup, warm, signIn, close };
 }
 
 module.exports = { createCodexPlan, classify, pickModel, pickEffort, resetTime };
