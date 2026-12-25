@@ -719,13 +719,15 @@ function nothingGoingOn() {
   if (!win || win.isDestroyed() || !win.isVisible()) return false;
   return !(state.capturing || state.busy || (guide && guide.active()) || (agent && agent.active()) || activeNudge || (assignment && assignment.showing()) || (tutor && tutor.showing()) || harness.active || selection || tour);
 }
+// No bubble, composer or answer beside the Knot right now.
+async function slotFree() {
+  try { return (await win.webContents.executeJavaScript('window.__knotSlotFree ? window.__knotSlotFree() : false')) === true; } catch (_) { return false; }
+}
 async function quietTick() {
   if (!nothingGoingOn()) return;
   // A bubble by the Knot takes the slot from whatever is there. Never from a
   // composer being typed in or an answer still being read.
-  let free = false;
-  try { free = await win.webContents.executeJavaScript('window.__knotSlotFree ? window.__knotSlotFree() : false'); } catch (_) { free = false; }
-  if (free !== true || !nothingGoingOn()) return;
+  if (!(await slotFree()) || !nothingGoingOn()) return;
   if (rtTryQuietMoment()) return;
   // Nothing to say first: a page a watch names, if it is in front, is read now.
   watchTick().catch((e) => console.log('[watch] ' + e.message));
@@ -816,7 +818,20 @@ function rtAfterWin() {
 }
 // What waits for the answer to be out of the way: the start-with-Windows offer,
 // then a milestone ("That is 50 things I have done for you").
-function rtTryAfterWin() {
+// A bubble takes the slot from whatever is there, so with an answer still up it waits until that is closed
+// or gone (seen on a Mac 2026-12-25: a looked-up answer was replaced after 6 seconds).
+let rtWinTimer = null;
+async function rtTryAfterWin() {
+  clearTimeout(rtWinTimer);
+  if (!rtAutostartPending && !rtMilestonePending) return;
+  if (!(await slotFree())) {
+    clearTimeout(rtWinTimer);
+    rtWinTimer = setTimeout(rtTryAfterWin, 6000); if (rtWinTimer.unref) rtWinTimer.unref();
+    return;
+  }
+  rtShowAfterWin();
+}
+function rtShowAfterWin() {
   if (rtTryAutostart()) return true;
   if (!rtMilestonePending || rtAutostartPending || !rtFree()) return false;
   const n = rtMilestonePending; rtMilestonePending = 0;
@@ -4517,7 +4532,7 @@ function tutorFromWords(text, source, heardAt) {
   noteAsk();
   const reads = ['check', 'help', 'nextproblem'].includes(w.act);
   if (reads) { releaseAssignmentSelection(); sayAck('reading', source, heardAt); }
-  if (w.act === 'check') t.check(); else if (w.act === 'reopen') t.reopen(); else if (w.act === 'ask') t.ask(w.text);
+  if (w.act === 'check') t.check(w.text || ''); else if (w.act === 'reopen') t.reopen(); else if (w.act === 'ask') t.ask(w.text);
   else if (w.act === 'help') { if (wantsAnswer(w.text)) t.help(w.text, { want: 'full' }); else t.help(w.text); }
   else if (w.act === 'full') tutorFull(); else t.action(w.act);
   restoreKnotStateAfterAssignment();
