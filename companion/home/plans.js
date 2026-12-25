@@ -22,7 +22,7 @@
       const retry = ['limit', 'failed', 'needs_update'].includes(p.state);
       const text = p.state === 'limit' ? 'Free usage is exhausted for now. Try again later.' :
         (p.message || (p.state === 'installed' ? 'OpenCode is installed. I’ll check the connection.' :
-          'I’ll download OpenCode for Just Click (65 MB) and test it. No sign-in. Free models change and have limits.'));
+          'Recommended if you want a free option without an account. I’ll download OpenCode for Just Click (65 MB) and test it. Free models change and have limits.'));
       return { word: retry ? 'Not ready' : p.state === 'installed' ? 'Installed' : 'Free', tone: retry ? 'warn' : '',
         text: text + ' ' + sentTo(p), buttons: [b('setup', retry ? 'Try again' : 'Set up and use OpenCode', true), ...switchTo] };
     }

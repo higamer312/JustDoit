@@ -238,14 +238,14 @@ function card(step, info = {}) {
   if (step === STEP.sharing) return Object.assign(base, { kind: 'sharing', title: 'On a call or a recording', body: 'Off, people on your call see me too. On, I am invisible in screen shares and recordings, so only you see me.', spoken: 'On a call, I can stay out of the picture. Your choice.', toggle: sharingToggle(caps), note: caps.captureForcedOff ? 'Turned off for this session by its settings.' : '', status: '', actions: continueActions(false) });
   if (step === STEP.ai) {
     if (caps.freeSetup && (!caps.cli || caps.plan !== 'opencode')) return Object.assign(base, {
-      kind: 'ai', title: caps.cli ? 'Choose how I answer' : 'Start free with OpenCode',
-      body: (caps.cli ? PLANS[caps.plan].name + ' is available. ' : '') +
-        'For free setup, I’ll download OpenCode (65 MB) and test it. No sign-in. Free models change and have limits. Your questions and screenshots go to the provider you choose. ' + SETUP_NOTICE,
+      kind: 'ai', title: 'Choose how I answer',
+      body: (caps.cli ? PLANS[caps.plan].name + ' is available. ' : 'Use Claude Code or ChatGPT Codex with your plan. ') +
+        'Want a free option with no account? I recommend OpenCode. If you choose it, I’ll download it (65 MB) and test it. Free models change and have limits. Your questions and screenshots go to the provider you choose. ' + SETUP_NOTICE,
       spoken: 'I answer with your own AI plan. There is no key to paste.', status: '',
       actions: [
         ...(caps.cli ? [{ id: 'tour-test-ai', label: 'Test it' }] : []),
-        { id: 'tour-free', label: 'Set up OpenCode', primary: !caps.cli },
-        { id: 'tour-pick-plan', label: 'Other plans' },
+        { id: 'tour-free', label: 'Set up OpenCode' },
+        { id: 'tour-pick-plan', label: 'Claude or ChatGPT' },
         { id: 'tour-next', label: caps.cli ? 'Continue' : 'Later', primary: !!caps.cli }
       ]
     });

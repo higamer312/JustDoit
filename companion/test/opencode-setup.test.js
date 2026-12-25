@@ -59,7 +59,10 @@ test('the Mac tour offers explicit setup with disclosure, Settings offers cancel
   const caps = { mac: true, freeSetup: true };
   assert.equal(Tour.firstStep(caps), Tour.STEP.ai);
   const card = Tour.card(Tour.STEP.ai, { caps });
-  assert.equal(card.actions[0].id, 'tour-free');
+  assert.match(card.body, /free option with no account/);
+  assert.deepEqual(card.actions.map(a => a.id), ['tour-free', 'tour-pick-plan', 'tour-next']);
+  assert.equal(card.actions.some(a => a.primary), false);
+  assert.match(card.actions[1].label, /Claude or ChatGPT/);
   assert.match(card.body, /screenshots/);
   assert.match(card.body, /AI can be wrong/);
   const paid = Tour.card(Tour.STEP.ai, { caps: { ...caps, cli: true, plan: 'codex' } });
