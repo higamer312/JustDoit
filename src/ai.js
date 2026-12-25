@@ -124,7 +124,9 @@ async function inTerminal(id, what, openPath) {
 // answer at once in whichever plan is giving it.
 const running = new Set();
 let enabled = true;
+let stops = 0;
 function stopAll() {
+  stops++;
   const stopped = running.size;
   for (const ctl of [...running]) ctl.abort();
   return stopped;
@@ -145,9 +147,12 @@ function shutdown() {
 // Get the plan ready for the next question while the person is still talking.
 async function warm(opts = {}) {
   if (!enabled) return false;
+  const born = stops, wanted = () => enabled && born === stops;
   const id = await currentPlan();
-  if (!id || !enabled) return false;
-  return plan(id).warm({ ...opts, still: () => enabled });
+  if (!id || !wanted()) return false;
+  // wanted: nothing is started for a question that was stopped. still: only Off ends what is
+  // already up, because the question after a stop may be using it.
+  return plan(id).warm({ ...opts, wanted, still: () => enabled });
 }
 
 // opts.model:   'quick' or 'careful'; each plan has its own model for them.

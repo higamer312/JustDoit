@@ -305,7 +305,9 @@ function createReflexProbe({ hands, apps, selfPid = -1 }) {
 // presses nothing while the person holds a key. So "you were using the keyboard" is waited out:
 // tried again every quarter second for up to three seconds, then given up.
 const HELD_TRIES = 12, HELD_WAIT_MS = 250;
-function createReflexHands({ hands, selfPid = -1, onNoAccess, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = () => {} }) {
+// stopCount goes up with every Stop: keys still waiting for the person's hands to leave the
+// keyboard, or for the look at the front window, are then not pressed.
+function createReflexHands({ hands, selfPid = -1, onNoAccess, stopCount = () => 0, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = () => {} }) {
   async function front() { try { const f = await hands.request('fg', { ignorePid: selfPid }, 1500); return f && f.ok !== false && f.pid ? f : null; } catch (_) { return null; } }
   // The sidecar (src/win/probe.js) rejects with the helper's own words whenever an answer carries
   // an error, so "Accessibility is off" and "you were using the keyboard" arrive here as thrown
@@ -319,24 +321,27 @@ function createReflexHands({ hands, selfPid = -1, onNoAccess, sleep = (ms) => ne
       return { ok: false, error: m };
     }
   }
-  async function send(op, params, ms) {
+  async function send(op, params, ms, born) {
+    const stopped = () => born !== stopCount();
+    if (stopped()) return { ok: false, error: 'stopped' };
     let r = await once(op, params, ms);
-    for (let i = 0; i < HELD_TRIES && r && r.stopped === 'person'; i++) { await sleep(HELD_WAIT_MS); r = await once(op, params, ms); }
+    for (let i = 0; i < HELD_TRIES && r && r.stopped === 'person'; i++) { await sleep(HELD_WAIT_MS); if (stopped()) return { ok: false, error: 'stopped' }; r = await once(op, params, ms); }
     if (r && r.trusted === false && r.ok === false) { log('quick command not done: Accessibility is off'); if (onNoAccess) { try { onNoAccess(); } catch (_) { /* a card, never a failure */ } } return Object.assign({}, r, { refused: 'accessibility' }); }
     if (r && r.ok === false && r.error) log('quick command not done: ' + String(r.error).slice(0, 140));
     return r;
   }
   return {
     async request(op, params, ms) {
+      const born = stopCount();
       if (op === 'ping') return hands.request('ping', {}, ms);
       if (op === 'win.activate') return hands.request('win.activate', Object.assign({ selfPid }, params || {}), ms);
-      if (op === 'keys.text') { const fg = await front(); return send('keys.text', Object.assign({}, params || {}, { selfPid }, fg ? { pid: fg.pid } : {}), ms); }
+      if (op === 'keys.text') { const fg = await front(); return send('keys.text', Object.assign({}, params || {}, { selfPid }, fg ? { pid: fg.pid } : {}), ms, born); }
       if (op === 'keys.chord' || op === 'keys.press') {
         const fg = await front();
         const to = reflexChord(params && params.keys, fg);
         // The volume and play keys go to the system, not to an app.
         const target = to.op === 'keys.media' ? {} : Object.assign({ selfPid }, fg ? { pid: fg.pid } : {});
-        return send(to.op, Object.assign({}, to.params, target), ms);
+        return send(to.op, Object.assign({}, to.params, target), ms, born);
       }
       return Promise.reject(new Error(op + ' is not on a Mac'));
     },

@@ -34,6 +34,7 @@ function rig({ settings = { dictation: true }, helper = true, trusted = true, ta
     getParakeet: () => ({ warm: noop, wanted: () => false }), getListener: () => ({ whole: async () => heard }), getRetention: () => ({ dictationKnown: noop }),
     send: (c, d) => sent.push([c, d]), flash: (t) => flashes.push(t), routeLog: noop, noteEngaged: noop, restoreKnotState: noop, rms16: () => 500, pcmToWav: noop, tourDictated: noop,
   };
+  g.stopCheck = () => { const born = g.stopSeq; return () => born !== g.stopSeq || !g.isOn(); };
   const api = vm.runInNewContext(block + '\n;({ dict, registerMacDictation, macDictationSwitched, dictStop, dictationCan, dictationOn, dictKeyWords })', g);
   const speak = () => { api.dict.chunks.push(Buffer.alloc(32000)); };
   return { ...api, g, keys, sent, flashes, typed, watches, speak, settings };
