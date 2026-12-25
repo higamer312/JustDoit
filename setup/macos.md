@@ -51,7 +51,7 @@ Hold **Control+Option+Space**, ask something about what is on your screen, and l
 | Turn it off | Menu bar icon, **Turn off** |
 | Quit | Menu bar icon, **Quit** |
 
-Before a test in LockDown Browser, or any test that does not allow help, turn it off or quit it first.
+Just Click closes by itself when LockDown Browser opens, and stays closed until you open it again. The switch is in **Settings**, **What Pip can do**, **Close for LockDown Browser**, and it starts on. Before any other test that does not allow help, turn Just Click off or quit it first.
 
 ## When something is stuck
 

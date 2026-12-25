@@ -75,6 +75,8 @@ const DEFAULTS = {
   // the screen underlines, circles and frames what it is talking about, on the
   // words and controls Windows itself reports. Off, answers are words only.
   drawOnScreen: true,
+  // Close when LockDown Browser opens (src/win/examguard.js).
+  examShutoff: true,
   // The diary (companion/src/diary.js, 2026-11-27): what the person asked and
   // what the Knot did for them, kept on this computer only, so it can pick up
   // where they left off and notice a routine. Off, nothing is written; what is

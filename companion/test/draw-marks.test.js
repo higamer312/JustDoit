@@ -358,7 +358,7 @@ test('the overlay is wired for marks: the channels, the script, the layer that n
   assert.match(read('home/home.js'), /'draw-on-screen':\['drawOnScreen',e=>e\.checked\]/);
   assert.match(fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'main-companion.js'), 'utf8'), /if \(typeof patch\.drawOnScreen === 'boolean'\) clean\.drawOnScreen = patch\.drawOnScreen;/);
   const main = read('index.js');
-  assert.match(main, /drawOn: \(\) => process\.platform === 'win32' && process\.env\.NUS_DRAW !== '0' && store\.getSettings\(\)\.drawOnScreen !== false,/);
+  assert.match(main, /drawOn: \(\) => \(process\.platform === 'win32' \|\| eyesReady\(\)\) && process\.env\.NUS_DRAW !== '0' && store\.getSettings\(\)\.drawOnScreen !== false,/);
   // The scripted brain for a live check exists only in a dev run.
   assert.match(main, /function drawFakeBrain\(\) \{\n\s+if \(app\.isPackaged \|\| !process\.env\.NUS_DRAW_FAKE_REPLY\) return null;/);
   // The probe and the script both hand back where each word is.

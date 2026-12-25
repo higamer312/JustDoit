@@ -53,8 +53,6 @@ const routinesFile = path.join(userData, 'reflex-routines.json');
 const notesFile = path.join(userData, 'companion', 'notes.md');
 const homeFile = path.join(__dirname, '..', 'companion', 'home', 'index.html');
 const SMOKE = process.argv.includes('--smoke');
-// The exam guard looks for the Windows LockDown Browser; the Mac one is build 4 of the plan.
-const WINDOWS = process.platform === 'win32';
 const ALLOWED_EXTERNAL = new Set(['https://code.claude.com/docs/en/setup', 'https://github.com/higamer312/JustDoit', 'https://github.com/potlakai/nus-companion']);
 function send(channel, value) { if (home && !home.isDestroyed()) home.webContents.send(channel, value); }
 // Packaged: the version electron-builder stamped. A dev run reports Electron's
@@ -110,6 +108,8 @@ function settingsPatch(patch) {
   for (const key of ['openMic', 'persistTranscripts', 'saveAudio', 'speakReplies', 'smart', 'proactive', 'hideFromCapture', 'sounds', 'focusGuard', 'tasks', 'hands', 'knotIsland']) if (typeof patch[key] === 'boolean') clean[key] = patch[key];
   // Draw on the screen (0.1.38): answers about the screen mark what they talk about.
   if (typeof patch.drawOnScreen === 'boolean') clean.drawOnScreen = patch.drawOnScreen;
+  // Close when LockDown Browser opens (companion/src/win/examguard.js): on unless the person turns it off.
+  if (typeof patch.examShutoff === 'boolean') clean.examShutoff = patch.examShutoff;
   // The greeting: on or off, said out loud or only shown, and how long after the person is back.
   for (const key of ['morningGreeting', 'greetingSpoken']) if (typeof patch[key] === 'boolean') clean[key] = patch[key];
   if ([0, 120, 180].includes(patch.greetingDelay)) clean.greetingDelay = patch.greetingDelay;
@@ -315,7 +315,7 @@ function standDown(name) {
   dialog.showMessageBox({ type: 'info', buttons: ['OK'], ...EXAM_MESSAGE }).then(() => app.quit(), () => app.quit());
   setTimeout(() => app.quit(), 8000);
 }
-const examGuard = createExamGuard({ onExam: standDown });
+const examGuard = createExamGuard({ onExam: standDown, enabled: () => store.getSettings().examShutoff !== false });
 app.on('before-quit', event => { if (companion?.isCapturing()) companion.setCapturing(false); guardQuit(event); });
 // Quitting ends every Claude Code process this app started, a running answer included.
 app.on('will-quit', () => {
@@ -337,7 +337,7 @@ app.whenReady().then(async () => {
       if (st.installed && st.voice !== 'system') { const t0 = Date.now(); global.__nusVoice.warm().then(() => console.log('[voice] loaded ' + (Date.now() - t0) + ' ms after start, ready ' + global.__nusVoice.status().ready)); }
     } catch (e) { console.log('[voice] at start: ' + e.message); }
   }
-  if (WINDOWS) examGuard.watch();
+  examGuard.watch();
   const database = await open(path.join(userData, 'data'));
   databaseReady = true;
   sttLocal.init({ userData });

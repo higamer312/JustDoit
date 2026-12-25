@@ -21,10 +21,11 @@ const HELPER = 'nus-hands';
 const ACCESS_URL = 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility';
 
 // The helper in the app (Resources/hands/nus-hands) or, from a source checkout, vendor/hands-mac.
-function helperPath({ resourcesPath, appRoot, fsImpl = fs } = {}) {
+// Pip's eyes (src/eyes/mac.js) is a second helper, found the same way under its own names.
+function helperPath({ resourcesPath, appRoot, fsImpl = fs, name = HELPER, folder = 'hands', vendor = 'hands-mac' } = {}) {
   const candidates = [];
-  if (resourcesPath) candidates.push(path.join(resourcesPath, 'hands', HELPER));
-  if (appRoot) candidates.push(path.join(appRoot, 'vendor', 'hands-mac', HELPER));
+  if (resourcesPath) candidates.push(path.join(resourcesPath, folder, name));
+  if (appRoot) candidates.push(path.join(appRoot, 'vendor', vendor, name));
   for (const p of candidates) { try { if (fsImpl.existsSync(p)) return p; } catch (_) { /* next */ } }
   return null;
 }
@@ -33,22 +34,22 @@ function helperPath({ resourcesPath, appRoot, fsImpl = fs } = {}) {
 // unnotarized helper even after the person allowed the app. As with whisper (src/whisper-server.js
 // runnableCopy), the helper runs from a copy in the app's own data folder, which carries no flag.
 // macOS still counts it as Nus Companion's (it is started by the app), for Accessibility too.
-function runnableHelper(bin, userData, { platform = process.platform, fsImpl = fs, log = () => {} } = {}) {
+function runnableHelper(bin, userData, { platform = process.platform, fsImpl = fs, log = () => {}, name = HELPER } = {}) {
   if (platform !== 'darwin' || !bin || !userData) return bin;
   try {
     const st = fsImpl.statSync(bin);
-    const stamp = crypto.createHash('sha1').update(HELPER + '-' + st.size + '-' + Math.round(Number(st.mtimeMs) || 0)).digest('hex').slice(0, 12);
+    const stamp = crypto.createHash('sha1').update(name + '-' + st.size + '-' + Math.round(Number(st.mtimeMs) || 0)).digest('hex').slice(0, 12);
     const dir = path.join(userData, 'hands-bin', stamp);
-    const to = path.join(dir, HELPER);
+    const to = path.join(dir, name);
     if (fsImpl.existsSync(to) && fsImpl.statSync(to).size === st.size) return to;
     fsImpl.mkdirSync(dir, { recursive: true });
     fsImpl.copyFileSync(bin, to + '.part');
     fsImpl.chmodSync(to + '.part', 0o755);
     fsImpl.renameSync(to + '.part', to);
-    log('copied the Hands helper to the data folder');
+    log('copied the ' + name + ' helper to the data folder');
     return to;
   } catch (e) {
-    log('could not copy the Hands helper, running it from the app: ' + (e && e.message));
+    log('could not copy the ' + name + ' helper, running it from the app: ' + (e && e.message));
     return bin;
   }
 }

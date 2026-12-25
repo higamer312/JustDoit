@@ -18,7 +18,8 @@ const FRESH_MS = 1500;
 const MAX_AGE_MS = 4000;
 const REKICK_MS = 2000;
 
-function createSnapshotter({ probe, capture, selfPid, now, log }) {
+// front(): the window in front where there is no probe to ask (a Mac, src/eyes/mac.js).
+function createSnapshotter({ probe, front, capture, selfPid, now, log }) {
   const clock = now || (() => Date.now());
   const say = log || (() => {});
   let snap = null;       // { at, fg, cap, list }
@@ -28,9 +29,9 @@ function createSnapshotter({ probe, capture, selfPid, now, log }) {
 
   async function foreground() {
     const p = live();
-    if (!p) return null;
+    if (!p && !front) return null;
     let fg = null;
-    try { fg = await p.request('fg', { ignorePid: selfPid }, 2500); } catch (e) { say('snapshot fg failed: ' + e.message); }
+    try { fg = !p ? await front() : await p.request('fg', { ignorePid: selfPid }, 2500); } catch (e) { say('snapshot fg failed: ' + e.message); }
     if (fg && fg.pid === selfPid) fg = null;
     return fg && fg.hwnd ? fg : null;
   }

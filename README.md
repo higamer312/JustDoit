@@ -27,8 +27,8 @@ Installing, the three Mac permissions, and what to do when something is stuck:
 | Quit | Menu bar icon, **Quit** |
 
 Off means off: no listening, no looking at the screen, no clicking and no questions to your plan until you
-turn it back on. Some tests, such as those in LockDown Browser, do not allow any helper: turn Just Click off
-or quit it before you start one.
+turn it back on. Just Click closes by itself when LockDown Browser opens (**Settings**, **What Pip can do**
+has the switch). Before any other test that does not allow help, turn it off or quit it first.
 
 ## What leaves your Mac
 
