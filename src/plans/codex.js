@@ -14,6 +14,8 @@ const fs = require('fs');
 const path = require('path');
 const { killTree } = require('../claude-pool');
 
+// The first Codex that confirms isolated mode (0.178.0 ignores it; checked on Linux, 2026-12-25).
+const OLDEST = '0.179.0';
 const FIRST_OUTPUT_MS = 45000;
 const TIMEOUT_MS = 180000;
 const REQUEST_MS = 20000;
@@ -62,8 +64,14 @@ function createCodexPlan({ finder, baseDir, env, log = () => {}, spawn = nodeSpa
   let starting = null;     // the promise of the one being started
   let idle = null;
 
+  // Which file is really behind the command, and when it was written: an update changes it.
+  function stampOf(cliPath) { try { const real = fs.realpathSync(cliPath), st = fs.statSync(real); return [real, st.ino, st.size, st.ctimeMs].join(' '); } catch { return ''; } }
+
   // -> a ready server, or throws { code, detail }.
   function ensure() {
+    // Codex was updated while the old one was running: the old one must not keep answering.
+    const now = server && !server.turns.size && !server.logins.size ? stampOf(server.cliPath) : '';
+    if (now && now !== server.stamp) { log('codex changed on disk, started again'); server.kill('cli_failed', 'updated'); }
     if (server) return Promise.resolve(server);
     if (!starting) starting = start().finally(() => { starting = null; });
     return starting;
@@ -76,9 +84,10 @@ function createCodexPlan({ finder, baseDir, env, log = () => {}, spawn = nodeSpa
     if (!cliPath) throw fail('cli_missing');
     const cwd = path.join(baseDir, 'codex-cwd');
     fs.mkdirSync(cwd, { recursive: true });
+    const stamp = stampOf(cliPath);
     const shim = /\.(cmd|bat)$/i.test(cliPath);
     const child = spawn(shim ? 'cmd.exe' : cliPath, [...(shim ? ['/c', cliPath] : []), 'app-server'], { cwd, env: env(), windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
-    const s = { child, cwd, next: 0, waiting: new Map(), turns: new Map(), logins: new Map(), models: null, dead: false, stderr: '' };
+    const s = { child, cwd, cliPath, stamp, version: '', next: 0, waiting: new Map(), turns: new Map(), logins: new Map(), models: null, dead: false, stderr: '' };
     const die = (code, detail) => {
       if (s.dead) return;
       s.dead = true;
@@ -110,12 +119,13 @@ function createCodexPlan({ finder, baseDir, env, log = () => {}, spawn = nodeSpa
       for (const line of lines) { let m; try { m = JSON.parse(line); } catch { continue; } receive(s, m); }
     });
     try {
-      await s.call('initialize', { clientInfo: { name: 'just_click', title: 'Just Click', version }, capabilities: { experimentalApi: true } });
+      const hello = await s.call('initialize', { clientInfo: { name: 'just_click', title: 'Just Click', version }, capabilities: { experimentalApi: true } });
+      s.version = (/\/(\d+\.\d+\.\d+\S*)/.exec(String(hello.userAgent || '')) || [])[1] || '';
       child.stdin.write('{"method":"initialized"}\n');
     } catch (e) { s.kill(e.code || 'cli_failed', e.detail); throw e; }
     server = s;
     rest();
-    log('codex started');
+    log('codex ' + (s.version || '(version not given)') + ' started from ' + cliPath);
     return s;
   }
 
@@ -190,7 +200,7 @@ function createCodexPlan({ finder, baseDir, env, log = () => {}, spawn = nodeSpa
           baseInstructions: o.system || 'Answer the person in plain words.', developerInstructions: FORMAT_RULE,
         });
         const id = made.thread && made.thread.id;
-        if (made.isolatedDynamicTools !== true || !id) { end({ error: 'cli_unsupported', detail: 'Codex did not confirm its isolated mode' }); if (id) s.call('thread/unsubscribe', { threadId: id }).catch(() => {}); return; }
+        if (made.isolatedDynamicTools !== true || !id) { end({ error: 'cli_unsupported', detail: 'Codex ' + (s.version || 'of an unknown version') + ' did not confirm its isolated mode (' + OLDEST + ' or newer does)' }); if (!s.turns.size) s.kill('cli_unsupported', 'too old'); else if (id) s.call('thread/unsubscribe', { threadId: id }).catch(() => {}); return; }
         if (done) { s.call('thread/unsubscribe', { threadId: id }).catch(() => {}); return; }
         threadId = id;
         s.turns.set(threadId, { end, event });

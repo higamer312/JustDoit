@@ -75,7 +75,32 @@ test('codex: one that does not confirm the isolated mode is never asked anything
     const got = await r.plan.ask('Hi', { image: IMAGE });
     assert.equal(got.error, 'cli_unsupported');
     assert.ok(!r.log().some((x) => x.method === 'turn/start'), 'the screenshot was not sent');
+    assert.match(got.detail, /Codex 0\.178\.0 .*0\.179\.0 or newer/, 'the log says which version it was');
+    await later(200);
+    assert.equal(alive(r.pids[0]), false, 'the old one is not kept for the next question');
   } finally { r.plan.close(); }
+});
+
+test('codex: updated while the app is open, the new one answers without a restart', { skip: SKIP }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jc-codex-')), cmd = path.join(dir, 'codex');
+  const put = (v) => { const f = path.join(dir, v); fs.copyFileSync(path.join(__dirname, 'fake-codex.js'), f + '.js'); fs.rmSync(cmd, { force: true }); fs.symlinkSync(f + '.js', cmd); };
+  put('one');
+  const pids = [], said = [];
+  const plan = createCodexPlan({ baseDir: dir, finder: { path: async () => cmd, forget() {} }, log: (m) => said.push(m),
+    env: () => ({ ...process.env, FAKE: '{}', LOG: path.join(dir, 'log') }),
+    spawn: (c, args, o) => { const p = spawn(process.execPath, [c, ...args], o); pids.push(p.pid); return p; } });
+  try {
+    assert.ok((await plan.ask('Hi')).text);
+    fs.rmSync(cmd);
+    assert.ok((await plan.ask('Half way through an update')).text, 'the running one still answers');
+    assert.equal(pids.length, 1);
+    put('two');
+    assert.ok((await plan.ask('Hi again')).text);
+    assert.equal(pids.length, 2, 'the new file was started');
+    await later(200);
+    assert.equal(alive(pids[0]), false, 'the old one is gone');
+    assert.match(said[0], /^codex 0\.180\.0 started from /);
+  } finally { plan.close(); }
 });
 
 test('codex: a command, a used-up plan and a stop it ignores', { skip: SKIP }, async () => {

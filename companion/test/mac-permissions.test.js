@@ -98,7 +98,7 @@ test('main: Allow asks macOS, or opens the right pane of System Settings; the ca
   const ask = main.slice(main.indexOf('async function tourPermAsk(which)'), main.indexOf('function tourPermsRestart()'));
   assert.match(ask, /if \(which === 'microphone' && before === 'not-determined'\) \{\s*try \{ await require\('electron'\)\.systemPreferences\.askForMediaAccess\('microphone'\);/);
   assert.match(ask, /desktopCapturer\.getSources\(\{ types: \['screen'\], thumbnailSize: \{ width: 1, height: 1 \} \}\)/, 'looking once puts Just Click in the Screen Recording list');
-  assert.match(ask, /if \(macPermStatus\(\)\[which\] !== 'granted'\) shell\.openExternal\(PERM_PANES\[which\]\)/);
+  assert.match(ask, /if \(tourPermStatus\(T\)\[which\] !== 'granted'\) shell\.openExternal\(PERM_PANES\[which\]\)/);
   assert.match(main, /T\.permsTimer = setInterval\(\(\) => \{\s*if \(tour !== T \|\| !T\.perms\) \{ clearInterval\(T\.permsTimer\); return; \}/, 'live, and only while the card is up');
   assert.match(main, /\}, 1000\);/);
   assert.match(main, /if \(action === 'tour-perm-screen' && tour\.perms\)/);
@@ -109,6 +109,23 @@ test('main: Allow asks macOS, or opens the right pane of System Settings; the ca
   assert.match(main, /st\.accessibility = !macHelperPath\(\) \? 'unavailable'/);
   assert.match(main, /if \(action === 'tour-perm-restart' && tour\.perms\) \{ tourPermsRestart\(\); return; \}/);
   assert.match(main, /function tourEnd\(reason\) \{\s*if \(!tour\) return;\s*if \(tour\.perms\) tourPermsStop\(\);/, 'a skipped tour leaves no timer');
+});
+
+test('main: a screen switch turned on while Just Click runs is seen, so the card offers the restart', async () => {
+  const main = read('companion/index.js'), { screenAccess } = require('../src/eyes/mac');
+  const look = main.slice(main.indexOf('async function macScreenLook(T)'), main.indexOf('function tourPermsView(T)'));
+  assert.match(look, /!\(T\.permsAsked\.screen \|\| T\.permsBefore\.screen\)/, 'only after an Allow');
+  assert.match(look, /if \(T\.screenOn\) st\.screen = 'granted'/);
+  assert.match(main, /const st = tourPermStatus\(T\), at = T\.permsAtStart/, 'the card and its Restart button read it');
+  assert.match(main, /if \(tour !== T \|\| !T\.perms\) \{ clearInterval\(T\.permsTimer\); return; \}\s*macScreenLook\(T\)/, 'while the card is up');
+  const answers = (err, out) => screenAccess('/x', { execFile: (exe, args, o, cb) => { assert.deepEqual(args, ['--screen-access']); assert.ok(o.timeout); cb(err, out); } });
+  assert.equal(await answers(null, 'on\n'), 'on');
+  assert.equal(await answers(null, 'off\n'), 'off');
+  assert.equal(await answers(null, '{"ev":"ready"}'), '', 'an older helper is no answer');
+  assert.equal(await answers(new Error('gone'), 'on\n'), '');
+  const swift = read('companion/src/mac/nus-eyes/main.swift');
+  assert.ok(swift.indexOf('"--screen-access"') < swift.indexOf('emit(["ev": "ready"'), 'it answers and ends before anything else starts');
+  assert.doesNotMatch(swift, /CGRequestScreenCaptureAccess/, 'it never asks');
 });
 
 test('restart: the tour carries on at the next launch, and the tray opens the card any time', () => {
@@ -158,7 +175,7 @@ test('the review\'s tour fixes: reopened from Home, Not now, the tray card, a la
   assert.match(main, /function tourStart\(from\) \{\s*\/\/[^\n]*\n\s*if \(tour && tour\.permsOnly\) tourPermsClose\(\);\s*\/\/[^\n]*\n\s*if \(tour && tour\.perms\) \{ tourPermsCard\(tour\.permsSame\); return; \}/, 'Home\'s Show the tour with the card up: the card again, with its timer and flags');
   assert.match(main, /function tourLater\(\) \{\s*if \(!tour\) return;\s*tourPermsStop\(\);/, 'Not now leaves no timer and no tour picked up at the next launch');
   assert.match(main, /const real = !!tour && !tour\.permsOnly;[^\n]*\n\s*return \{ show: Tour\.shouldShow\(p\), done: p\.tour_done === true, running: real, step: real \? tour\.step : 0, of: Tour\.OF \};/, 'the tray card is not a running tour');
-  assert.match(main, /if \(tour !== T \|\| !T\.perms\) return;[^\n]*\n\s*if \(macPermStatus\(\)\[which\] !== 'granted'\) shell\.openExternal/, 'a late answer from macOS never lands on the next card');
+  assert.match(main, /if \(tour !== T \|\| !T\.perms\) return;[^\n]*\n\s*if \(tourPermStatus\(T\)\[which\] !== 'granted'\) shell\.openExternal/, 'a late answer from macOS never lands on the next card');
 });
 
 // The lag walk is a developer script that the public copy of the source leaves out, so this part is

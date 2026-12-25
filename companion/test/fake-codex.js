@@ -10,7 +10,7 @@ let turns = 0;
 require('readline').createInterface({ input: process.stdin }).on('line', (line) => {
   const m = JSON.parse(line), p = m.params || {}, ok = (result) => say({ id: m.id, result });
   fs.appendFileSync(process.env.LOG, line + '\n');
-  if (m.method === 'initialize') ok({});
+  if (m.method === 'initialize') ok({ userAgent: 'just_click/' + (how.old ? '0.178.0' : '0.180.0') + ' (Mac OS 26.6.2; arm64)' });
   else if (m.method === 'account/read') ok({ account: how.account === undefined ? { type: 'chatgpt', email: null, planType: 'plus' } : how.account });
   else if (m.method === 'account/rateLimits/read') ok({ rateLimits: { primary: { usedPercent: 100, resetsAt: 1900000000 }, secondary: { usedPercent: 40, resetsAt: 1990000000 } } });
   else if (m.method === 'account/login/start') { ok({ type: 'chatgpt', loginId: 'L', authUrl: how.authUrl || 'https://auth.openai.com/oauth' }); if (how.login) setTimeout(() => say({ method: 'account/login/completed', params: { loginId: 'L', success: true } }), 20); }

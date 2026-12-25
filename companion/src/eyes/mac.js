@@ -17,6 +17,12 @@ const { createProbe } = require('../win/probe');
 const HELPER = 'nus-eyes';
 const FG_MS = 2500;
 
+// Whether the Screen Recording switch is on now, from a fresh process: 'on', 'off' or '' (no answer).
+function screenAccess(exe, { execFile = require('child_process').execFile } = {}) {
+  return new Promise((resolve) => {
+    execFile(exe, ['--screen-access'], { timeout: 3000 }, (err, out) => { const word = String(out || '').trim(); resolve(!err && /^(on|off)$/.test(word) ? word : ''); });
+  });
+}
 function eyesPath(opts) { return Mac.helperPath(Object.assign({ name: HELPER, folder: 'eyes', vendor: 'eyes-mac' }, opts)); }
 
 // The display a rect (points) is mostly on, or null.
@@ -75,4 +81,4 @@ function createEyes({ exe, displays, selfPid = -1, log = () => {}, probe = creat
   };
 }
 
-module.exports = { HELPER, eyesPath, createEyes, displayOf, toScreenPixels };
+module.exports = { HELPER, eyesPath, screenAccess, createEyes, displayOf, toScreenPixels };

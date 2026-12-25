@@ -24,6 +24,14 @@ import AppKit
 import ImageIO
 import Vision
 
+// `nus-eyes --screen-access`: is Just Click's Screen Recording switch on, right now? Prints on or off
+// and ends; it looks at nothing and never asks. A running app keeps the answer it started with, so
+// the setup card asks a fresh process (companion/index.js macScreenLook).
+if CommandLine.arguments.contains("--screen-access") {
+  print(CGPreflightScreenCaptureAccess() ? "on" : "off")
+  exit(0)
+}
+
 let EYES_VERSION = 1
 let helperPid = Int(getpid())
 let WATCH_SECONDS = 0.12

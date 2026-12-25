@@ -5640,8 +5640,22 @@ function macScreenReset() {
     });
   });
 }
+// macOS tells a running app the screen answer it had at launch, so a switch turned on after that looks
+// off until a restart, and the card kept saying Open Settings (first run on a Mac, 2026-12-25). A
+// fresh helper process gets today's answer. Asked only while the card is up and after an Allow.
+async function macScreenLook(T) {
+  if (T.screenLooking || T.screenOn || !(T.permsAsked.screen || T.permsBefore.screen) || macPermStatus().screen === 'granted') return;
+  const bin = Eyes.eyesPath({ resourcesPath: process.resourcesPath, appRoot: path.join(__dirname, '..') });
+  if (!bin) return;
+  T.screenLooking = true;
+  const word = await Eyes.screenAccess(MacHands.runnableHelper(bin, app.getPath('userData'), { name: Eyes.HELPER }));
+  T.screenLooking = false;
+  if (word !== T.screenWord) { T.screenWord = word; routeLog('tour: the screen switch is ' + (word || 'not known')); }
+  T.screenOn = word === 'on';
+}
+function tourPermStatus(T) { const st = macPermStatus(); if (T.screenOn) st.screen = 'granted'; return st; }
 function tourPermsView(T) {
-  const st = macPermStatus(), at = T.permsAtStart || {};
+  const st = tourPermStatus(T), at = T.permsAtStart || {};
   return Tour.permsCard({ status: st, asked: T.permsAsked, last: T.permsLast, askedBefore: T.permsBefore || {}, grantedNow: { screen: at.screen !== 'granted' && st.screen === 'granted' } });
 }
 // same: after the card, the card the tour was on comes back (a start from Home, or from the tray mid-tour).
@@ -5670,6 +5684,7 @@ function tourPermsCard(same) {
   let last = '';
   T.permsTimer = setInterval(() => {
     if (tour !== T || !T.perms) { clearInterval(T.permsTimer); return; }
+    macScreenLook(T).catch(() => { T.screenLooking = false; });
     const c = tourPermsView(T), key = JSON.stringify([c.rows, c.status]);
     if (key === last) return;
     last = key;
@@ -5690,7 +5705,7 @@ async function tourPermAsk(which) {
   T.permsBusy = T.permsBusy || {};
   if (T.permsBusy[which]) return;   // a second click while macOS is still asking
   T.permsBusy[which] = true;
-  const before = macPermStatus()[which];
+  const before = tourPermStatus(T)[which];
   routeLog('tour: permission ' + which + ' asked (' + before + ')');
   if (which === 'microphone' && before === 'not-determined') {
     try { await require('electron').systemPreferences.askForMediaAccess('microphone'); } catch (e) { routeLog('tour: microphone ask failed: ' + ((e && e.message) || String(e))); }
@@ -5705,7 +5720,7 @@ async function tourPermAsk(which) {
   T.permsBusy[which] = false;
   T.permsAsked[which] = true; T.permsLast = which;
   if (tour !== T || !T.perms) return;   // Continue was pressed while macOS asked: that card is gone
-  if (macPermStatus()[which] !== 'granted') shell.openExternal(PERM_PANES[which]).catch(() => {});
+  if (tourPermStatus(T)[which] !== 'granted') shell.openExternal(PERM_PANES[which]).catch(() => {});
   const c = tourPermsView(T);
   send('tour:update', { rows: c.rows, status: c.status, actions: c.actions });
 }

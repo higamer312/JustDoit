@@ -28,7 +28,7 @@ When Just Click first opens, Pip shows the first three on one card, with the ste
 | Accessibility | Clicking and typing, only when you ask Pip to do something for you | Pip still answers and points |
 | Automation (TextEdit) | The short hello on the first start | The hello is skipped |
 
-After you turn on the screen permission, macOS offers **Quit & Reopen**. Choose it.
+After you turn on the screen permission, macOS offers **Quit & Reopen**. Choose it. If you chose Later, press **Restart Just Click** on the setup card.
 
 ## 4. Pick what Pip runs on
 

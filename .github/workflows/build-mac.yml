@@ -85,6 +85,8 @@ jobs:
           codesign --force --sign - vendor/eyes-mac/nus-eyes
           lipo -archs vendor/eyes-mac/nus-eyes
           otool -L vendor/eyes-mac/nus-eyes
+          perl -e 'alarm 15; exec @ARGV' vendor/eyes-mac/nus-eyes --screen-access | tee eyes-access.txt
+          grep -qxE 'on|off' eyes-access.txt
 
       # The real reader on pictures of two homework pages: it must read them, tell the next problem
       # from the same one, and put a mark on the right words.
