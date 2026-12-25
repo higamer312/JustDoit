@@ -3251,9 +3251,10 @@ function handleFocusCommand(cmd, source) {
 }
 
 // Physical screen rect (from the probe) -> overlay window CSS-ish DIPs.
-function physRectToWindow(r) {
-  const a = screenPoints().screenToDip({ x: r.x, y: r.y });
-  const b = screenPoints().screenToDip({ x: r.x + r.w, y: r.y + r.h });
+// display: the one the rect was read from, when it is known (two displays' pixels overlap on a Mac).
+function physRectToWindow(r, display) {
+  const a = screenPoints().screenToDip({ x: r.x, y: r.y }, display);
+  const b = screenPoints().screenToDip({ x: r.x + r.w, y: r.y + r.h }, display);
   const wb = win.getBounds();
   return { x: a.x - wb.x, y: a.y - wb.y, w: Math.max(1, b.x - a.x), h: Math.max(1, b.y - a.y) };
 }
@@ -5006,7 +5007,11 @@ function getListener() {
       vocabulary: () => whisperVocabulary(),
       // The optional engine for finished sentences; nothing changes until it is on and loaded.
       finalEngine: getParakeet(),
-      onFinal: joinFinal
+      onFinal: (text, meta) => {
+        // Begun before a circle was opened: not a question about it, and no reason to end it.
+        if (meta && beforeCircle(meta.began)) { ptt.finals++; routeLog('said before the circle, dropped'); return; }
+        joinFinal(text, meta);
+      }
     });
   }
   return listener;
@@ -5326,6 +5331,7 @@ async function pttStop(reason) {
   console.log('[ptt] ' + (Date.now() - t0) + 'ms via ' + (res && res.provider || '?') + ': ' + (text ? JSON.stringify(text) : '(nothing)') + (reason ? ' [' + reason + ']' : ''));
   if (!text && res && res.error) routeLog('ptt: transcription failed via ' + (res.error.provider || '?') + ': ' + String(res.error.message || '').slice(0, 200));
   if (!text) { flash(res && res.error ? (IS_MAC ? MAC_STT_FAILED : 'Transcription failed: ' + String(res.error.message || '').slice(0, 200)) : 'I did not catch that.', 3500); restoreKnotState(); return; }
+  if (beforeCircle(keyUpAt)) { routeLog('said before the circle, dropped'); restoreKnotState(); return; }
   routeUtterance(text, 'voice');
 }
 
@@ -6504,8 +6510,9 @@ async function routeUtterance(text, source, heard, uttId, assignmentAlreadyCheck
   // "Good job", "thanks", "that was fast": one word back, no model. More words
   // after it ("thanks, now open Word") drop the small talk and route the rest.
   { const st = knotBusyWithSomething() ? null : smallTalk(text); if (st) { if (!st.rest) { sayShort(st.line, source, heardAt, 'small talk'); return; } routeLog('small talk dropped, rest "' + st.rest.slice(0, 80) + '"'); text = st.rest; } }
-  // Something is circled and waiting for its question: these words are it. "Stop" is still a stop,
-  // and once it is answered (or if nothing was drawn yet) the circle goes and the words go their usual way.
+  // A circle is open: these words are its question, also when they are said while drawing. "Stop" is
+  // still a stop, and once it is answered the circle goes and the words go their usual way.
+  if (source !== 'typed' && beforeCircle(heardAt)) { routeLog('said before the circle, dropped'); return; }
   const sound = Boolean(earlyVoiceCommand(text));   // "voice mode off", "mute": not a question
   if (circleWaiting() && !sound) {
     if (saysStop(text)) stopEverything('voice'); else { routeLog('-> about the circle'); answerCircle(text, source || 'voice'); }
@@ -7343,8 +7350,9 @@ async function answerSelection(text) {
 let circleKeyAt = 0;
 const CIRCLE_PRIVATE = /password|passcode|card number|cvv|ssn|social security/i;
 function circleOpen() { return Boolean(selection && selection.circle); }
-// A question is wanted: words said or typed now are about the circle.
-function circleWaiting() { return circleOpen() && ['aiming', 'choosing', 'ready'].includes(selection.stage); }
+// Not asked yet: words said or typed now are about the circle.
+function circleWaiting() { return circleOpen() && selection.stage !== 'asked'; }
+function beforeCircle(at) { return Boolean(at && circleOpen() && at < selection.at); }
 async function circleStart() {
   if (!isOn() || !win || win.isDestroyed() || !win.isVisible()) return;
   const now = Date.now(), repeat = now - circleKeyAt < 700;
@@ -7356,7 +7364,10 @@ async function circleStart() {
   if (tour && (tour.stopPractice || tour.handsRunning || tour.settingUp)) return;
   if (guide && guide.active()) guide.dismiss('circle');
   guideDismiss('circle');
-  const sel = { circle: true, id: ++selectionGeneration, stage: 'opening', question: '', name: '', text: '' };
+  hushSpeech('circle');
+  // What was said up to now was not about the circle. The microphone stays on: they may talk while drawing.
+  clearTimeout(ptt.midTimer); ptt.midTimer = null; ptt.heldText = null; ptt.chunks = [];
+  const sel = { circle: true, at: now, id: ++selectionGeneration, stage: 'opening', question: '', name: '', text: '' };
   selection = sel;
   const stopped = stopCheck(), gone = () => stopped() || selection !== sel || !win || win.isDestroyed();
   armEsc();
@@ -7406,7 +7417,7 @@ async function circleDone(p) {
   if (stopped() || selection !== sel || !win || win.isDestroyed()) return;
   const d = sel.capture.display.bounds;
   const hit = Circle.aim({ points, tap: p.tap === true, ocr: sel.ocr, aspect: d.width / d.height });
-  if (!hit.words && !circleHasInk(sel, hit.box)) { console.log('[circle] nothing there'); sel.pending = null; circleDraw(sel, true); return; }
+  if (!hit.words && !circleHasInk(sel, hit.box)) { console.log('[circle] nothing there'); circleDraw(sel, true); return; }
   if (hit.text.split(/\s+/).length <= 5 && CIRCLE_PRIVATE.test(hit.text)) {
     guideDismiss('private field');
     send('guide:bubble', { text: 'I will not read a password or card field.', anchor: 'knot', task: 'ask', actions: [{ id: 'dismiss', label: 'OK' }] });
@@ -7462,7 +7473,12 @@ async function answerCircle(text, source) {
   const sel = selection, q = String(text || '').trim();
   if (!circleOpen() || !q) return;
   // Said before Pip knows which one: kept until he does.
-  if (sel.stage === 'aiming' || sel.stage === 'choosing') { sel.pending = { text: q, source }; return; }
+  if (sel.stage !== 'ready' && sel.stage !== 'asked') {
+    const said = sel.stage === 'choosing' ? Circle.spokenChoice(q, sel.choices) : null;
+    if (!said || said.rest) sel.pending = { text: sel.pending ? sel.pending.text + ' ' + q : q, source };
+    if (said) circleReady(sel, sel.choices[said.index]);
+    return;
+  }
   if (sel.stage !== 'ready') return;
   const llm = guideLlm();
   if (!llm || !llm.ready) { guideDismiss('no AI'); send('guide:bubble', { text: NO_AI_COPY, anchor: 'knot', task: 'ask', kicker: 'no AI yet', kind: 'error', actions: [{ id: 'settings', label: 'Open Settings', primary: true }, { id: 'dismiss', label: 'OK' }] }); return; }
@@ -7503,7 +7519,7 @@ function circleMark(sel, words) {
   const m = resolveMark({ shape: 'circle', target: { kind: 'words', text: words.trim().slice(0, 80) } }, { elements: [], ocr: Circle.wordsNear(sel.ocr, sel.box), cap, originPhys });
   if (!m) return null;
   const bright = captureBrightness(cap, m.rects[0]);
-  return { shape: m.shape, rects: m.rects.map(physRectToWindow), verified: m.verified, light: bright != null && bright > 0.55 };
+  return { shape: m.shape, rects: m.rects.map((r) => physRectToWindow(r, cap.display)), verified: m.verified, light: bright != null && bright > 0.55 };
 }
 
 function walkFromSelection() {

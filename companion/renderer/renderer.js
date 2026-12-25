@@ -461,7 +461,7 @@
     if (!circle || !p) return;
     if (p.type === 'start') { clearMarks(true); circleLineClosed(); circle.start(p); setIgnoreSafe(false); }
     else if (p.type === 'ring' && p.rect) circle.ring(p.id, markRect(p.rect));
-    else if (p.type === 'asked') circleLineClosed();
+    else if (p.type === 'asked') { circleLineClosed(); hideBubble(); }
     else if (p.type === 'end') { const was = circle.id != null; circle.end(); circleLineClosed(); if (was) releaseKeys(); }
   });
 

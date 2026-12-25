@@ -167,7 +167,7 @@ test('a new press takes over from the wait, and key up leaves it running', () =>
   const main = require('fs').readFileSync(require('path').join(__dirname, '..', 'index.js'), 'utf8');
   assert.match(main, /if \(ptt\.midTimer\) \{ clearTimeout\(ptt\.midTimer\); ptt\.midTimer = null; \} else ptt\.heldText = null;/);
   assert.match(main, /if \(!ptt\.heldText || ptt\.midTimer\) return;/);
-  assert.match(main, /onFinal: joinFinal/);
+  assert.match(main, /onFinal: \(text, meta\) => \{[\s\S]{0,300}?joinFinal\(text, meta\);/);
   assert.match(main, /onPartial: \(text, meta\) => \{ showHeard\(text\); if \(ptt\.heldText \|\| /, 'the next words of a held sentence fire nothing on their own');
 });
 
