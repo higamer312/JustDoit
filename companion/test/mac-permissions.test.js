@@ -38,7 +38,7 @@ test('a build that cannot click leaves Accessibility out, and Continue never wai
   assert.equal(two.rows[2].next, true);
 });
 
-test('after Allow, a switch still off shows its steps and opens System Settings again, never a Restart (fresh install, 2026-12-01)', () => {
+test('after Allow, a switch still off shows its steps and opens System Settings again, with no Restart on its row (fresh install, 2026-12-01)', () => {
   const status = { screen: 'denied', microphone: 'denied', accessibility: 'denied' };
   const asked = T.permsCard({ status, asked: { screen: true, microphone: true }, last: 'microphone' });
   assert.deepEqual(asked.rows.map((r) => r.action.label), ['Open Settings', 'Open Settings', 'Allow']);
@@ -49,6 +49,10 @@ test('after Allow, a switch still off shows its steps and opens System Settings 
   for (const info of [{}, { asked: { screen: true } }, { askedBefore: { screen: true } }, { asked: { screen: true }, askedBefore: { screen: true } }]) {
     const c = T.permsCard(Object.assign({ status: { screen: 'denied', microphone: 'granted' } }, info));
     assert.ok(!c.rows.some((r) => r.action && r.action.id === 'tour-perm-restart'), JSON.stringify(info));
+    // After an Allow the person can say so themselves, for a switch this run cannot see; never the main button.
+    const own = c.actions.find((a) => a.id === 'tour-perm-restart');
+    assert.equal(Boolean(own), Boolean(info.asked), JSON.stringify(info));
+    if (own) { assert.equal(own.primary, false); assert.match(own.label, /I turned it on/); }
   }
 });
 

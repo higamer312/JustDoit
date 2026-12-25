@@ -312,7 +312,9 @@ function permsCard(info = {}) {
     rows,
     status: enough && restartWanted ? 'One restart and I can see your screen.' : all ? 'All set.'
       : !rows[0].on && before.screen && !asked.screen ? PERMS_SCREEN_AGAIN : count ? count + ' of ' + rows.length + ' allowed' : '',
-    actions: [{ id: 'tour-next', label: enough ? 'Continue' : 'Skip for now', primary: enough && !restartWanted }] };
+    // Aarish's first run (2026-12-25): the switch was on, this run could not see it, and skipping was the only way on.
+    actions: (asked.screen && !isOn(PERMS[0]) ? [{ id: 'tour-perm-restart', label: 'I turned it on. Restart', primary: false }] : [])
+      .concat([{ id: 'tour-next', label: enough ? 'Continue' : 'Skip for now', primary: enough && !restartWanted }]) };
 }
 
 // The dictation card (0.1.37 test, half of installs): right after the talk key's
