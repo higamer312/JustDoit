@@ -60,6 +60,13 @@ test('Pip has a picture for every state, and the poses that need a real success 
   const spec = require('../renderer/knot-spec');
   const pip = (spec.character || globalThis.NusKnotSpec.character).pip;
   for (const s of ['idle', 'ready', 'listening', 'reading', 'thinking', 'working', 'speaking', 'error', 'sleeping']) assert.ok(pip.states[s], s);
-  for (const name of new Set([...Object.values(pip.states), ...pip.moments])) assert.ok(fs.existsSync(path.join(root, 'companion/renderer/pip', name + '.png')), name);
+  for (const name of new Set([...Object.values(pip.states), ...pip.moments, pip.asking, pip.pointing])) assert.ok(fs.existsSync(path.join(root, 'companion/renderer/pip', name + '.png')), name);
   assert.ok(!Object.values(pip.states).includes('celebrating'));
+});
+
+test('the Mac menu bar has a one-colour Pip at each size, with a slashed one for off and paused', () => {
+  const main = read('companion/index.js');
+  for (const name of ['pipTemplate', 'pipOffTemplate']) for (const at of ['', '@2x', '@3x']) assert.ok(fs.existsSync(path.join(root, 'companion/menubar', name + at + '.png')), name + at);
+  assert.match(main, /if \(IS_MAC\) tray\.setImage\(menuBarIcon\(isOn\(\)\)\);/, 'it follows the switch');
+  assert.match(main, /icon\.setTemplateImage\(true\);/);
 });

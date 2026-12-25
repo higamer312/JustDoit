@@ -39,7 +39,7 @@ function fixture(o = {}) {
   const ctx = { window, performance: { now: () => now }, getComputedStyle: () => ({ getPropertyValue: () => '#7890ff' }), requestAnimationFrame: (fn) => { frames.set(++seq, fn); return seq; }, cancelAnimationFrame: (id) => frames.delete(id), Math, Number, Object, Array, String, Error, TypeError };
   vm.runInNewContext(specSrc, ctx); vm.runInNewContext(engineSrc, ctx);
   const spec = window.NusKnotSpec;
-  const engine = window.NusKnotEngine.mount({ body, thread, hooks: {
+  const engine = window.NusKnotEngine.mount({ body, thread, pip: o.pip, hooks: {
     onArrive: () => calls.push('arrive'), onRewound: () => calls.push('rewound'), onGestureEnd: (n) => calls.push('end:' + n),
     cue: (n) => calls.push('cue:' + n), place: (p, final) => { pos.x = p.x; pos.y = p.y; places.push(final ? 'final' : 'move'); },
   } });
@@ -632,4 +632,26 @@ test('dragged in circles, Pip does not unwind those turns when its tail later wi
   assert.ok(opening < 0.15, 'opening turned ' + opening.toFixed(2) + ' turns');
   assert.ok(closing < 0.15, 'closing turned ' + closing.toFixed(2) + ' turns');
   assert.equal(f.log.nonFinite, 0);
+});
+
+test('Pip points at the target, on whichever side it is, and asks while waiting for a yes', () => {
+  const f = fixture({ pip: 'pip/', x: 900, y: 500 });
+  const pose = () => plain(f.knot.getPipPose());
+  f.knot.setState('speaking'); f.run(200);
+  assert.deepEqual(pose(), { name: 'speaking', right: false });
+  f.knot.setState('idle'); f.run(200);
+  f.thread.setTarget({ x: 300, y: 400 }); f.run(1500);
+  assert.deepEqual(pose(), { name: 'pointing', right: false }, 'the art already points left');
+  f.thread.setTarget({ x: 1500, y: 400 }); f.run(1500);
+  assert.deepEqual(pose(), { name: 'pointing', right: true });
+  f.knot.setState('listening');
+  assert.equal(pose().name, 'curious', 'the person talking comes first');
+  f.knot.setState('idle');
+  f.knot.setAsking(true);
+  assert.deepEqual(pose(), { name: 'asking', right: false }, 'a yes comes before the target, and is never mirrored');
+  f.knot.setAsking(false);
+  assert.equal(pose().name, 'pointing');
+  f.thread.rewind(); f.run(3000);
+  assert.deepEqual(pose(), { name: 'idle', right: false });
+  assert.equal(f.knot.stats().errors, 0);
 });

@@ -213,8 +213,12 @@
     // in (canvas px) with the line the feet stand on (from the middle, as a part of the square), how
     // far Pip leans and nods, and the colour of the line Pip points with (orange, on an ink edge).
     pip: {
-      states: { idle: 'idle', ready: 'idle', listening: 'curious', reading: 'curious', thinking: 'thinking', working: 'working', speaking: 'idle', error: 'confused', sleeping: 'sleeping' },
+      states: { idle: 'idle', ready: 'idle', listening: 'curious', reading: 'curious', thinking: 'thinking', working: 'working', speaking: 'speaking', error: 'confused', sleeping: 'sleeping' },
       moments: ['greeting', 'celebrating', 'confused'],
+      // Over the state: a yes Pip is waiting for, then a target the line is out to. The art points
+      // left, so it is mirrored for a target more than `turn` px to Pip's right.
+      asking: 'asking', pointing: 'pointing', turn: 12,
+      overPointing: ['listening', 'reading', 'thinking', 'error', 'sleeping'],
       size: 116, feet: .4, leanX: .45, leanY: 10, nod: .03, nodRate: 1.6, edge: .8, edgeBlur: 9, line: hexRgb('#FE8A22'),
     },
     // What the Knot says while it is doing something (2026-11-03). At rest and
