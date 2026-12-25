@@ -322,16 +322,21 @@ test('a ring and a frame go round their rect with room to spare, wider when it i
   assert.notEqual(Marks.strokesFor({ shape: 'circle', rects: [rect] }, 3)[0].d, Marks.strokesFor({ shape: 'circle', rects: [rect] }, 4)[0].d);
 });
 
-test('an arrow leaves the first thing, reaches the second, and ends in a head', () => {
+test('an arrow leaves the first thing, sweeps to the second, and ends in a solid point', () => {
   const from = { x: 100, y: 100, w: 80, h: 20 }, to = { x: 600, y: 400, w: 100, h: 30 };
   const s = Marks.strokesFor({ shape: 'arrow', from, to }, 9);
-  assert.equal(s.length, 3, 'a shaft and two head strokes');
+  assert.equal(s.length, 2, 'a line and its point');
+  assert.match(s[1].d, /Z$/, 'the point is a closed shape, filled');
   const shaft = nums(s[0].d);
   const start = { x: shaft[0], y: shaft[1] }, end = { x: shaft[shaft.length - 2], y: shaft[shaft.length - 1] };
   const outside = (p, r) => p.x < r.x || p.x > r.x + r.w || p.y < r.y || p.y > r.y + r.h;
   assert.ok(outside(start, from) && outside(end, to), 'neither end is drawn over the thing it joins');
   assert.ok(Math.hypot(end.x - 650, end.y - 415) < Math.hypot(start.x - 650, start.y - 415), 'it runs toward the second thing');
   assert.ok(s[1].delay >= s[0].ms - 60, 'the head comes after the shaft');
+  // Curved: its middle stands well off the straight line between its ends.
+  const a = Marks.arrowPoints(from, to, 9), m = a.shaft[a.shaft.length >> 1], p = a.shaft[0], q = a.tip, len = Math.hypot(q.x - p.x, q.y - p.y);
+  assert.ok(Math.abs((q.x - p.x) * (p.y - m.y) - (p.x - m.x) * (q.y - p.y)) / len > len * 0.12, 'a sweep, not a stick');
+  assert.ok(outside(a.tip, to));
   // Two things that touch have no room for an arrow.
   assert.deepEqual(Marks.strokesFor({ shape: 'arrow', from, to: { x: 150, y: 105, w: 80, h: 20 } }, 9), []);
   // Nothing sensible in, nothing out.
