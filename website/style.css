@@ -93,6 +93,18 @@ kbd { font: 550 .95rem Geist, system-ui, sans-serif; padding: 6px 12px; border-b
 .stop, dd + dt { margin-top: 24px; }
 dt span { font-weight: 400; }
 footer { font-size: .9rem; text-align: center; }
+footer p { font-size: 1.15rem; color: var(--ink); }
+footer address {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 20px;
+  margin: 8px 0 20px;
+  font: inherit;
+  font-size: 1rem;
+}
+footer a { color: var(--ink); text-decoration: underline var(--accent); text-underline-offset: 4px; }
+footer a:hover { color: var(--accent); }
 
 @media (max-width: 950px) {
   .hello span { left: 0; top: 0; }

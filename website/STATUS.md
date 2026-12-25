@@ -1,7 +1,7 @@
 AGENT: Codex
-TASK: Mac setup page
+TASK: Creator credit and contact links
 STATUS: Done
-BRANCH AND LAST COMMIT: codex/download-page — Add Mac setup guide and link it from the download page
-FILES ADDED: website/setup.html. Updated website/index.html, website/style.css and website/STATUS.md.
-WHAT I CHECKED: Compared the guide with setup/macos.md at da59d92. Tested both pages in Chrome at 320, 390, 768 and 1280 px. Verified links, step numbering, the OpenCode skip, keyboard access to all four troubleshooting answers, local assets and no horizontal overflow.
-PROBLEMS OR QUESTIONS: The guide lists macOS 12 or newer but gives only one set of System Settings and permission labels. Do these match macOS 12? Kept the source labels. The download button still points to #, so I couldn’t test installation from the page.
+BRANCH AND LAST COMMIT: codex/download-page — Add Aarish Reddy and contact links to both footers
+FILES ADDED: None. Updated website/index.html, website/setup.html, website/style.css and website/STATUS.md.
+WHAT I CHECKED: Verified both link destinations, keyboard navigation and no horizontal overflow in Chrome at 320, 390 and 1280 px on both pages.
+PROBLEMS OR QUESTIONS: None. Kept the original fork credit below Aarish’s contact links.
