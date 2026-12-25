@@ -1,6 +1,6 @@
 **This is an early test version.** Parts of it are still being fixed.
 
-You need a Mac with an M1 chip or newer, macOS 13 or newer, and your own Claude or ChatGPT plan, or the free OpenCode option.
+You need a Mac with an M1 chip or newer, macOS 13 or newer, and your own paid Claude plan or a ChatGPT plan.
 
 1. Download `Just-Click-mac-arm64.dmg` below and open it.
 2. Drag **Just Click** onto **Applications**, then open it from there.
