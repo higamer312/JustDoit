@@ -10,9 +10,9 @@ const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 const mac = { mac: true, macTyped: false, whisper: true, source: true, cli: true, aiKnown: true, ptt: 'Alt+Shift+Space' };
 const S = T.STEP;
 
-test('a Mac goes plan, keys, first question, stopping, dashboard, done; Windows keeps its ten', () => {
+test('a Mac goes plan, keys, first question, stopping, where he sits, dashboard, done; Windows keeps its ten', () => {
   const walk = (caps) => { const out = []; let s = S.hello; do { s = T.nextStep(s, caps); out.push(s); } while (s !== S.done); return out; };
-  assert.deepEqual(walk(mac), [S.ai, S.key, S.guide, S.stop, S.dashboard, S.done]);
+  assert.deepEqual(walk(mac), [S.ai, S.key, S.guide, S.stop, S.home, S.dashboard, S.done]);
   assert.deepEqual(walk({}), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
   assert.equal(T.nextStep(S.done, mac), S.done, 'nothing after the last');
   assert.equal(T.nextStep(S.sharing, mac), S.ai, 'a card that is not on the way leads back to the start of it');
@@ -20,11 +20,11 @@ test('a Mac goes plan, keys, first question, stopping, dashboard, done; Windows 
 });
 
 test('the count is of the cards this computer shows', () => {
-  assert.deepEqual(T.card(S.key, { caps: mac }).place, { n: 2, of: 6 });
-  assert.deepEqual(T.card(S.done, { caps: mac }).place, { n: 6, of: 6 });
+  assert.deepEqual(T.card(S.key, { caps: mac }).place, { n: 2, of: 7 });
+  assert.deepEqual(T.card(S.done, { caps: mac }).place, { n: 7, of: 7 });
   assert.deepEqual(T.card(S.key, { caps: {} }).place, { n: 2, of: 10 });
   assert.equal(T.card(S.hello, { caps: mac }).place, null);
-  assert.equal(T.tuckLine(S.guide, 'Here.', mac), 'Step 3 of 6. Here.');
+  assert.equal(T.tuckLine(S.guide, 'Here.', mac), 'Step 3 of 7. Here.');
 });
 
 test('the stop card: practised on the spot, with the ways that last longer', () => {
@@ -90,4 +90,22 @@ test('Esc is Stop: held only while there is something to stop', () => {
   assert.match(main, /if \(!harness\.esc \|\| escBusy \|\|/, 'nothing else lets go of Esc while Pip is busy');
   assert.match(ui, /const want = pttHeld \|\| \(stoppable\(state\) && !captureOn\(\)\);/);
   assert.match(read('preload.js'), /'stop:all'/);
+});
+
+test('where he sits: Floating beside Island, never called Free, which is the free AI plan', () => {
+  const c = T.card(S.home, { caps: mac });
+  assert.deepEqual(c.choices.map((x) => x.label), ['Floating', 'Island']);
+  assert.ok(c.choices.every((x) => x.text), 'each says what it is, so they can be compared');
+  assert.doesNotMatch(JSON.stringify([c.title, c.body, c.spoken, c.choices.map((x) => [x.label, x.text])]), /\bfree\b/i);
+  assert.ok(T.cachedLines(true).includes(c.spoken));
+});
+
+test('a line is heard to its end before the next: nothing in the intro follows one after a fixed time', () => {
+  const main = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8');
+  const walk = main.slice(main.indexOf('async function tourDashboardDemo()'), main.indexOf('function tourEnd('));
+  assert.match(walk, /talking = await tourSay\(stop\.line\)/);
+  assert.match(walk, /let talking = await T\.said/, 'the card\'s own line ends before the walk talks');
+  assert.doesNotMatch(walk, /sleep\(/);
+  assert.doesNotMatch(main, /setTimeout\([^\n]*tourSay\(/);
+  for (const line of T.cachedLines(true)) assert.ok(T.lineCapMs(line) > T.readMs(line) + 5000, line);
 });
