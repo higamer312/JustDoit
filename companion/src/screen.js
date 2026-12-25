@@ -2,7 +2,7 @@
 // Electron is asked for inside each function, so the rule below can be tested without it.
 
 // On a Mac, looking while Screen Recording is off makes macOS put up its question, every time when the
-// switch in System Settings belongs to an older build (Aarish's Mac, 2026-12-25: asked over and over).
+// switch in System Settings belongs to an older build (a real Mac, 2026-12-25: asked over and over).
 // Homework mode looks several times a second, so nothing here looks unless macOS already says yes. Asking
 // is only the permissions card's Allow (tourPermAsk in companion/index.js).
 const SCREEN_OFF = 'macOS Screen Recording is off for Just Click';

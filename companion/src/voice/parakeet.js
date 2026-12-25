@@ -1,6 +1,6 @@
 'use strict';
 // NVIDIA Parakeet v3, an optional engine for finished sentences: off, and never
-// downloaded, until the person turns it on in Settings (Aarish, 2026-12-24). The
+// downloaded, until the person turns it on in Settings (2026-12-24). The
 // model is a one-time download (pinned file, checked by hash), kept under
 // userData, and until it is there, or if it is switched off, whisper answers
 // exactly as before. Off or not installed there is no worker and no memory.

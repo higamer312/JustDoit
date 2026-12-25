@@ -7,7 +7,7 @@ const API = 'https://api.github.com/repos/higamer312/JustDoit/releases?per_page=
 const TAG = /^[A-Za-z0-9][\w.-]{0,60}$/;
 const LOOK_AT = 5;          // how many recent versions to look through
 const TIMEOUT_MS = 20000;
-// Aarish keeps old versions up and marks a bad one "DO NOT download" in its title: it is never offered.
+// Old versions stay up; the owner marks a bad one "DO NOT download" in its title: it is never offered.
 const PULLED = /\bdo\s+not\s+(download|use|install)\b/i;
 
 const unescapeXml = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');

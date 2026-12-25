@@ -1,6 +1,6 @@
 'use strict';
 const { PLANS } = require('../../src/plans/catalog');
-// Said once, here, on the card and never out loud. Not beside answers (Aarish, 2026-12-25).
+// Said once, here, on the card and never out loud. Not beside answers (2026-12-25).
 const SETUP_NOTICE = 'AI can be wrong, so check anything that matters.';
 // The first-run tour: eleven cards on the Knot's own sheet over the person's
 // real screen (renders-0115-2026-11-02, O1 direction B; reworked after
@@ -27,8 +27,8 @@ const STEP = { hello: 0, mic: 1, key: 2, questions: 3, home: 4, sharing: 5, ai: 
   stop: 11 };
 const OF = 10;
 // The Mac's way through the cards, after the hello and the permissions: the plan first, because
-// asking needs one; then the keys, a first question, how to stop him, and where he sits (Aarish,
-// 2026-12-25). Screen sharing is in Settings, and the three questions are left out, so it stays short.
+// asking needs one; then the keys, a first question, how to stop him, and where he sits
+// (2026-12-25). Screen sharing is in Settings, and the three questions are left out, so it stays short.
 const MAC_ORDER = [STEP.ai, STEP.key, STEP.guide, STEP.stop, STEP.home, STEP.dashboard, STEP.done];
 const FULL_ORDER = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 function order(caps) { return caps && caps.mac ? MAC_ORDER : FULL_ORDER; }
@@ -339,7 +339,7 @@ function permsCard(info = {}) {
     rows,
     status: broken ? 'One restart should fix that.' : enough && restartWanted ? 'One restart and I can see your screen.' : all ? 'All set.'
       : !rows[0].on && before.screen && !asked.screen ? PERMS_SCREEN_AGAIN : count ? count + ' of ' + rows.length + ' allowed' : '',
-    // Aarish's first run (2026-12-25): the switch was on, this run could not see it, and skipping was the only way on.
+    // A first run on a real Mac (2026-12-25): the switch was on, this run could not see it, and skipping was the only way on.
     actions: (asked.screen && !isOn(PERMS[0]) ? [{ id: 'tour-perm-restart', label: 'I turned it on. Restart', primary: false }] : [])
       .concat([{ id: 'tour-next', label: enough ? (info.alone ? 'Done' : 'Continue') : info.alone ? 'Not now' : 'Skip for now', primary: enough && !restartWanted }]) };
 }

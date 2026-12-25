@@ -78,7 +78,7 @@ const DEFAULTS = {
   // words and controls Windows itself reports. Off, answers are words only.
   drawOnScreen: true,
   // Look things up online (companion/src/lookup.js): a question that needs a fact the AI is not
-  // sure of sends a few search words, shown as they go. On by default (Aarish, 2026-12-25).
+  // sure of sends a few search words, shown as they go. On by default (2026-12-25).
   webLookups: true,
   // Ask GitHub once a day whether a new version is out (src/update).
   updateChecks: true,

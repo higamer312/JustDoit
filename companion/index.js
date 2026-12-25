@@ -3103,7 +3103,7 @@ function macReflexReady() { return IS_MAC && Boolean(macHelperPath()); }
 let macKeysCardAt = 0, macHelperRestartAt = 0;
 function macKeysNoAccess() {
   // On in macOS, off for the helper: started again, at most once per 20 s. Never the card: the person has
-  // already allowed it (Aarish, 2026-12-25: "you keep asking when you have them").
+  // already allowed it (from a real first run, 2026-12-25).
   if (macTrusted(true) && Date.now() - macHelperRestartAt <= 20000) { flash('Accessibility is on, but I cannot type yet. In the menu bar, click my icon and choose Restart Just Click.', 7000); return; }
   if (macTrusted(true)) { macHelperRestartAt = Date.now(); handsLog('Accessibility is on but the helper says off: starting it again'); if (hands) { try { hands.stop(); } catch (_) { /* gone */ } hands = null; } getHands(); flash('One moment. Say that again.', 3500); return; }
   if (Date.now() - macKeysCardAt < 1500) return;
@@ -7416,7 +7416,7 @@ async function answerSelection(text) {
 
 // -------- circle something and ask (Control+Shift+T on a Mac) --------
 // A Mac has no way here to ask which control is under the pointer, so the person shows it: they
-// draw round one thing, or click it, and ask by typing or talking (Aarish, 2026-12-25). The page's
+// draw round one thing, or click it, and ask by typing or talking (2026-12-25). The page's
 // half is renderer/circle.js, the working out is src/circle.js. The picture is taken before the
 // screen dims, so it is clean, and nothing about the circle is kept.
 //   selection.stage: drawing -> aiming -> choosing? -> ready -> asked

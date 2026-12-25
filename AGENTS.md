@@ -24,6 +24,8 @@
 - Updates are `src/update/`. A download counts only if the update file beside it is signed by a key in `key.js` and the hash matches. The new
   copy goes in after the app and all its helpers have closed, never while one runs, and never by ending a process. Never put the private key in
   the repository, a chat or a GitHub setting.
+- Before a dmg goes public, search the unpacked app for `/Users/`: whisper.cpp built on someone's own Mac keeps their folder path, user
+  name included, unless it is compiled with `-ffile-prefix-map`. Keep people's names and email addresses out of code and comments too.
 - Every public version needs a higher number in `package.json`: the updater compares only that, not the release's tag. After building the dmg
   run `npm run update:file` on the Mac that holds the key, and put both files on the release. Without the second file nobody is offered it.
   Mark a bad version "DO NOT download" in its title and the updater skips it.

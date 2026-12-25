@@ -93,7 +93,7 @@ test('OpenCode has no lookup, and the answering process of Claude Code still has
 });
 
 test('search words that look private are not sent', () => {
-  for (const bad of ['aarish@duke.edu grades', 'call 919 555 0133', 'https://evil.test/?q=x', '/Users/me/notes.txt', 'token sk4f9a8b7c6d5e4f3a2b1c0d', 'my password for canvas', 'Jane Q Doe transcript', 'x '.repeat(20), 'a'.repeat(130), '']) assert.equal(cleanQuery(bad, ['Jane Q. Doe']), '', bad);
+  for (const bad of ['sam@school.edu grades', 'call 919 555 0133', 'https://evil.test/?q=x', '/Users/me/notes.txt', 'token sk4f9a8b7c6d5e4f3a2b1c0d', 'my password for canvas', 'Jane Q Doe transcript', 'x '.repeat(20), 'a'.repeat(130), '']) assert.equal(cleanQuery(bad, ['Jane Q. Doe']), '', bad);
   for (const good of ['Excel for Mac freeze panes 2026', "Newton's second law", 'population of Peru 2025', 'macOS 26.2 release date']) assert.ok(cleanQuery(good, ['Jane Q. Doe']), good);
 });
 

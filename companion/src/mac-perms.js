@@ -5,7 +5,7 @@
 // Just Click is signed ad hoc, so macOS knows each build by its code alone and every new build is a
 // stranger to it. The switches in System Settings then stay on for the old build and do nothing for this
 // one, and turning them off and on does not help: the entry keeps the old build's identity (seen in
-// Aarish's Mac log, 2026-12-25, for Screen Recording, Microphone and Accessibility). Clearing the app's own
+// a real Mac's log, 2026-12-25, for Screen Recording, Microphone and Accessibility). Clearing the app's own
 // entry does, and macOS asks fresh.
 //
 // Dependencies are injected so the tests run on any computer.

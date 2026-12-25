@@ -10,7 +10,7 @@ const { execFileSync } = require('child_process');
 // already verifies whole (a Developer ID run, or a pass already made), and checks the seal after.
 // macOS remembers a permission, and the Keychain key that locks the settings, by who signed the app. Signed
 // ad hoc, that is this one build and no other, so every new build is a stranger: the Screen Recording switch
-// shows on and does nothing, and the Keychain asks for the Mac's password (Aarish's Mac, 2026-12-25).
+// shows on and does nothing, and the Keychain asks for the Mac's password (a real Mac, 2026-12-25).
 // JUST_CLICK_SIGN_IDENTITY names a signing certificate in the build Mac's Keychain, used for every build
 // there so they all count as one app. Without it, ad hoc as before. An Apple Development certificate is
 // for that Mac only: never publish a build made with it. A public build needs Developer ID and
