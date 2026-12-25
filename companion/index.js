@@ -12,7 +12,8 @@ const fs = require('fs');
 const store = require('./src/store');
 const { captureScreenshot } = require('./src/screen');
 const { createSTT } = require('./src/stt');
-const { plainAskError, NO_AI_COPY } = require('./src/ask-error');
+const { plainAskError, failureText, NO_AI_COPY } = require('./src/ask-error');
+const { ANSWER_NOTICE } = require('./src/ai-notice');
 const { MODES } = require('./src/prompts');
 const { appendResumeContext } = require('./src/profile-context');
 const { loadPack, appendPack, extractNumbers, extractCard } = require('./src/context-pack');
@@ -221,7 +222,7 @@ function send(channel, data) {
 
 const NO_SPEECH_COPY = 'The speech model is missing. Install the app again to put it back. Typing still works.';
 // What the Knot tells someone who asks what answers them, or about keys.
-const PLAN_GUIDE = 'Answers come through Claude Code, signed in with the person\'s own Claude plan. No API key is used or needed. Talking is turned into text on this computer. ' +
+const PLAN_GUIDE = 'Answers come through the plan picked in Settings under "What Pip runs on": Claude Code, ChatGPT Codex, or free models through OpenCode. No API key is used or needed. Talking is turned into text on this computer. ' +
   (IS_MAC ? 'Quick commands that press a key, and Hands (clicking and typing in apps, a switch in Settings), need the Mac\'s Accessibility permission.' : 'Hands, clicking and typing in apps, is a switch in Settings.');
 // What the Companion knows about the app it lives in. Answers to "where is X"
 // come from here, never from squinting at a screenshot.
@@ -3243,7 +3244,7 @@ function getGuideWatcher() {
 // 26 s of API time); Sonnet 5 answered in 48 tokens (1.8 s, one turn). So the
 // fallback pins Sonnet 5 and trims the CLI's startup instead (ai.js
 // FAST_CLI_ARGS). NUS_GUIDE_MODEL overrides it.
-const GUIDE_FAST_MODEL = process.env.NUS_GUIDE_MODEL || 'claude-sonnet-5';
+const GUIDE_FAST_MODEL = 'quick';     // each plan has its own model for it (src/plans)
 // 1568 is the longest edge Anthropic keeps (bigger is resized before the model
 // sees it) and far above Gemini's 768 px tiles, so the old 2560 px PNG bought
 // no accuracy, only a multi-MB upload and a main-thread encode. The worker
@@ -3977,7 +3978,8 @@ function warmGuideBrain() {
   // read as a memory ask, so general questions paid the ~3.5 s cold start.
   warmRecallBrain();
 }
-let lastDesktopWarm = null;      // was the last Claude Code answer from a warm spare? (ledger)
+let lastDesktopWarm = null;      // was the last answer from a process already up? (ledger)
+let lastPlan = 'claude-code';     // which plan gave it (ledger)
 // The brain behind every answer: the person's own plan, through the host's one
 // door (src/ai.js). complete() streams through onDelta when the caller has one.
 // The screenshot rides along as an image block and the system prompt stays
@@ -3986,14 +3988,15 @@ function planLlm() {
   const born = stopSeq;
   return {
     ready: typeof hooks.desktopComplete === 'function',
-    provider: 'claude-code',
+    get provider() { return lastPlan; },
     model: GUIDE_FAST_MODEL,
     warmHint: () => lastDesktopWarm,
     async complete({ system, turns, imageDataUrl, onDelta, signal, model, effort }) {
       const r = born !== stopSeq ? { error: 'aborted' } : await hooks.desktopComplete(conversationPrompt(turns), { model: model || GUIDE_FAST_MODEL, fast: true, effort, system, image: imageDataUrl || undefined, onDelta, signal });
       lastDesktopWarm = r && typeof r.warm === 'boolean' ? r.warm : null;
+      if (r && r.plan) lastPlan = r.plan === 'claude' ? 'claude-code' : r.plan;
       if (!r || r.error) {
-        const err = new Error(r ? r.error + (r.detail ? ': ' + r.detail : '') : 'no answer');
+        const err = new Error(failureText(r));
         if (wasStopped(err)) err.name = 'AbortError';
         throw err;
       }
@@ -4018,7 +4021,7 @@ function wasStopped(e) { return /^(aborted|off)\b/.test(String((e && e.message) 
 // Knot, and a new problem is noticed without asking (src/guide/assignment.js).
 // Solving wants a careful answer more than a fast one: Sonnet 5 at high effort
 // unless NUS_SOLVE_MODEL / NUS_SOLVE_EFFORT say otherwise.
-const SOLVE_MODEL = process.env.NUS_SOLVE_MODEL || 'claude-sonnet-5';
+const SOLVE_MODEL = 'careful';
 // medium: high measured 7.5 to 11.4 s a problem over the API and 13 to 17 s
 // through Claude Code on calculus integrals (2026-09-21), all correct; the
 // prompt's own check step stays. NUS_SOLVE_EFFORT=high for a harder course.
@@ -4041,7 +4044,7 @@ function capturesDir() { return path.join(app.getPath('userData'), 'companion', 
 // Which model a lane runs on (solve-lanes.js).
 function solveModelFor(lane, req) {
   if (req && req.model) return req.model;
-  return lane === 'fast' ? (process.env.NUS_ASSIGNMENT_FAST_MODEL || 'claude-sonnet-5') : SOLVE_MODEL;
+  return lane === 'fast' ? (process.env.NUS_ASSIGNMENT_FAST_MODEL || 'quick') : SOLVE_MODEL;
 }
 function solveLlm() {
   const llm = planLlm();
@@ -5436,7 +5439,7 @@ function tourAskAi() {
   const T = tour;
   Promise.resolve().then(() => hooks.tourAi()).then((r) => {
     if (!r || tour !== T) return;
-    T.caps.cli = !!r.cli; T.caps.source = !!r.cli; T.caps.aiKnown = true;
+    T.caps.cli = !!r.cli; T.caps.plan = r.plan || ''; T.caps.source = !!r.cli; T.caps.aiKnown = true;
   }).catch((e) => routeLog('tour: ai status: ' + e.message));
 }
 function tourPublicState() {
@@ -5848,7 +5851,7 @@ function tourSharing() {
 async function tourTestAi() {
   const T = tour;
   if (typeof hooks.tourTestPlan !== 'function') return;
-  send('tour:update', { status: 'Asking Claude one word.' });
+  send('tour:update', { status: 'Asking your plan one word.' });
   const r = await hooks.tourTestPlan();
   if (tour !== T || T.step !== Tour.STEP.ai) return;
   if (!r.ok) { send('tour:update', { status: r.message }); return; }
@@ -5910,7 +5913,7 @@ function tourAction(action, text) {
   if (action === 'tour-home-island' && tour.step === S.home) { tourHome(true); return; }
   if (action === 'tour-sharing' && tour.step === S.sharing) { tourSharing(); return; }
   if (action === 'tour-test-ai' && tour.step === S.ai) { tourTestAi().catch((e) => routeLog('tour plan test: ' + e.message)); return; }
-  if (action === 'tour-get-claude' && tour.step === S.ai) { shell.openExternal('https://code.claude.com/docs/en/setup').catch(() => {}); return; }
+  if (action === 'tour-pick-plan' && tour.step === S.ai) { if (hooks.showSettings) hooks.showSettings('plan'); return; }
   if (action === 'tour-show' && tour.step === S.guide) { tourGuideDemo().catch((e) => { routeLog('tour guide demo: ' + e.message); send('tour:update', { tucked: false, status: 'I could not open the dashboard.', actions: Tour.continueActions(false) }); }); return; }
   if (action === 'tour-hands-yes' && tour.step === S.hands) { tourHandsDemo().catch((e) => { routeLog('tour hands demo: ' + e.message); send('hands:state', { active: false, waiting: false }); send('tour:update', { tucked: false, status: 'That did not work here.', actions: Tour.continueActions(false) }); }); return; }
   if (action === 'tour-hands-no' && tour.step === S.hands) { send('hands:state', { active: false, waiting: false }); send('tour:update', { tucked: false, status: 'Another time.', actions: Tour.continueActions(false) }); tourSay('Another time.'); return; }
@@ -6431,7 +6434,7 @@ async function answerPlain(text, source, heardAt, opts = {}) {
     const spoken = rs.spoken.join(' ').trim() || String(answer || '').trim();
     // Cut off with "stop" while it was still answering: nothing more pops up.
     if (speechStoppedAt > t0) { outcome = 'stopped'; return; }
-    send('guide:bubble', { text: spoken || 'I did not get an answer back.', anchor: 'knot', task: 'ask', style: opts.style || undefined, actions: [{ id: 'dismiss', label: 'OK' }], sessionId: null, speak: source === 'voice' && !said ? spoken : undefined });
+    send('guide:bubble', { text: spoken || 'I did not get an answer back.', anchor: 'knot', task: 'ask', style: opts.style || undefined, notice: spoken ? ANSWER_NOTICE : '', actions: [{ id: 'dismiss', label: 'OK' }], sessionId: null, speak: source === 'voice' && !said ? spoken : undefined });
   } catch (e) {
     if (wasStopped(e)) { outcome = 'stopped'; return; }
     outcome = 'error';
@@ -6742,7 +6745,7 @@ async function answerFile(text) {
   console.log('[file] answered in ' + (Date.now() - t0) + 'ms');
   if (!win || win.isDestroyed()) return;
   send('guide:state', { state: 'explaining', task: 'ask' });
-  send('guide:bubble', { text: answer.replace(/[–—]/g, ',').slice(0, 900), anchor: 'knot', task: 'ask', kicker: failed ? 'could not answer' : ctx.name.slice(0, 40), kind: failed ? 'error' : '', actions: failed ? [{ id: 'settings', label: 'Open Settings', primary: true }, { id: 'dismiss', label: 'OK' }] : [{ id: 'dismiss', label: 'OK' }] });
+  send('guide:bubble', { text: answer.replace(/[–—]/g, ',').slice(0, 900), anchor: 'knot', task: 'ask', kicker: failed ? 'could not answer' : ctx.name.slice(0, 40), notice: failed ? '' : ANSWER_NOTICE, kind: failed ? 'error' : '', actions: failed ? [{ id: 'settings', label: 'Open Settings', primary: true }, { id: 'dismiss', label: 'OK' }] : [{ id: 'dismiss', label: 'OK' }] });
 }
 
 function guideDismiss(reason) {
@@ -6868,7 +6871,7 @@ async function answerSelection(text) {
   if (selection !== sel || !win || win.isDestroyed()) return;
   send('guide:state', { state: 'explaining', task: 'ask' });
   // A failure keeps the same bubble but says so (kind) and offers the fix.
-  send('guide:bubble', { text: answer.replace(/[–—]/g, ',').slice(0, 600), anchor: 'tip', task: 'ask', kicker: failed ? 'could not answer' : sel.name ? sel.name.slice(0, 40) : 'selected', kind: failed ? 'error' : '', actions: [{ id: 'walk', label: 'Walk me through it', primary: walk }, { id: 'dismiss', label: 'OK' }, ...(failed ? [{ id: 'settings', label: 'Open Settings', primary: true }] : [])] });
+  send('guide:bubble', { text: answer.replace(/[–—]/g, ',').slice(0, 600), anchor: 'tip', task: 'ask', kicker: failed ? 'could not answer' : sel.name ? sel.name.slice(0, 40) : 'selected', notice: failed ? '' : ANSWER_NOTICE, kind: failed ? 'error' : '', actions: [{ id: 'walk', label: 'Walk me through it', primary: walk }, { id: 'dismiss', label: 'OK' }, ...(failed ? [{ id: 'settings', label: 'Open Settings', primary: true }] : [])] });
 }
 
 function walkFromSelection() {

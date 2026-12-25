@@ -46,7 +46,9 @@ const { INTENTS } = require('../companion/src/reflex/router');
 const { normalizeFeeds } = require('../companion/src/reflex/focus-guard');
 const { createFolders, inside } = require('../companion/home/folders');
 const { createExamGuard, MESSAGE: EXAM_MESSAGE } = require('../companion/src/win/examguard');
-const { plainAskError } = require('../companion/src/ask-error');
+const { plainAskError, failureText } = require('../companion/src/ask-error');
+const { PLANS } = require('./plans/catalog');
+const { PLAN_NOTICE } = require('../companion/src/ai-notice');
 const tourMod = require('../companion/src/tour');
 const userData = app.getPath('userData');
 const routinesFile = path.join(userData, 'reflex-routines.json');
@@ -137,11 +139,30 @@ async function timed(fn) {
   catch (e) { return { ok: false, ms: Date.now() - t0, error: String((e && e.message) || e) }; }
 }
 // "Test it" in Settings: one real answer proves the CLI is installed and signed in.
-async function testPlan() {
-  if (!(await ai.status()).cli) return { ok: false, ms: 0, error: 'not installed', message: plainAskError('not installed') };
-  const r = await timed(() => ai.testConnection());
-  if (!r.ok) r.message = plainAskError(r.error);
+async function testPlan(id) {
+  let said = null;
+  const r = await timed(async () => { said = await ai.testConnection(id); return said; });
+  if (!r.ok) r.message = plainAskError(said ? failureText(said) : r.error);
+  return { ...r, plan: said && said.plan };
+}
+// "What Pip runs on" in Settings: each plan with its state and what the person is told about it.
+async function planPanel() {
+  const { current, plans } = await ai.plans();
+  const words = ({ title, tool, short, free, company, needs }) => ({ title, tool, short, free, company, needs });
+  return { current, notice: PLAN_NOTICE, plans: plans.map(p => ({ ...p, ...words(PLANS[p.id]), message: p.error ? plainAskError(failureText({ error: p.error, plan: p.id })) : '' })) };
+}
+function planId(id) { if (!PLANS[id]) throw new Error('Unknown plan.'); return id; }
+async function usePlan(id) { companion.setSettings({ plan: ai.setPlan(planId(id)) }); return planPanel(); }
+async function planTerminal(id, what) {
+  if (!['install', 'update', 'signIn'].includes(what)) throw new Error('Unknown step.');
+  const r = await ai.inTerminal(planId(id), what, file => shell.openPath(file));
+  if (r.help) await shell.openExternal(r.help);
+  if (!r.ok) throw new Error('I could not open Terminal.');
   return r;
+}
+async function planSignIn(id) {
+  const r = await ai.signIn(planId(id), { openUrl: url => shell.openExternal(url) });
+  return { ok: !!r.ok, canceled: r.error === 'aborted', message: r.ok || r.error === 'aborted' ? '' : 'The sign-in did not finish. Try again, or sign in with Terminal.' };
 }
 function handle(channel, fn) {
   ipcMain.handle(channel, (event, ...args) => {
@@ -174,7 +195,12 @@ function registerHomeIpc() {
     return { ok: true, file };
   });
   handle('home:my-nus', () => companion.myNus());
-  handle('home:plan:test', testPlan);
+  handle('home:plan:test', id => testPlan(planId(id)));
+  handle('home:plans', planPanel);
+  handle('home:plan:use', usePlan);
+  handle('home:plan:terminal', planTerminal);
+  handle('home:plan:sign-in', planSignIn);
+  handle('home:plan:sign-in-cancel', id => { ai.cancelSignIn(planId(id)); return { ok: true }; });
   // The tour (companion/src/tour.js): where it stands, start it, or skip it for good.
   handle('home:tasks:list', () => companion.tasksHome());
   handle('home:task:action', p => companion.taskAction(p));
@@ -343,6 +369,7 @@ app.whenReady().then(async () => {
   databaseReady = true;
   sttLocal.init({ userData });
   folders = createFolders({ api, database, userData, onProgress: value => send('home:indexing', value) });
+  ai.setPlan(store.getSettings().plan);
   companion = companionApp.initCompanion({ standalone: true, desktopComplete: (p,o) => ai.complete(p, require('../companion/src/computer-words').paramsWithComputer(o || {})), desktopWarm: o => ai.warm(o), stopAnswers: () => ai.stopAll(), setAnswersEnabled: on => ai.setEnabled(on),
     audioRoot: () => path.join(userData,'companion','audio'), showDesktop: openHome,
     showMyNus: () => { const w = openHome(); const go = () => send('home:view', { view: 'mynus' }); if (w.webContents.isLoading()) w.webContents.once('did-finish-load', go); else go(); },
@@ -372,8 +399,8 @@ app.whenReady().then(async () => {
       return { button: off(r.button), rail: off(r.rail || r.button) };
     },
     // Card 7: is there a plan to answer with, and the same one-word test Settings runs.
-    tourAi: async () => ({ cli: !!(await ai.status()).cli }),
-    tourTestPlan: testPlan,
+    tourAi: () => ai.status(),
+    tourTestPlan: () => testPlan(),
     // Card 10: the dashboard on the far side of the screen from the Knot, and
     // where its rail buttons are, in screen pixels, so the Knot can point.
     tourDashboard: async ({ side, narrow, views } = {}) => {

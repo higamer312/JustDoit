@@ -22,6 +22,7 @@
     <div class="gb-kicker" id="gb-kicker"></div>
     <div class="gb-text" id="gb-text"></div>
     <div class="gb-hint" id="gb-hint"></div>
+    <div class="gb-notice" id="gb-notice"></div>
     <ol class="gb-steps hidden" id="gb-steps" aria-label="Steps"></ol>
     <div class="gb-actions" id="gb-actions"></div>
   </div>
@@ -165,7 +166,7 @@
 
         <details class="s-more">
           <summary>Privacy and sessions</summary>
-          <div data-desktop-only class="s-field nus-share-field"><span>Let Pip read your semester when answering with AI <small>Off by default. On: your courses, tasks, and deadlines ride along to your own Claude Code so answers can reference them. Off: the "What should I do?" tile still works fully on this machine.</small></span><input id="share-nus-context" type="checkbox" /></div>
+          <div data-desktop-only class="s-field nus-share-field"><span>Let Pip read your semester when answering with AI <small>Off by default. On: your courses, tasks, and deadlines ride along to your own AI plan so answers can reference them. Off: the "What should I do?" tile still works fully on this machine.</small></span><input id="share-nus-context" type="checkbox" /></div>
           <div data-desktop-only class="s-field nus-share-field"><span>Report answers back to the Planner brain <small>Off by default. Saves finished answers to a local file the planner reads. Stays on this machine.</small></span><input id="report-to-nus" type="checkbox" /></div>
           <div data-desktop-only class="s-field nus-share-field"><span>Save transcripts to history <small>On by default. Every capture session lands in the desktop app, searchable and uploadable to your Just Click vault from Pip section.</small></span><input id="persist-transcripts" type="checkbox" /></div>
           <div class="s-field nus-share-field"><span>Keep session audio <small>Off by default. Retains voice-activated WAV audio per session for 30 days. Audio is the storage-heavy part.</small></span><input id="save-audio" type="checkbox" /></div>
@@ -182,7 +183,7 @@
 
         <details class="s-more" data-founder data-general-tools>
           <summary>Résumé</summary>
-          <label class="s-label" for="resume-context">Résumé / professional background <span class="s-hint">stored locally; sent to your own Claude Code with each request</span></label>
+          <label class="s-label" for="resume-context">Résumé / professional background <span class="s-hint">stored locally; sent to your own AI plan with each request</span></label>
           <textarea id="resume-context" class="s-textarea" maxlength="12000" placeholder="Paste your résumé or professional background here. Just Click will use it as the factual source for career-related answers."></textarea>
           <div class="s-resume-actions"><span class="s-hint">Maximum 12,000 characters</span><button id="clear-resume" type="button">Clear résumé</button></div>
         </details>

@@ -50,6 +50,7 @@ const { sensitiveTarget, REFUSAL } = require('./sensitive');
 const { regionFor } = require('./region');
 const { plainAskError, NO_AI_COPY } = require('../ask-error');
 const { buildScreenAnswer, answerMs } = require('./screen-answer');
+const { ANSWER_NOTICE } = require('../ai-notice');
 const { answerish, handsAskBack, noClickLine } = require('./screen-ask');
 const { resolveMark, sameMark, nearWords, MAX_MARKS } = require('./marks');
 const { difference } = require('./settle');
@@ -686,7 +687,7 @@ class GuideSession {
     for (const ev of rs.end()) take(ev);
     if (said > 0) s.saidStep = epoch;
     const text = rs.spoken.join(' ').trim();
-    this.explain(text || 'I did not get an answer back. Try asking again.', { ms: answerMs(text) + (tally.asked ? MARKS_LINGER_MS : 0), kicker: 'answer', end: 'answer' });
+    this.explain(text || 'I did not get an answer back. Try asking again.', { ms: answerMs(text) + (tally.asked ? MARKS_LINGER_MS : 0), kicker: 'answer', end: 'answer', notice: text ? ANSWER_NOTICE : '' });
     if (!tally.asked) return;
     // Once the marks are down: count them, and take them off when the screen
     // under them moves (a scroll, another window), so none sits on the wrong thing.
@@ -1066,7 +1067,7 @@ class GuideSession {
     this.logTiming(opts.end || 'explain', Boolean(opts.fail || opts.unanswered));
     this.setState('explaining');
     const actions = opts.fail ? [{ id: 'settings', label: 'Open Settings', primary: true }, { id: 'dismiss', label: 'OK' }] : [{ id: 'dismiss', label: 'OK' }];
-    this.d.send('guide:bubble', { text, anchor: 'knot', task: 'ask', kind: opts.fail ? 'error' : '', kicker: opts.fail ? 'could not answer' : (opts.kicker || ''), actions, sessionId: s ? s.id : null, speak: s && s.source === 'voice' && !this.saidThisStep() ? text : undefined });
+    this.d.send('guide:bubble', { text, anchor: 'knot', task: 'ask', kind: opts.fail ? 'error' : '', kicker: opts.fail ? 'could not answer' : (opts.kicker || ''), notice: opts.notice || '', actions, sessionId: s ? s.id : null, speak: s && s.source === 'voice' && !this.saidThisStep() ? text : undefined });
     this.clearExplain();
     // An answer stays up long enough to read (opts.ms); a step's note does not.
     this.explainTimer = setTimeout(() => { if (this.state === 'explaining') this.dismiss('explain-timeout'); }, opts.ms || EXPLAIN_MS);

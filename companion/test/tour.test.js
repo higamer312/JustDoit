@@ -33,7 +33,7 @@ test('ten cards in the planned order, one or two spoken sentences each, no em da
   assert.equal(T.OF, 10);
   assert.deepEqual(cards.map((c) => c.kind), ['mic', 'key', 'questions', 'home', 'sharing', 'ai', 'guide', 'hands', 'dashboard', 'done']);
   assert.deepEqual(Object.keys(T.STEP), ['hello'].concat(cards.map((c) => c.kind), 'stop'), 'STEP names every card in order, the uncounted hello first and the Mac\'s stop card last');
-  assert.deepEqual(cards.map((c) => c.title), ['Now, can I hear you?', 'This is how you talk to me', 'Three quick questions', 'Where should I live?', 'On a call or a recording', 'Your own plan answers', 'I see what you see', 'I can use the mouse too', 'The dashboard', "That's it, Maya."]);
+  assert.deepEqual(cards.map((c) => c.title), ['Now, can I hear you?', 'This is how you talk to me', 'Three quick questions', 'Where should I live?', 'On a call or a recording', 'Pick what I run on', 'I see what you see', 'I can use the mouse too', 'The dashboard', "That's it, Maya."]);
   assert.deepEqual(cards.map((c) => c.skip), [true, true, true, true, true, true, true, true, true, false]);
   for (const c of cards) {
     assert.equal(c.of, 10); assert.equal(c.progress, null, 'no download, no progress line');
@@ -85,9 +85,9 @@ test('the settings cards: where Pip lives, screen sharing, your own plan', () =>
   assert.equal(forced.toggle.disabled, true); assert.match(forced.note, /this session/);
   const ai = T.card(T.STEP.ai, { caps: full });
   assert.equal(ai.input, undefined, 'there is no key to paste');
-  assert.deepEqual(ai.actions.map((a) => a.id), ['tour-get-claude', 'tour-test-ai', 'tour-next']);
+  assert.deepEqual(ai.actions.map((a) => a.id), ['tour-pick-plan', 'tour-test-ai', 'tour-next']);
   const cli = T.card(T.STEP.ai, { caps: Object.assign({}, full, { cli: true }) });
-  assert.match(cli.body, /Claude Code is on this computer/); assert.deepEqual(cli.actions.map((a) => a.id), ['tour-test-ai', 'tour-next']);
+  assert.match(cli.body, /Claude Code is on this computer/); assert.deepEqual(cli.actions.map((a) => a.id), ['tour-test-ai', 'tour-pick-plan', 'tour-next']);
 });
 
 test('card 9 walks the dashboard: four stops on the rail, the name "the dashboard" throughout', () => {

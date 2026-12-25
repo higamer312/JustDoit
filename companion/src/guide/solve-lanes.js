@@ -74,7 +74,7 @@ async function equivalent(a, b, { client = jev, timeoutMs = 1200 } = {}) {
   } catch (_) { return false; } finally { clearTimeout(timer); }
 }
 
-async function runLanes({ call, input, cap, signal, fastModel, checkerModel = 'claude-sonnet-5', hedgeAfterMs = 4000, now = Date.now, onFirstToken = () => {}, onFast = () => {}, onSteps = () => {}, onChecked = () => {}, compare = equivalent }) {
+async function runLanes({ call, input, cap, signal, fastModel, checkerModel = 'careful', hedgeAfterMs = 4000, now = Date.now, onFirstToken = () => {}, onFast = () => {}, onSteps = () => {}, onChecked = () => {}, compare = equivalent }) {
   const t0 = now();
   const timing = { fastFirstTokenMs: null, fastAnswerMs: null, checkerFirstStepMs: null, checkerMs: null, agreed: null, fastModel, checkerModel };
   const req = buildSolveRequest(input);

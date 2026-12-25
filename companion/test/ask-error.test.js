@@ -7,14 +7,19 @@ const { plainAskError, NO_AI_COPY } = require('../src/ask-error');
 const CASES = [
   ['cli_failed: API Error: 402 This request requires more credits', /out of usage/],
   ['cli_spend_limit', /out of usage/],
-  ['cli_failed: {"error":{"code":429,"message":"You exceeded your current quota"}}', /too many asks from your plan/],
-  ['cli_failed: {"error":{"code":503,"message":"high demand"}}', /Claude is busy right now/],
+  ['cli_failed: {"error":{"code":429,"message":"You exceeded your current quota"}}', /too many asks right now/],
+  ['cli_failed: {"error":{"code":503,"message":"high demand"}}', /Your plan is busy right now/],
   ['cli_failed: Failed to authenticate: OAuth session expired', /signed out[\s\S]*sign in with your plan/],
   ['cli_not_logged_in', /signed out/],
-  ['fetch failed', /could not reach Claude\. Check your internet/],
+  ['fetch failed', /could not reach your plan\. Check your internet/],
   ['cli_timeout: no answer started within 45 s', /took too long/],
-  ['no_ai', /I need Claude Code to answer/],
+  ['no_ai', /I need an AI plan to answer/],
   ['incomplete model reply: MAX_TOKENS', /cut off/],
+  ['cli_spend_limit: x [plan:codex]', /^Your ChatGPT plan is out of usage/],
+  ['cli_offline: fetch failed [plan:opencode]', /could not reach the free model/],
+  ['cli_unsupported [plan:codex]', /^ChatGPT Codex is too old/],
+  ['cli_missing [plan:claude]', /^Claude Code is not on this computer/],
+  ['no_free_model [plan:opencode]', /no free model/],
   ['something odd', /Something went wrong/],
 ];
 
