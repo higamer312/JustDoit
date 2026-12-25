@@ -130,3 +130,17 @@ test('the Mac hello waits for a TextEdit that is only just starting, and logs wh
   assert.match(script, /k is not in \{-600, -609\}/, 'a refusal is never asked again');
   assert.match(H.readResult(1, '', 'execution error: TextEdit got an error: Application isn\u2019t running. (-600)').why, /^TextEdit not available: .*\(-600\)$/);
 });
+
+test('after the permissions the dashboard opens on Home and asks for the introduction, once somebody has not begun it', () => {
+  const main = read('index.js'), host = read('../src/main-companion.js'), home = read('home/home.js'), page = read('home/index.html');
+  const next = main.slice(main.indexOf('function tourNext() {'), main.indexOf('function tourTargetShown('));
+  assert.match(next, /if \(tour\.permsOnly\) \{ tourPermsClose\(\); if \(!macPermsNeeded\(\)\) tourAfterPerms\(\); return; \}/, 'the card on its own');
+  assert.match(next, /if \(tourInviteDue\(\)\) \{ tourPermsClose\(\); tourAfterPerms\(\); return; \}/, 'Continue in the setup');
+  assert.match(main, /if \(from === 'resume' && !tour && tourInviteDue\(\) && !macPermsNeeded\(\)\)/, 'back from the restart, nothing left to allow');
+  assert.match(main, /return IS_MAC && Tour\.shouldShow\(p\) && p\.tour_begun !== true;/, 'never again once begun, done or skipped');
+  assert.match(host, /process\.platform === 'darwin' && !atLogin && api\.getPreferences\(\)\.tour_resume\) openHome\(\)/, 'the restart itself brings the window back');
+  assert.match(host, /showIntro: invite =>/);
+  assert.match(home, /if\(p&&p\.invite&&!\$\('#tour-card'\)\.hidden\)tourInvite\(true\)/);
+  assert.ok(page.indexOf('id="tour-card"') < page.indexOf('class="d-grid"'), 'above everything else on Home');
+  assert.ok(fs.existsSync(path.join(__dirname, '..', 'home', 'pip-greeting.png')));
+});

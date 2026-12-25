@@ -45,6 +45,7 @@ const RULES_TEXT = [
   '',
   'Their work:',
   '- lines holds only what the student wrote for this problem, in order. The problem as given is not a line. Empty when they have written nothing.',
+  '- When they say their own answer in their words, like "I got 6x - 4", it is their work too, even when it is not on the screen: put just that answer in lines, as the last line, and judge it.',
   '- Redo each line yourself, and copy what is written, not what should be there. List every line. ok is "no" for a wrong line, and "unsure" for one you cannot read for certain.',
   '- If a mark could be read two ways and it matters, do not guess: ok is "unsure", and ask names the two readings.',
   '- A different but valid method is right. Judge the maths or the reasoning, not the style.',

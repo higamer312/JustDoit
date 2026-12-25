@@ -66,13 +66,22 @@ body.home-view #update-card { margin: 12px 22px 0; }
 .d-empty strong { color: var(--jc-text); font-weight: 600; }
 .d-empty .d-btn { margin-top: 6px; }
 
-/* The tour: one line until it is done, then gone. */
-#tour-card { display: flex; align-items: center; justify-content: space-between; gap: 12px; max-width: none; margin-bottom: 10px; padding: 10px 12px; }
+/* The introduction: the first thing on the page until it is started or skipped, one line while it runs, then gone. */
+#tour-card { display: flex; align-items: center; justify-content: space-between; gap: 20px; max-width: none; margin: 0 0 18px; padding: 18px 22px; border: 2px solid var(--jc-text); border-radius: 18px; }
+#tour-card > div:not(.start-actions) { flex: 1; min-width: 0; }
+#tour-card img { flex: none; width: 104px; height: 120px; }
+#tour-card.running { gap: 12px; padding: 10px 12px; border: 1px solid var(--jc-border); border-radius: 13px; }
+#tour-card.running img { display: none; }
 #tour-card[hidden] { display: none; }
-#tour-card h3 { margin: 0; font-size: 15px; font-weight: 600; line-height: 20px; color: var(--jc-text); }
-#tour-card .muted { font-size: 13px; line-height: 17px; }
-#tour-card .start-actions { flex: none; margin: 0; flex-wrap: nowrap; gap: 6px; }
+#tour-card h3 { margin: 0 0 4px; font-size: 22px; font-weight: 600; line-height: 28px; color: var(--jc-text); }
+#tour-card.running h3 { margin: 0; font-size: 15px; line-height: 20px; }
+#tour-card .muted { font-size: 15px; line-height: 21px; }
+#tour-card.running .muted { font-size: 13px; line-height: 17px; }
+#tour-card .start-actions { flex: none; margin: 0; flex-flow: column; gap: 6px; }
 #tour-card .start-actions button { padding: 0 14px; font: 600 14px/20px var(--font); }
+#tour-card:not(.running) #tour-start { min-height: 44px; padding: 0 20px; border-radius: 22px; font-size: 16px; }
+.rail, .d-strip, .d-grid, #d-week, #d-quick { transition: opacity .2s; }
+body.tour-invite :is(.rail, .d-strip, .d-grid, #d-week, #d-quick):not(:focus-within) { opacity: .35; }
 #tour-card #tour-state:empty { display: none; }
 
 /* Projects and asks: hairline rows, no boxes. */
