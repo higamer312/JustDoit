@@ -23,7 +23,7 @@ Pip shows a card with these. Press **Allow** on each one and turn on Just Click 
 
 ## After an update
 
-From 0.1.1 on, update in **Settings**, **Updates**. From an older version, quit Just Click and replace the copy in Applications.
+From 0.1.1 on, update in **Settings**, **Updates**. From an older version, quit Just Click, download it here again, replace the copy in Applications, and do steps 3 and 4 again.
 
 macOS treats each new version as a new app, so the permissions card comes back. Press **Allow** on each one again, even if its switch already looks on. If macOS asks for your Mac password to open "Just Click Safe Storage", that is where your settings are kept locked: choose **Always Allow**.
 
