@@ -1,6 +1,7 @@
 'use strict';
 const { PLANS } = require('../../src/plans/catalog');
-const { SETUP_NOTICE } = require('./ai-notice');
+// Said once, here, on the card and never out loud. Not beside answers (Aarish, 2026-12-25).
+const SETUP_NOTICE = 'AI can be wrong, so check anything that matters.';
 // The first-run tour: eleven cards on the Knot's own sheet over the person's
 // real screen (renders-0115-2026-11-02, O1 direction B; reworked after
 // Pranav's live test of 2026-11-02, docs/tour-0115.md). The Knot's voice

@@ -13,7 +13,6 @@ const store = require('./src/store');
 const { captureScreenshot } = require('./src/screen');
 const { createSTT } = require('./src/stt');
 const { plainAskError, failureText, NO_AI_COPY } = require('./src/ask-error');
-const { ANSWER_NOTICE } = require('./src/ai-notice');
 const { MODES } = require('./src/prompts');
 const { appendResumeContext } = require('./src/profile-context');
 const { loadPack, appendPack, extractNumbers, extractCard } = require('./src/context-pack');
@@ -6434,7 +6433,7 @@ async function answerPlain(text, source, heardAt, opts = {}) {
     const spoken = rs.spoken.join(' ').trim() || String(answer || '').trim();
     // Cut off with "stop" while it was still answering: nothing more pops up.
     if (speechStoppedAt > t0) { outcome = 'stopped'; return; }
-    send('guide:bubble', { text: spoken || 'I did not get an answer back.', anchor: 'knot', task: 'ask', style: opts.style || undefined, notice: spoken ? ANSWER_NOTICE : '', actions: [{ id: 'dismiss', label: 'OK' }], sessionId: null, speak: source === 'voice' && !said ? spoken : undefined });
+    send('guide:bubble', { text: spoken || 'I did not get an answer back.', anchor: 'knot', task: 'ask', style: opts.style || undefined, actions: [{ id: 'dismiss', label: 'OK' }], sessionId: null, speak: source === 'voice' && !said ? spoken : undefined });
   } catch (e) {
     if (wasStopped(e)) { outcome = 'stopped'; return; }
     outcome = 'error';
@@ -6745,7 +6744,7 @@ async function answerFile(text) {
   console.log('[file] answered in ' + (Date.now() - t0) + 'ms');
   if (!win || win.isDestroyed()) return;
   send('guide:state', { state: 'explaining', task: 'ask' });
-  send('guide:bubble', { text: answer.replace(/[–—]/g, ',').slice(0, 900), anchor: 'knot', task: 'ask', kicker: failed ? 'could not answer' : ctx.name.slice(0, 40), notice: failed ? '' : ANSWER_NOTICE, kind: failed ? 'error' : '', actions: failed ? [{ id: 'settings', label: 'Open Settings', primary: true }, { id: 'dismiss', label: 'OK' }] : [{ id: 'dismiss', label: 'OK' }] });
+  send('guide:bubble', { text: answer.replace(/[–—]/g, ',').slice(0, 900), anchor: 'knot', task: 'ask', kicker: failed ? 'could not answer' : ctx.name.slice(0, 40), kind: failed ? 'error' : '', actions: failed ? [{ id: 'settings', label: 'Open Settings', primary: true }, { id: 'dismiss', label: 'OK' }] : [{ id: 'dismiss', label: 'OK' }] });
 }
 
 function guideDismiss(reason) {
@@ -6871,7 +6870,7 @@ async function answerSelection(text) {
   if (selection !== sel || !win || win.isDestroyed()) return;
   send('guide:state', { state: 'explaining', task: 'ask' });
   // A failure keeps the same bubble but says so (kind) and offers the fix.
-  send('guide:bubble', { text: answer.replace(/[–—]/g, ',').slice(0, 600), anchor: 'tip', task: 'ask', kicker: failed ? 'could not answer' : sel.name ? sel.name.slice(0, 40) : 'selected', notice: failed ? '' : ANSWER_NOTICE, kind: failed ? 'error' : '', actions: [{ id: 'walk', label: 'Walk me through it', primary: walk }, { id: 'dismiss', label: 'OK' }, ...(failed ? [{ id: 'settings', label: 'Open Settings', primary: true }] : [])] });
+  send('guide:bubble', { text: answer.replace(/[–—]/g, ',').slice(0, 600), anchor: 'tip', task: 'ask', kicker: failed ? 'could not answer' : sel.name ? sel.name.slice(0, 40) : 'selected', kind: failed ? 'error' : '', actions: [{ id: 'walk', label: 'Walk me through it', primary: walk }, { id: 'dismiss', label: 'OK' }, ...(failed ? [{ id: 'settings', label: 'Open Settings', primary: true }] : [])] });
 }
 
 function walkFromSelection() {

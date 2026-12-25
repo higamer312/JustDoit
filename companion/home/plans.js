@@ -38,13 +38,12 @@
   ICON.warn = ICON.bad;
   const icon = (tone) => (ICON[tone] ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICON[tone] + '</svg>' : '');
 
-  function mount({ list, notice, api, run, esc, mac }) {
+  function mount({ list, api, run, esc, mac }) {
     let panel = { current: '', plans: [] }, choosing = '', seq = 0, poll = null;
     const busy = {}, notes = {}, WAIT_MS = 15 * 60000;
     let waitUntil = 0;
 
     function paint() {
-      notice.textContent = panel.notice || '';
       const focus = list.contains(document.activeElement) ? [document.activeElement.dataset.plan, document.activeElement.dataset.do] : null;
       list.innerHTML = panel.plans.map((p) => {
         const using = p.id === panel.current, others = panel.plans.filter((o) => o.id !== p.id && o.state === 'ready');

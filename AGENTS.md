@@ -9,7 +9,7 @@
   its isolated mode or it is refused; OpenCode runs in a home folder of the app's own. Never switch plans for the person.
 - Adding a tool: a file in `src/plans/`, its entry in `catalog.js`, its line in `src/ai.js`, and a stand-in in
   `companion/test/plans-contract.test.js`, which runs every feature's prompt and reply through it.
-- The words that say AI can be wrong live in `companion/src/ai-notice.js`; every AI answer shows one.
+- That AI can be wrong is said once, on the setup tour's plan card (`tour.js`). Do not repeat it by answers or say it aloud.
 - OpenCode's free models: only the ones in `ALLOWED_MODELS`. Read https://opencode.ai/docs/zen before adding one.
 - Anything that acts, speaks or asks must stop: `stopEverything()` in `companion/index.js` is the one stop, and
   nothing may start while `isOn()` is false.

@@ -23,7 +23,6 @@
 'use strict';
 
 const { buildSolveRequest, parseSolveReply, cellsChanged, newTextFraction } = require('./solve');
-const { ANSWER_NOTICE } = require('../ai-notice');
 const { runLanes } = require('./solve-lanes');
 const { cacheSimilarity, homeworkText, critical, criticalRemoved } = require('./assignment-watch');
 const { sameForeground } = require('./assignment-capture');
@@ -570,7 +569,6 @@ class Assignment {
   sendBubble(payload) {
     this.up = true;
     payload.solveGen = this.gen;
-    payload.notice = ANSWER_NOTICE;
     if (!this.voiceEnabled) payload.speak = undefined;
     if (payload.speak && payload.speak === this.lastSpoken) payload.speak = undefined;
     if (payload.speak) this.lastSpoken = payload.speak;

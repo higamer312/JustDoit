@@ -2564,7 +2564,6 @@
     $('#gb-kicker').textContent = p.kicker || '';
     $('#gb-text').textContent = p.text || '';
     $('#gb-hint').textContent = p.hint || '';
-    $('#gb-notice').textContent = p.notice || '';
     renderSteps(p.plan);
     const actions = $('#gb-actions');
     actions.innerHTML = '';

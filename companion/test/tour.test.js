@@ -90,6 +90,11 @@ test('the settings cards: where Pip lives, screen sharing, your own plan', () =>
   assert.match(cli.body, /Claude Code is on this computer/); assert.deepEqual(cli.actions.map((a) => a.id), ['tour-test-ai', 'tour-pick-plan', 'tour-next']);
 });
 
+test('that AI can be wrong is on the plan card, whichever plan, and never spoken', () => {
+  for (const caps of [full, Object.assign({}, full, { cli: true, plan: 'codex' })]) assert.match(T.card(T.STEP.ai, { caps }).body, /AI can be wrong, so check anything that matters\./);
+  assert.doesNotMatch(T.spokenLines(full).join(' '), /can be wrong/);
+});
+
 test('card 9 walks the dashboard: four stops on the rail, the name "the dashboard" throughout', () => {
   assert.deepEqual(T.DASHBOARD_STOPS.map((s) => s.view), ['start', 'saved', 'folders', 'settings']);
   for (const s of T.DASHBOARD_STOPS) assert.match(s.line, /^(Home|Saved|Files|Settings): /);
