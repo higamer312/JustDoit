@@ -53,7 +53,7 @@ npm start
 ## Credit and licence
 
 Just Click is a fork of [Nūs Companion](https://github.com/potlakai/nus-companion) by Pranav Desu, used under
-the Apache License 2.0, and most of the code here is theirs. This version is changed: a new name and character,
+the Apache License 2.0. This version is changed: a new name and character,
 only your own plan for answers, no accounts or statistics, and an off switch. "Nūs" and the Knot are trademarks
 of Pranav Desu; Just Click is not made or endorsed by them.
 
