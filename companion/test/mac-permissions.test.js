@@ -117,8 +117,8 @@ test('main: Allow asks macOS, or opens the right pane of System Settings; the ca
 
 test('main: a screen switch turned on while Just Click runs is seen, so the card offers the restart', async () => {
   const main = read('companion/index.js'), { screenAccess } = require('../src/eyes/mac');
-  const look = main.slice(main.indexOf('async function macScreenLook(T)'), main.indexOf('function tourPermsView(T)'));
-  assert.match(look, /!\(T\.permsAsked\.screen \|\| T\.permsBefore\.screen\)/, 'only after an Allow');
+  const look = main.slice(main.indexOf('async function macScreenLook(T, now = false)'), main.indexOf('function tourPermsView(T)'));
+  assert.match(look, /!\(now \|\| T\.permsAsked\.screen \|\| T\.permsBefore\.screen\)/, 'only after an Allow, or as part of one');
   assert.match(look, /if \(T\.screenOn\) st\.screen = 'granted'/);
   assert.match(main, /const st = tourPermStatus\(T\), at = T\.permsAtStart/, 'the card and its Restart button read it');
   assert.match(main, /if \(tour !== T \|\| !T\.perms\) \{ clearInterval\(T\.permsTimer\); return; \}\s*macScreenLook\(T\)/, 'while the card is up');
@@ -155,7 +155,7 @@ test('main: the first screen Allow of a run clears Just Click\'s own old switch,
   assert.match(reset, /if \(!\/\^\[A-Za-z0-9\.-\]\+\$\/\.test\(id\)\)/, 'nothing odd ever reaches the command');
   assert.match(reset, /execFile\('\/usr\/bin\/tccutil', \['reset', 'ScreenCapture', id\]/, 'only the Screen Recording entry, only for this app');
   const ask = main.slice(main.indexOf('async function tourPermAsk(which)'), main.indexOf('function tourPermsRestart()'));
-  assert.match(ask, /\} else if \(which === 'screen' && before !== 'granted'\) \{\s*if \(hooks\.tourPrefs\) hooks\.tourPrefs\.set\('perms_screen_asked', true\);\s*await macScreenReset\(\);/, 'only while the screen is off, before macOS is asked');
+  assert.match(ask, /\} else if \(which === 'screen' && before !== 'granted'\) \{\s*if \(hooks\.tourPrefs\) hooks\.tourPrefs\.set\('perms_screen_asked', true\);[\s\S]*?await macScreenLook\(T, true\)[^\n]*\n\s*if \(!T\.screenOn\) await macScreenReset\(\);/, 'only while the screen is off, before macOS is asked');
   assert.ok(ask.indexOf('await macScreenReset()') < ask.indexOf('desktopCapturer.getSources'));
   assert.match(ask, /routeLog\('tour: screen ask failed: ' \+ \(\(e && e\.message\) \|\| String\(e\)\)\)/, 'Electron\'s bare string is logged, not "undefined"');
   assert.match(ask, /if \(T\.permsBusy\[which\]\) return;/, 'a second click while macOS asks does nothing');
@@ -165,6 +165,20 @@ test('main: the first screen Allow of a run clears Just Click\'s own old switch,
   assert.match(card, /if \(p\.perms_screen_asked === true && T\.permsAtStart\.screen === 'granted'\) hooks\.tourPrefs\.set\('perms_screen_asked', false\);/, 'forgotten once it is on');
   assert.match(main, /askedBefore: T\.permsBefore \|\| \{\}/);
   assert.match(card, /process\.execPath\.includes\('\/AppTranslocation\/'\)/, 'the log says when macOS runs a moved copy');
+});
+
+test('a Mac with the screen off is never looked at, so macOS is asked only by Allow', async () => {
+  const { screenAllowed } = require('../src/screen');
+  const says = (word) => ({ platform: 'darwin', systemPreferences: { getMediaAccessStatus: (k) => { assert.equal(k, 'screen'); return word; } } });
+  assert.equal(screenAllowed(says('granted')), true);
+  for (const word of ['denied', 'not-determined', 'restricted']) assert.equal(screenAllowed(says(word)), false, word);
+  assert.equal(screenAllowed({ platform: 'win32', systemPreferences: null }), true, 'Windows is as it was');
+  const src = read('companion/src/screen.js');
+  for (const name of ['captureScreenshot', 'captureDisplay']) assert.match(src, new RegExp('async function ' + name + '\\([^\\n]*\\) \\{\\n  mustBeAllowed\\(\\);'), name + ' checks before it looks');
+  assert.equal((src.match(/desktopCapturer\.getSources/g) || []).length, 2);
+  const main = read('companion/index.js');
+  assert.equal((main.match(/desktopCapturer\.getSources/g) || []).length, 2, 'the Allow button, and meeting audio, which checks too');
+  assert.match(main, /if \(!screenAllowed\(\)\) \{ callback\(\); return; \}[^\n]*\n    desktopCapturer/);
 });
 
 test('renderer: the rows drawn as text, and kept up to date', () => {

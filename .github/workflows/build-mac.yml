@@ -1,7 +1,7 @@
 # Builds Just Click for Apple Silicon Macs on one of GitHub's macOS computers and keeps the
 # dmg as a download on the run's page for 7 days. Started by hand only (Actions, build-mac, Run
-# workflow). It never makes a release: a release is public the moment it exists, so that stays a
-# human step.
+# workflow). A build never makes a release. A release is public the moment it exists, so it is a
+# separate run that names a finished build and a version, started only once a person has said yes.
 #
 # The dmg is ad-hoc signed, not notarized: there is no Apple Developer ID yet, so macOS asks once
 # (System Settings, Privacy & Security, Open Anyway). No secret is used anywhere in this file.
@@ -15,12 +15,43 @@ on:
         type: choice
         default: macos-15
         options: [macos-15, macos-26]
+      publish_run:
+        description: "Leave empty to build. To make a PUBLIC test release, the number of a finished build run"
+        default: ''
+      publish_tag:
+        description: "Only with the box above: the version, such as v0.1.0-test.1"
+        default: ''
 
 permissions:
   contents: read
 
 jobs:
+  # Publishes the very file an earlier run built and checked. Nothing is built again.
+  publish:
+    if: inputs.publish_run != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN: ${{ inputs.publish_run }}
+      TAG: ${{ inputs.publish_tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish the test version
+        run: |
+          [[ "$RUN" =~ ^[0-9]+$ && "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-test\.[0-9]+$ ]]
+          [ "$(gh api "repos/$GH_REPO/actions/runs/$RUN" -q '.name + " " + .conclusion')" = "build-mac success" ]
+          SHA="$(gh api "repos/$GH_REPO/actions/runs/$RUN" -q .head_sha)"
+          gh run download "$RUN" -n just-click-mac-arm64-dmg -D out
+          ls -la out; (cd out && shasum -a 256 Just-Click-mac-arm64.dmg)
+          gh release create "$TAG" out/Just-Click-mac-arm64.dmg --prerelease --target "$SHA" --title "Just Click for Mac, ${TAG#v} (early test version)" --notes-file build/dmg/release-notes.md
+
   mac:
+    if: inputs.publish_run == ''
     runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 45
     env:

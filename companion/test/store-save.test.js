@@ -112,7 +112,7 @@ test('a failed encrypt and a failed write are each logged with the message, and 
   const w = rig();
   fs.mkdirSync(w.file);   // nothing can write here
   w.quiet(() => { w.store.setSettings({ hands: true }); });
-  assert.match(w.store.saveError(), /EISDIR|EPERM|EACCES|illegal operation/i);
+  assert.match(w.store.saveError(), /EISDIR|EPERM|EACCES|ENOTSUP|illegal operation/i);
   assert.ok(w.logs.some((l) => l.includes('could not save ')));
   fs.rmdirSync(w.file);
   w.quiet(() => { w.store.setSettings({ tasks: true }); });

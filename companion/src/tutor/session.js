@@ -106,7 +106,7 @@ class Tutor {
     try {
       const cap = await this.d.capture();
       if (gen !== this.gen) return false;
-      if (!cap || !cap.dataUrl) { rec.outcome = 'no picture'; if (kind !== 'auto') this.fail('I could not read the screen.', 'Allow screen recording for Just Click in System Settings, then try again.'); return false; }
+      if (!cap || !cap.dataUrl) { rec.outcome = 'no picture'; if (kind !== 'auto') this.fail('I could not read the screen.', process.platform === 'darwin' ? 'In the menu bar, click my icon, choose Mac permissions, and press Allow beside Screen Recording.' : 'Allow screen capture for Just Click, then try again.'); return false; }
       const wrong = before && before.lines.find((l) => l.ok === 'no');
       const req = buildLessonRequest({ kind, question, window: front, cursor: cap.cursor, level: s.level, ruleId: rule.id, otherThan: ask.otherThan,
         previous: before ? { label: before.label, problem: before.problem, wrong: wrong ? wrong.text : '' } : null });

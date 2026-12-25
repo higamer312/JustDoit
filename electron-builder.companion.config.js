@@ -1,4 +1,5 @@
 const base = require('./electron-builder.config.js');
+const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 // The base config's afterPack leaves a bundle alone when `codesign -dv` finds any signature, and
@@ -7,18 +8,31 @@ const { execFileSync } = require('child_process');
 // indicates they must be present"), and a downloaded copy was "damaged and can't be opened", with no
 // Open Anyway (a MacBook Air, 2026-12-01). The Companion seals the whole bundle ad hoc unless it
 // already verifies whole (a Developer ID run, or a pass already made), and checks the seal after.
+// macOS remembers a permission, and the Keychain key that locks the settings, by who signed the app. Signed
+// ad hoc, that is this one build and no other, so every new build is a stranger: the Screen Recording switch
+// shows on and does nothing, and the Keychain asks for the Mac's password (Aarish's Mac, 2026-12-25).
+// JUST_CLICK_SIGN_IDENTITY names a signing certificate in the build Mac's Keychain, used for every build
+// there so they all count as one app. Without it, ad hoc as before. An Apple Development certificate is
+// for that Mac only: never publish a build made with it. A public build needs Developer ID and
+// notarization, which this does not do yet.
+const SIGN_AS = (process.env.JUST_CLICK_SIGN_IDENTITY || '').trim() || '-';
 // Windows builds go to the base hook as before (it does nothing off darwin).
 function sealMacApp(context) {
   if (context.electronPlatformName !== 'darwin') return base.afterPack(context);
   const appPath = path.join(context.appOutDir, context.packager.appInfo.productFilename + '.app');
-  try {
+  if (SIGN_AS === '-') try {
     execFileSync('codesign', ['--verify', '--deep', '--strict', appPath], { stdio: 'ignore' });
     console.log('[electron-builder] ' + path.basename(appPath) + ' verifies whole; leaving it.');
     return;
   } catch (_) { /* not sealed yet: seal it */ }
-  execFileSync('codesign', ['--force', '--deep', '--sign', '-', appPath], { stdio: 'inherit' });
+  // The helpers in Resources come signed ad hoc, so each is signed by name with the same certificate.
+  if (SIGN_AS !== '-') for (const helper of ['hands/nus-hands', 'eyes/nus-eyes', 'whisper/whisper-cli', 'whisper/whisper-server']) {
+    const file = path.join(appPath, 'Contents', 'Resources', helper);
+    if (fs.existsSync(file)) execFileSync('codesign', ['--force', '--sign', SIGN_AS, file], { stdio: 'inherit' });
+  }
+  execFileSync('codesign', ['--force', '--deep', '--sign', SIGN_AS, appPath], { stdio: 'inherit' });
   execFileSync('codesign', ['--verify', '--deep', '--strict', appPath], { stdio: 'inherit' });
-  console.log('[electron-builder] ad-hoc sealed ' + path.basename(appPath) + ' (no Developer ID in the environment).');
+  console.log('[electron-builder] sealed ' + path.basename(appPath) + (SIGN_AS === '-' ? ' ad hoc (no signing certificate named).' : ' with the certificate named in JUST_CLICK_SIGN_IDENTITY.'));
 }
 // The version of this app, its own count from the fork on. package.json holds the same number.
 const VERSION = require('./package.json').version;
