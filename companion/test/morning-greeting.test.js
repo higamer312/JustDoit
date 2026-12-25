@@ -284,7 +284,7 @@ test('host: a described morning is shown as steps before anything runs', () => {
   assert.match(show, /P\.nextQuestion\(S\.plan\)/, 'an unclear step is asked about first');
   assert.match(show, /rt-ms-try[\s\S]{0,120}rt-ms-edit[\s\S]{0,80}rt-ms-skip/, 'Try it, Edit, Skip');
   const tryIt = HOST.slice(HOST.indexOf('async function setupTry('), HOST.indexOf('function setupSave('));
-  assert.match(tryIt, /runSteps\(steps, \{ auto: false \}\)/, 'the trial runs only on the press');
+  assert.match(tryIt, /runSteps\(steps, \{ auto: false, shouldStop: stopped \}\)/, 'the trial runs only on the press');
   const save = HOST.slice(HOST.indexOf('function setupSave('), HOST.indexOf('function setupSchedule('));
   assert.match(save, /S\.results\.filter\(\(r\) => r\.ok\)/, 'only what worked in the trial is kept');
   assert.match(save, /\{ name: 'morning', minSteps: 1 \}/, 'saved with no schedule: when it runs is asked next');

@@ -61,7 +61,7 @@ test('a question about the selection is answered at the thread tip and can becom
   assert.match(main, /if \(p && p\.action === 'walk' && selection\) \{ walkFromSelection\(\); return; \}/);
   assert.match(main, /send\('guide:bubble', \{ text: answer[^\n]*anchor: 'tip', task: 'ask'[^\n]*\{ id: 'walk', label: 'Walk me through it', primary: walk \}, \{ id: 'dismiss', label: 'OK' \}/);
   assert.match(main, /getGuide\(\)\.start\(sel\.question, 'typed'\);/);
-  assert.match(main, /selection = null;\n  if \(wasActive\)/, 'Esc and Pip click clear the selection');
+  assert.match(main, /selection = null;\n  selectionGeneration\+\+;[^\n]*\n  if \(wasActive\)/, 'Esc and Pip click clear the selection');
 });
 
 test('guide steps through the Claude Code fallback ask for the fast model', () => {

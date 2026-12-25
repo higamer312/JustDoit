@@ -38,7 +38,7 @@ test('actual assignment handoff clears selection, composer and mic without flush
 });
 
 test('mode off also clears a one-off answer made before mode activation', () => {
-  const off=source.slice(source.indexOf('function assignmentOff()'),source.indexOf('// After a spoken command'));
+  const off=source.slice(source.indexOf('function assignmentOff(quiet)'),source.indexOf('// After a spoken command'));
   let stopped=0; const ctx={assignmentTimer:null,assignmentPulseTimer:null,probe:null,eyes:null,guide:null,assignment:{isOn:()=>false,view:{answer:'42'},stop:()=>stopped++},flash(){},clearInterval};
   vm.runInNewContext(off+'; assignmentOff();',ctx); assert.equal(stopped,1);
 });

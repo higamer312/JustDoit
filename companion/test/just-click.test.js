@@ -46,13 +46,13 @@ test('no server of the original\'s, no other AI service and no key store', () =>
 test('Stop ends everything that acts, speaks or asks', () => {
   const main = read('companion/index.js');
   const stop = main.slice(main.indexOf('function stopEverything(why)'), main.indexOf('function pttCancel()'));
-  for (const part of ['stopSeq++', 'hooks.stopAnswers()', 'hushSpeech(', 'pttCancel()', 'dictStop(', 'stopHands(', 'tasks.cancel(', 'guide.dismiss(', 'assignmentOff()', 'setCapturing(false)']) assert.ok(stop.includes(part), part);
+  for (const part of ['stopSeq++', 'hooks.stopAnswers()', 'hushSpeech(', 'pttCancel()', 'dictStop(', 'stopHands(', 'tasks.cancel(', 'guide.dismiss(', 'assignmentOff(true)', 'reflex.stop()', 'setCapturing(false)']) assert.ok(stop.includes(part), part);
   assert.match(main, /born !== stopSeq \? \{ error: 'aborted' \}/, 'an ask from before the stop never reaches the plan');
   assert.match(read('src/main-companion.js'), /stopAnswers: \(\) => ai\.stopAll\(\)/);
 });
 
 test('an answer that ends late leaves the newer one alone', () => {
-  assert.match(read('companion/index.js'), /if \(mine === answerSeq\) \{ state\.busy = false; if \(!ptt\.held\) restoreKnotState\(\); \}/);
+  assert.match(read('companion/index.js'), /release\(\);\s+if \(mine === answerSeq && !state\.busy && !ptt\.held\) restoreKnotState\(\);/);
   assert.match(read('companion/src/guide/session.js'), /if \(this\.session !== s\) return;/);
 });
 
