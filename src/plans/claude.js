@@ -3,6 +3,7 @@
 // pool in src/claude-pool.js; this file adds what the other tools have too:
 // is it signed in, sign in, and close.
 const { spawn: nodeSpawn, execFile } = require('child_process');
+const { track } = require('../children');
 const fs = require('fs');
 const path = require('path');
 const { createClaudePool, killTree } = require('../claude-pool');
@@ -92,7 +93,7 @@ function createClaudePlan({ finder, baseDir, env, log = () => {}, spawn = nodeSp
       let child, timer, done = false;
       const finish = (r) => { if (done) return; done = true; clearTimeout(timer); if (signal) signal.removeEventListener('abort', stop); resolve(r); };
       const stop = () => { killTree(child); finish({ error: 'aborted' }); };
-      try { child = spawn(cliPath, ['auth', 'login', '--claudeai'], { env: env(), cwd: baseDir, windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] }); }
+      try { child = track(spawn(cliPath, ['auth', 'login', '--claudeai'], { env: env(), cwd: baseDir, windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] })); }
       catch (e) { resolve({ error: 'cli_spawn_failed', detail: e.message }); return; }
       if (child.stdin) child.stdin.on('error', () => {});
       child.on('error', (e) => finish({ error: 'cli_spawn_failed', detail: e.message }));

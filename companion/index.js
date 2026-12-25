@@ -2411,6 +2411,7 @@ function updateTrayMenu() {
       ...(back ? [{ label: 'Turn off until I turn it on', click: disableCompanion }] : []),
       { type: 'separator' },
       { label: 'Open the dashboard', click: () => { if (hooks.showDesktop) hooks.showDesktop(); } },
+      { label: 'Restart Just Click', click: () => hooks.restartApp() },
       { label: 'Quit Just Click', click: () => app.quit() },
     ]));
     tray.setToolTip(back ? 'Just Click, paused until ' + back : 'Just Click, off');
@@ -2442,6 +2443,7 @@ function updateTrayMenu() {
     { label: 'Open the dashboard', click: () => { if (hooks.showDesktop) hooks.showDesktop(); } },
     { label: 'My week' + trayStreakWords(' (', ')'), click: () => { if (typeof hooks.showMyNus === 'function') hooks.showMyNus(); } },
     { type: 'separator' },
+    { label: 'Restart Just Click', click: () => hooks.restartApp() },
     { label: 'Quit Just Click', click: () => app.quit() },
   ]));
   tray.setToolTip(`Just Click, ${visible ? 'on screen' : 'hidden'}${trayStreakWords(', ', '')}, ${captureHidden() ? 'hidden from' : 'visible in'} screen shares (${HOTKEY_MOD}+Shift+Space)`);
@@ -5831,9 +5833,9 @@ function tourPermsCard(same) {
     const p = (hooks.tourPrefs && hooks.tourPrefs.get()) || {};
     T.permsBefore = { screen: p.perms_screen_asked === true && T.permsAtStart.screen !== 'granted' };
     if (p.perms_screen_asked === true && T.permsAtStart.screen === 'granted') hooks.tourPrefs.set('perms_screen_asked', false);
+    if (p.perms_auto_restarted === true && T.permsAtStart.screen === 'granted') hooks.tourPrefs.set('perms_auto_restarted', false);
   }
-  // macOS's own "Quit & Reopen" (offered when the screen switch goes on) picks the tour up again at launch.
-  if (hooks.tourPrefs && !T.permsOnly) hooks.tourPrefs.set('tour_resume', true);
+  if (hooks.tourPrefs && !T.permsOnly) hooks.tourPrefs.set('tour_step', T.step);   // where a restart comes back to
   const card = tourPermsView(T);
   send('tour:card', card);
   tourSay(card.spoken);
@@ -5849,11 +5851,13 @@ function tourPermsCard(same) {
     const c = tourPermsView(T), key = JSON.stringify([c.rows, c.status]);
     if (key === last) return;
     last = key;
-    send('tour:update', { rows: c.rows, status: c.status, actions: c.actions });
+    if (T.screenOn) tourArmResume();   // macOS offers its own Quit & Reopen now
+    send('tour:update', { rows: c.rows, status: T.autoRestart ? Tour.PERMS_RESTARTING : c.status, actions: c.actions });
+    tourPermsAutoRestart(T, c);
   }, 1000);
 }
 function tourPermsStop() {
-  if (tour) { tour.perms = false; clearInterval(tour.permsTimer); }
+  if (tour) { tour.perms = false; clearInterval(tour.permsTimer); clearTimeout(tour.autoRestart); tour.autoRestart = null; }
   if (hooks.tourPrefs) hooks.tourPrefs.set('tour_resume', false);
 }
 // Allow: macOS's own question the first time; after that only System Settings can change it.
@@ -5867,6 +5871,7 @@ async function tourPermAsk(which) {
   if (T.permsBusy[which]) return;   // a second click while macOS is still asking
   T.permsBusy[which] = true;
   const before = tourPermStatus(T)[which];
+  if (which === 'screen' && before !== 'granted') tourArmResume();   // macOS may offer Quit & Reopen from here on
   routeLog('tour: permission ' + which + ' asked (' + before + ')');
   if (which === 'microphone' && before === 'not-determined') {
     try { await require('electron').systemPreferences.askForMediaAccess('microphone'); } catch (e) { routeLog('tour: microphone ask failed: ' + ((e && e.message) || String(e))); }
@@ -5888,12 +5893,27 @@ async function tourPermAsk(which) {
   const c = tourPermsView(T);
   send('tour:update', { rows: c.rows, status: c.status, actions: c.actions });
 }
-// Restart: the tour carries on at the next launch (src/main-companion.js reads tour_resume).
+// The next launch carries on from here (src/main-companion.js reads tour_resume): 'perms' for the card on
+// its own, true for the tour. Set only once a restart is likely: Allow was pressed, the screen switch
+// went on, or Restart. Set by the card merely showing, it brought the card back at every launch for as
+// long as the screen was off (2026-12-25).
+function tourArmResume() { if (hooks.tourPrefs && tour) hooks.tourPrefs.set('tour_resume', tour.permsOnly ? 'perms' : true); }
 function tourPermsRestart() {
   routeLog('tour: restart for the screen permission');
-  if (hooks.tourPrefs && tour && !tour.permsOnly) hooks.tourPrefs.set('tour_resume', true);
-  app.relaunch();
-  app.quit();
+  hooks.restartApp();   // beforeRestart arms the resume
+}
+// Everything needed is on and only the restart is left: it happens by itself, after a moment to read why.
+// Once until the screen has worked, so a Mac that still says no after the restart is never put in a loop.
+const PERMS_RESTART_MS = 4000;
+function tourPermsAutoRestart(T, c) {
+  if (!T.screenOn || T.autoRestart || !c.restartReady || !hooks.tourPrefs) return;
+  if ((hooks.tourPrefs.get() || {}).perms_auto_restarted === true) return;
+  T.autoRestart = setTimeout(() => {
+    if (tour !== T || !T.perms) return;
+    hooks.tourPrefs.set('perms_auto_restarted', true);
+    tourPermsRestart();
+  }, PERMS_RESTART_MS);
+  send('tour:update', { status: Tour.PERMS_RESTARTING });
 }
 // The tray's "Mac permissions": the same card on its own, the tour left as it was.
 function permsOpen() {
@@ -5946,6 +5966,9 @@ function tourStart(from) {
   if (tour) { tourCardOut({ spoken: '' }); return; }
   tour = { step: from === 'hello' ? Tour.STEP.hello : 1, name: '', qa: Tour.QUESTIONS.map((q) => ({ q: q.q, a: '' })), hear: null, caps: tourCaps(), from: from || 'home', handsRunning: false, handsAbort: false, shown: false, voiceWas: null };
   if (from !== 'hello') tour.step = Tour.firstStep(tour.caps);
+  // After a restart: the card it was on, not the first one again.
+  const saved = (hooks.tourPrefs && hooks.tourPrefs.get()) || {};
+  if (from === 'resume') { if (Tour.order(tour.caps).includes(saved.tour_step)) tour.step = saved.tour_step; tour.name = firstName(); }
   tour.voiceWas = tour.caps.voice.installed;
   // The card it starts on listens as it would after Continue (a Mac starts on the talk key's card, which hears the name).
   tour.hear = Tour.hearFor(tour.step);
@@ -5953,10 +5976,12 @@ function tourStart(from) {
   handsAppList();   // the app catalog loads now, so Notepad is known by card 9
   tourAskAi();
   if (from === 'hello') { tourHello(tour).catch((e) => { routeLog('hello: ' + e.message); if (tour) { tour.caps.helloTyped = false; tourCardOut(); } }); return; }
+  // The screen works: what was remembered about asking for it is over.
+  if (IS_MAC && macPermStatus().screen === 'granted') for (const k of ['perms_screen_asked', 'perms_auto_restarted']) if (saved[k]) hooks.tourPrefs.set(k, false);
   // Mac, a tour started from Home (or picked up after a restart): what is still off comes first.
   // Picked up after the screen's restart, the card also comes back for the one it had not reached.
-  const resumed = !!hooks.tourPrefs && (hooks.tourPrefs.get() || {}).tour_resume === true;
-  if (resumed) hooks.tourPrefs.set('tour_resume', false);
+  const resumed = from === 'resume';
+  if (saved.tour_resume) hooks.tourPrefs.set('tour_resume', false);
   if (IS_MAC && (macPermsNeeded() || (resumed && macPermStatus().accessibility === 'denied'))) { tourPermsCard(true); return; }
   tourCardOut();
 }
@@ -6390,7 +6415,7 @@ function tourEnd(reason) {
   else if (T.shown) send('guide:done', { sessionId: null });
   send('hands:state', { active: false, waiting: false });
   send('tour:end', { reason });
-  if (hooks.tourPrefs) { hooks.tourPrefs.set('tour_done', true); hooks.tourPrefs.set('tour_step', 0); }
+  if (hooks.tourPrefs) { hooks.tourPrefs.set('tour_done', true); hooks.tourPrefs.set('tour_step', 0); hooks.tourPrefs.set('tour_resume', false); }
   try { applySettingsPatch({ onboarded: true }); } catch (_) { /* a settings write never breaks the end */ }
   routeLog('tour ' + reason + (T.name ? ' (' + T.name + ')' : ''));
   restoreKnotState();
@@ -7637,6 +7662,24 @@ function initCompanion(providedHooks = {}) {
     // Smoke runs only: build the Hands agent and read the screen once. No clicks.
     handsCheck: async () => { const a = getAgent(); const s = await handsRead(); return { agent: Boolean(a), probe: probeReady(), fg: s.fg ? { process: s.fg.process || '', title: String(s.fg.title || '').slice(0, 40), hwnd: Boolean(s.fg.hwnd) } : null, elements: s.elements.length, boxed: s.elements.filter((e) => e.box).length, capture: Boolean(s.cap), apps: handsAppList().length }; },
     show: forceShow,
+    // After a restart in the middle of the setup: the same card again (src/main-companion.js).
+    resumeTour: () => {
+      const only = hooks.tourPrefs.get().tour_resume === 'perms';
+      if (tour) return;   // the person already opened it themselves
+      if (!only) { forceShow(); tourStart('resume'); return; }
+      hooks.tourPrefs.set('tour_resume', false);
+      permsOpen();
+    },
+    beforeRestart: () => tourArmResume(),
+    // Quitting: Pip and the menu bar icon go first, whatever else takes longer.
+    leaveScreen: () => {
+      stopEverything('quit');
+      stopProbe();
+      if (touchPad) touchPad.close();
+      if (win && !win.isDestroyed()) win.destroy();
+      win = null;
+      if (tray) { tray.destroy(); tray = null; }
+    },
     startTour: (from) => { forceShow(); tourStart(from || 'home'); return companionStatus(); },
     // The first run only (main, after the sign-in): the Notepad hello, then its card. Once.
     helloFirstRun: () => { const p = hooks.tourPrefs ? hooks.tourPrefs.get() : {}; if (p.hello_done || p.tour_done || tour) return false; tourStart('hello'); return true; },  // no forceShow: on Windows it activates the Knot's window, which would take the focus from Notepad (walk 2026-11-11)

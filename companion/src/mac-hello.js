@@ -18,6 +18,7 @@
 //
 // Pure Node: spawn and the clock are injectable for the tests.
 const { spawn: nodeSpawn } = require('child_process');
+const { track } = require('../../src/children');
 
 const CHAR_DELAY_S = 0.055;   // as on Windows (hello.js CHAR_MS)
 const LINE_DELAY_S = 0.38;    // a beat after each line (hello.js LINE_PAUSE_MS)
@@ -80,7 +81,7 @@ function runMacHello(text, { spawn = nodeSpawn, aborted = () => false, limitMs =
   return new Promise((resolve) => {
     let child, out = '', err = '', done = false, waited = 0;
     const finish = (r) => { if (done) return; done = true; clearTimer(timer); resolve(r); };
-    try { child = spawn('osascript', args(text), { stdio: ['ignore', 'pipe', 'pipe'] }); } catch (e) { resolve({ outcome: 'skipped', why: 'osascript would not start: ' + e.message, typed: 0 }); return; }
+    try { child = track(spawn('osascript', args(text), { stdio: ['ignore', 'pipe', 'pipe'] })); } catch (e) { resolve({ outcome: 'skipped', why: 'osascript would not start: ' + e.message, typed: 0 }); return; }
     const timer = setTimer(() => {
       waited += 250;
       if (aborted() || waited >= limitMs) { try { child.kill(); } catch (_) { /* gone */ } finish({ outcome: aborted() ? 'stopped' : 'skipped', why: aborted() ? 'Esc' : 'no answer in ' + Math.round(limitMs / 1000) + ' s (the Automation question still open?)', typed: 0 }); }

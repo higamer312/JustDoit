@@ -81,7 +81,7 @@ test('main-companion: the second copy from sign-in is ignored before the dashboa
   const from = main.indexOf("app.on('second-instance'");
   const handler = main.slice(from, main.indexOf('});', from) + 3);
   assert.ok(handler.indexOf('openHome()') > 0, 'the handler was read to its end');
-  assert.match(handler, /\(_event, argv\) =>/);
+  assert.match(handler, /\(_event, argv, _cwd, from\) =>/);
   assert.ok(handler.indexOf('if (isLoginLaunch(argv)) return;') > 0, 'the guard is there');
   assert.ok(handler.indexOf('isLoginLaunch(argv)') < handler.indexOf('openHome()'), 'and it comes first');
   assert.doesNotMatch(main, /setLoginItemSettings/, 'the login item is written only by src/autostart.js');

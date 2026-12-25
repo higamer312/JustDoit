@@ -134,10 +134,13 @@ test('main: a screen switch turned on while Just Click runs is seen, so the card
 
 test('restart: the tour carries on at the next launch, and the tray opens the card any time', () => {
   const main = read('companion/index.js'), host = read('src/main-companion.js');
-  assert.match(main, /function tourPermsRestart\(\) \{[\s\S]*?hooks\.tourPrefs\.set\('tour_resume', true\);\s*app\.relaunch\(\);\s*app\.quit\(\);/);
-  assert.match(main, /if \(hooks\.tourPrefs && !T\.permsOnly\) hooks\.tourPrefs\.set\('tour_resume', true\);/, 'macOS\'s own Quit and Reopen picks it up too');
+  assert.match(main, /function tourPermsRestart\(\) \{[^}]*hooks\.restartApp\(\);/);
+  assert.match(main, /beforeRestart: \(\) => tourArmResume\(\),/, 'any restart in the middle of the tour picks it up again');
+  const card = main.slice(main.indexOf('function tourPermsCard(same)'), main.indexOf('function tourPermsStop()'));
+  assert.doesNotMatch(card.slice(0, card.indexOf('setInterval(')), /tour_resume'|tourArmResume/, 'the card merely showing never brings it back at every launch');
+  assert.match(card, /if \(T\.screenOn\) tourArmResume\(\);/, 'macOS\'s own Quit and Reopen picks it up too');
   assert.match(main, /function tourPermsStop\(\) \{[\s\S]*?hooks\.tourPrefs\.set\('tour_resume', false\);/);
-  assert.match(host, /if \(process\.platform === 'darwin' && !SMOKE && !firstRun && companion\.isEnabled\(\) && api\.getPreferences\(\)\.tour_resume === true && api\.getPreferences\(\)\.tour_done !== true\) setTimeout\(\(\) => \{ try \{ companion\.startTour\('home'\); \}/);
+  assert.match(host, /if \(process\.platform === 'darwin' && !SMOKE && !firstRun && companion\.isEnabled\(\) && api\.getPreferences\(\)\.tour_resume\) setTimeout\(\(\) => \{ try \{ companion\.resumeTour\(\); \}/, 'also for a tour taken again after it was done');
   assert.match(main, /\.\.\.\(IS_MAC \? \[\{ label: 'Mac permissions', click: \(\) => permsOpen\(\) \}\] : \[\]\),/);
   assert.match(main, /if \(\(action === 'tour-skip' \|\| action === 'tour-finish'\) && tour\.permsOnly\) \{ tourPermsClose\(\); return; \}/, 'from the tray, closing it never ends the tour');
 });

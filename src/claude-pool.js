@@ -20,6 +20,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { spawn: nodeSpawn, execFile } = require('child_process');
+const { track } = require('./children');
 
 const IS_WIN = process.platform === 'win32';
 // Three prompts are warmed at the talk key: the guide, Hands and the plain
@@ -180,7 +181,7 @@ function createClaudePool({ cliPath, cwd, env, log = () => {}, spawn = nodeSpawn
   function launch(args) {
     const isShim = /\.(cmd|bat)$/i.test(cliPath);
     const opts = { cwd: cwd || os.tmpdir(), env: baseEnv(), windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] };
-    const child = isShim ? spawn('cmd.exe', ['/c', cliPath, ...args], opts) : spawn(cliPath, args, opts);
+    const child = track(isShim ? spawn('cmd.exe', ['/c', cliPath, ...args], opts) : spawn(cliPath, args, opts));
     child.stdin.on('error', () => {});
     return child;
   }
