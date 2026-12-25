@@ -23,7 +23,7 @@ function rig({ settings = { dictation: true }, helper = true, trusted = true, ta
     Dictate, MacHands, TalkKey, macChordMods, IS_MAC: true, STANDALONE: true, MAC_TAP_MS: 450, PTT_MIN_BYTES: 100, RMS_GATE: 1, MOD_VKS: [],
     app: { isPackaged: true, getPath: () => '/nowhere' }, store: { getSettings: () => settings }, state: {}, win: { isDestroyed: () => false }, hooks: {}, tour: null, probe: null, stopSeq: 0, speakMuteUntil: 0, lastRewrite: '', macMicAsking: false,
     ptt: { held: false, accelerator: talk }, isOn: () => true, probeReady: () => false, keyRecording: () => false, tourKeyProblem: noop,
-    macHelperPath: () => (helper ? '/helper' : null), macTrusted: () => trusted, macSpeechReady: () => true, macMicAllowed: async () => true,
+    macHelperPath: () => (helper ? '/helper' : null), macTrusted: () => trusted, macAskAccess: () => { if (!trusted) g.send('guide:bubble', MacHands.accessCard('needs-access', { dictation: true })); return !trusted; }, macSpeechReady: () => true, macMicAllowed: async () => true,
     globalShortcut: { register: (a, fn) => { if (taken.includes(a)) return false; keys.set(a, fn); return true; }, unregister: (a) => keys.delete(a) },
     watchChordRelease: (o) => { const w = { ...o, stopped: false, stop() { w.stopped = true; } }; watches.push(w); return w; },
     getHands: () => ({ request: async (op, p) => {

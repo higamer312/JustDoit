@@ -3093,14 +3093,28 @@ function macReflexReady() { return IS_MAC && Boolean(macHelperPath()); }
 // instead, so the next try works without quitting Nus.
 let macKeysCardAt = 0, macHelperRestartAt = 0;
 function macKeysNoAccess() {
-  // Once per 20 s: a helper that still says off after a fresh start gets the card, not a loop.
-  if (macTrusted(true) && Date.now() - macHelperRestartAt > 20000) { macHelperRestartAt = Date.now(); handsLog('Accessibility is on but the helper says off: starting it again'); if (hands) { try { hands.stop(); } catch (_) { /* gone */ } hands = null; } getHands(); flash('One moment. Say that again.', 3500); return; }
+  // On in macOS, off for the helper: started again, at most once per 20 s. Never the card: the person has
+  // already allowed it (Aarish, 2026-12-25: "you keep asking when you have them").
+  if (macTrusted(true) && Date.now() - macHelperRestartAt <= 20000) { flash('Accessibility is on, but I cannot type yet. In the menu bar, click my icon and choose Restart Just Click.', 7000); return; }
+  if (macTrusted(true)) { macHelperRestartAt = Date.now(); handsLog('Accessibility is on but the helper says off: starting it again'); if (hands) { try { hands.stop(); } catch (_) { /* gone */ } hands = null; } getHands(); flash('One moment. Say that again.', 3500); return; }
   if (Date.now() - macKeysCardAt < 1500) return;
   macKeysCardAt = Date.now();
   routeLog('quick command: waiting for Accessibility');
-  const card = MacHands.accessCard('needs-access', { keys: true });
-  if (card) send('guide:bubble', card);
+  macAskAccess({ keys: true });
 }
+// The one place that asks for Accessibility outside the permissions card. Never when macOS already says
+// yes, and with a card at most once per build: after that, a line saying where it is. True when it is off.
+function macAskAccess(opts) {
+  if (macTrusted(true)) return false;
+  if (macAccessAsked()) { flash(MacHands.ACCESS_LINES.again, 6000); return true; }
+  macAccessNoteAsked();
+  send('guide:bubble', MacHands.accessCard('needs-access', opts));
+  return true;
+}
+function macBuild() { return MacPerms.buildId(process.resourcesPath) || 'dev'; }
+let macAskedHere = false;
+function macAccessAsked() { return macAskedHere || !!hooks.tourPrefs && (hooks.tourPrefs.get() || {}).mac_access_asked === macBuild(); }
+function macAccessNoteAsked() { macAskedHere = true; if (hooks.tourPrefs) hooks.tourPrefs.set('mac_access_asked', macBuild()); }
 function getReflex() {
   if (!reflex) {
     const macSide = IS_MAC ? {
@@ -3573,6 +3587,7 @@ function handsOn() {
 // The Mac's Accessibility card (companion/src/hands/mac.js), by the Knot. Shown when the person
 // turns Hands on, and again when they ask for a task before macOS has given the permission.
 function showMacAccessCard(st) {
+  if (st === 'needs-access') return macAskAccess();
   const card = MacHands.accessCard(st);
   if (!card) return false;
   send('guide:bubble', card);
@@ -5446,8 +5461,8 @@ function macDictationSwitched() {
   if (!dictationOn()) dictRelease('cancel');
   registerMacDictation();
   if (!isOn() || !dictationOn()) return;
-  if (!macTrusted(true)) send('guide:bubble', MacHands.accessCard('needs-access', { dictation: true }));
-  else if (dict.accelerator) flash('Dictation is on. Click into a text box, hold ' + dictKeyWords() + ', speak, and let go.', 6000);
+  if (macAskAccess({ dictation: true })) return;
+  if (dict.accelerator) flash('Dictation is on. Click into a text box, hold ' + dictKeyWords() + ', speak, and let go.', 6000);
 }
 function stopDictWatch() { if (dict.macWatch) { dict.macWatch.stop(); dict.macWatch = null; } }
 function startDictWatch() {
@@ -5474,7 +5489,7 @@ async function dictPressMac() {
   if (keyRecording()) { tourKeyProblem('Pip already uses those for something else. Try others.'); return; }
   if (dict.held) { if (Date.now() - dict.startedAt > 700) dictStop('toggle'); return; }
   if (ptt.held || dict.busy || dict.gate || macMicAsking || !dictationOn()) return;
-  if (!macTrusted(true)) { send('guide:bubble', MacHands.accessCard('needs-access', { dictation: true })); return; }
+  if (macAskAccess({ dictation: true })) return;
   if (!macSpeechReady()) { flash('Talking is not set up on this Mac, so I cannot type what you say.', 6000); return; }
   const g = dict.gate = { at: Date.now(), verdict: null, blocked: false }, stopped = stopCheck();
   try {
@@ -5872,6 +5887,7 @@ function macPermsAfterUpdate() {
   hooks.tourPrefs.set('mac_perms', { build, had: MacPerms.granted(now) });
   if (prefs.tour_done !== true || !lost.length || tour || !isOn()) return;
   routeLog('permissions: a new build, and macOS no longer allows ' + lost.join(', '));
+  if (lost.includes('accessibility')) macAccessNoteAsked();   // this card is the one ask for this build
   permsOpen({ updated: true });
 }
 // macOS tells a running app the screen answer it had at launch, so a switch turned on after that looks
@@ -5995,7 +6011,7 @@ async function tourPermAsk(which) {
     if (!T.screenOn) try { await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1, height: 1 } }); } catch (e) { routeLog('tour: screen ask failed: ' + ((e && e.message) || String(e))); }
   }
   // Asking puts Just Click in the Accessibility list, so the person only has to flip its switch.
-  else if (which === 'accessibility' && before !== 'granted') { await macClearOld('accessibility'); try { require('electron').systemPreferences.isTrustedAccessibilityClient(true); } catch (_) { /* older Electron */ } }
+  else if (which === 'accessibility' && before !== 'granted') { macAccessNoteAsked(); await macClearOld('accessibility'); try { require('electron').systemPreferences.isTrustedAccessibilityClient(true); } catch (_) { /* older Electron */ } }
   T.permsBusy[which] = false;
   T.permsAsked[which] = true; T.permsLast = which;
   if (tour !== T || !T.perms) return;   // Continue was pressed while macOS asked: that card is gone

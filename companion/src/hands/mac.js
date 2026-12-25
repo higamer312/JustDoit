@@ -279,6 +279,7 @@ function accessState({ setting, helper, trusted }) {
 const ACCESS_LINES = {
   title: 'Hands needs one more permission on a Mac',
   hint: 'Press Allow, then turn on Just Click in the list that opens. If it already looks on, that switch belongs to an older version, and Allow clears it.',
+  again: 'I cannot click or type for you yet. To allow it, click my icon in the menu bar and choose Mac permissions.',
   noHelper: 'Hands is not in this Mac build yet.',
   ready: 'Hands is on. Ask me to do something in an app, like "open TextEdit and write my to-do list". Press Esc to stop me.',
   dictationTitle: 'Typing what you say needs one more permission on a Mac',
