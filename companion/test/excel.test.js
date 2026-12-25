@@ -52,10 +52,13 @@ test('one read at a time, a slow Excel is given up on, and a refusal is remember
   const s = X.createExcel({ spawn: slow.spawn, limitMs: 20 });
   assert.equal(await s.select('A1'), null); assert.equal(slow.calls[0].child.killed, true);
   let told = 0;
-  const no = osascript(() => ({ err: 'Not authorized to send Apple events to Microsoft Excel. (-1743)' }));
-  const n = X.createExcel({ spawn: no.spawn, onRefused: () => { told++; } });
+  const no = osascript(() => on ? { out: OUT } : ({ err: 'Not authorized to send Apple events to Microsoft Excel. (-1743)' }));
+  let clock = 0, on = false;
+  const n = X.createExcel({ spawn: no.spawn, now: () => clock, onRefused: () => { told++; } });
   assert.equal(await n.read(), null); assert.equal(await n.read(), null);
   assert.equal(no.calls.length, 1); assert.equal(told, 1);
+  clock = 61000; assert.equal(await n.read(), null); assert.equal(no.calls.length, 2); assert.equal(told, 1, 'the hint comes once');
+  on = true; clock = 122000; assert.equal((await n.read()).active, 'D2', 'switched on since: no restart needed');
   clearInterval(awake);
 });
 

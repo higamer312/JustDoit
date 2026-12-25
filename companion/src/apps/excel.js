@@ -21,6 +21,7 @@ const { track } = require('../../../src/children');
 const BUNDLE = 'com.microsoft.Excel';
 const READ_MS = 2500;         // the longest an ask waits for Excel
 const PROMPT_MS = 40000;      // the first read may be waiting on macOS's own question
+const REFUSED_MS = 60000;     // after a No, asked again this much later: the switch may be on by then
 const MAX_ROWS = 40, MAX_COLS = 16, MAX_CELL = 60;
 const F = '\u001f', R = '\u001e', G = '\u001d';   // between cells, rows and parts
 
@@ -219,11 +220,11 @@ function locate({ ties, places, target, zoom = 100, scale = 1 }) {
   return { x: Math.round(target.x * k + x), y: Math.round(target.y * k + y), w: Math.max(4, Math.round(target.w * k)), h: Math.max(4, Math.round(target.h * k)) };
 }
 
-function createExcel({ spawn = nodeSpawn, log = () => {}, limitMs = READ_MS, onRefused = () => {} } = {}) {
-  let refused = false, allowed = false, reading = null;
+function createExcel({ spawn = nodeSpawn, log = () => {}, limitMs = READ_MS, onRefused = () => {}, now = () => Date.now() } = {}) {
+  let refusedAt = null, told = false, allowed = false, reading = null;
   function run(script, args, ms) {
     return new Promise((resolve) => {
-      if (refused) { resolve(null); return; }
+      if (refusedAt !== null && now() - refusedAt < REFUSED_MS) { resolve(null); return; }
       let child, out = '', err = '', done = false;
       const end = (v) => { if (done) return; done = true; clearTimeout(timer); resolve(v); };
       const timer = setTimeout(() => { log('no answer in ' + ms + ' ms'); try { child.kill(); } catch (_) { /* gone */ } end(null); }, ms);
@@ -235,8 +236,11 @@ function createExcel({ spawn = nodeSpawn, log = () => {}, limitMs = READ_MS, onR
       child.stderr.on('data', (d) => { err += d; });
       child.on('error', (e) => { log(e.message); end(null); });
       child.on('close', (code) => {
-        if (code === 0) { allowed = true; end(out.replace(/\n$/, '')); return; }
-        if (/-1743|not authori[sz]ed/i.test(err)) { refused = true; log('macOS does not allow controlling Excel'); try { onRefused(); } catch (_) { /* only a hint */ } }
+        if (code === 0) { allowed = true; refusedAt = null; told = false; end(out.replace(/\n$/, '')); return; }
+        if (/-1743|not authori[sz]ed/i.test(err)) {
+          refusedAt = now(); allowed = false; log('macOS does not allow controlling Excel');
+          if (!told) { told = true; try { onRefused(); } catch (_) { /* only a hint */ } }
+        }
         else log(err.trim().slice(0, 160));
         end(null);
       });
@@ -278,9 +282,6 @@ function createExcel({ spawn = nodeSpawn, log = () => {}, limitMs = READ_MS, onR
       const rect = (r) => ({ x: r[0], y: r[1], w: r[2], h: r[3] });
       return locate({ ties, places: rows.slice(0, ties.length).map(rect), target: rect(rows[ties.length]), zoom: rows[ties.length + 1][0], scale });
     },
-    get refused() { return refused; },
-    // The person may have allowed it since: the next ask tries again.
-    retry() { refused = false; },
   };
 }
 
