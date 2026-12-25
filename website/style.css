@@ -5,6 +5,7 @@
   font-display: swap;
 }
 
+:root { color-scheme: dark; }
 * { box-sizing: border-box; }
 body {
   --panel: #292929;
@@ -20,8 +21,8 @@ body {
 }
 
 a { color: inherit; text-decoration: none; }
-a:focus-visible { outline: 3px solid var(--accent); outline-offset: 5px; }
-header, nav, .brand, .download, .keys {
+:focus-visible { outline: 3px solid #FFE5A0; outline-offset: 5px; }
+header, nav, nav a, .brand, .download, .keys {
   display: flex;
   align-items: center;
 }
@@ -30,8 +31,9 @@ header {
   padding: 23px 0;
   border-bottom: 1px solid var(--line);
 }
+.brand, nav a { min-height: 44px; }
 .brand { gap: 10px; font-size: 1.4rem; font-weight: 730; letter-spacing: -.045em; }
-nav { gap: 32px; color: var(--muted); font-size: .96rem; font-weight: 500; }
+nav { flex-wrap: wrap; justify-content: center; gap: 32px; color: var(--muted); font-size: .96rem; font-weight: 500; }
 nav a:hover { color: var(--ink); }
 
 h1, h2, h3, p, dl, dd { margin: 0; }
@@ -49,10 +51,12 @@ p, dd, dt span, footer { color: var(--muted); }
   color: #1E1E1E;
   background: #FEC63A;
   padding: 16px 26px;
-  border-radius: 14px;
+  border-radius: 24px;
   font-weight: 700;
 }
-.download:hover { transform: translateY(-2px); }
+.download:hover { background: #FFE5A0; }
+.download:active { background: #D96516; }
+.hero .requirements { max-width: 27em; font-size: .95rem; margin: 14px 0 0; }
 .hello {
   display: grid;
   justify-items: center;
@@ -68,7 +72,7 @@ p, dd, dt span, footer { color: var(--muted); }
   background: radial-gradient(circle, #484540 1.25px, transparent 1.5px) center / 21px 21px;
   mask-image: radial-gradient(ellipse, black 40%, transparent 73%);
 }
-.hello img { width: min(88%, 330px); height: auto; }
+.hello img { width: min(88%, 288px); height: auto; }
 .hello span {
   position: absolute;
   top: 6%;
@@ -88,7 +92,12 @@ article p { font-size: 1rem; }
 .row, footer { border-top: 1px solid var(--line); padding: 56px 0; }
 .row { align-items: start; gap: 24px; }
 strong, dt, kbd { color: var(--ink); font-weight: 600; }
-.keys { gap: 9px; margin-bottom: 16px; color: var(--accent); }
+.providers ul { padding-left: 1.2em; margin: 12px 0 20px; color: var(--muted); }
+.providers li::marker { color: var(--accent); }
+.providers li + li, dd + dd { margin-top: 6px; }
+.providers p + p, .stop + p { margin-top: 12px; }
+.keys, .steps strong span { color: var(--muted); }
+.keys { gap: 9px; margin-bottom: 16px; }
 kbd { font: 550 .95rem Geist, system-ui, sans-serif; padding: 6px 12px; border-bottom-width: 3px; border-radius: 8px; }
 .stop, dd + dt { margin-top: 24px; }
 dt span { font-weight: 400; }
@@ -106,6 +115,11 @@ footer address {
 footer a { color: var(--ink); text-decoration: underline var(--accent); text-underline-offset: 4px; }
 footer a:hover { color: var(--accent); }
 
+@media (max-width: 380px) {
+  nav[aria-label="Main"] { display: grid; grid-template-columns: repeat(2, 1fr); }
+  nav a { justify-content: center; }
+}
+
 @media (max-width: 950px) {
   .hello span { left: 0; top: 0; }
   article { padding-inline: 18px; }
@@ -113,7 +127,7 @@ footer a:hover { color: var(--accent); }
 @media (max-width: 760px) {
   body { max-width: 540px; }
   header { flex-direction: column; gap: 16px; padding: 16px 0; }
-  nav { font-size: .86rem; gap: 4vw; }
+  nav { font-size: .86rem; gap: 0 4vw; }
   .hero, .features, .row { grid-template-columns: 1fr; }
   .hero { text-align: center; padding: 24px 0 56px; }
   .hello { grid-row: 1; padding: 18px 0 0; }
@@ -121,7 +135,7 @@ footer a:hover { color: var(--accent); }
   .hello span { font-size: .88rem; left: calc(50% - 135px); padding: 6px 12px; }
   h1 { font-size: clamp(3.4rem, 15vw, 4.8rem); }
   .hero p { margin: 12px auto 24px; }
-  .download { margin: auto; }
+  .download, .hero .requirements { margin-inline: auto; }
   .features { margin: 20px 0 40px; }
   article { padding: 8px 22px 24px; }
   article img { width: 86px; height: auto; }
@@ -130,7 +144,6 @@ footer a:hover { color: var(--accent); }
   kbd { padding-inline: 8px; }
 }
 
-nav { flex-wrap: wrap; justify-content: center; }
 .guide { overflow-wrap: anywhere; }
 .intro, .guide section {
   display: grid;
@@ -167,7 +180,6 @@ details { padding: 0 20px; }
 details + details { margin-top: 12px; }
 summary { cursor: pointer; font-weight: 600; padding: 18px 0; }
 summary::marker, details a { color: var(--accent); }
-summary:focus-visible { outline: 2px solid var(--accent); }
 details ol { padding-left: 24px; margin-top: 8px; color: var(--muted); }
 details a { text-decoration: underline; }
 details p:last-child { padding-bottom: 18px; }
