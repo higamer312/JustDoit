@@ -67,7 +67,8 @@ function createClaudePlan({ finder, baseDir, env, log = () => {}, spawn = nodeSp
     if (o.signal && o.signal.aborted) return { error: 'aborted' };
     if (!cliPath) return { error: 'cli_missing' };
     const content = [];
-    if (o.image) content.push({ type: 'image', dataUrl: o.image });
+    const pictures = [o.image, o.closeUp].filter(Boolean);
+    pictures.forEach((dataUrl, i) => { if (pictures.length > 1) content.push({ type: 'text', text: 'Picture ' + (i + 1) + ':' }); content.push({ type: 'image', dataUrl }); });
     content.push({ type: 'text', text: prompt });
     const result = await getPool(cliPath).run({ model: modelOf(o), effort: effortOf(o), system: o.system, content, onDelta: o.onDelta, timeoutMs: TIMEOUT_MS, signal: o.signal });
     if (result.error === 'cli_spawn_failed') { finder.forget(); close(); }   // it moved or was removed: look again next time

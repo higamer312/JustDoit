@@ -209,7 +209,8 @@ function createCodexPlan({ finder, baseDir, env, log = () => {}, spawn = nodeSpa
         threadId = id;
         s.turns.set(threadId, { end, event });
         const input = [];
-        if (o.image) input.push({ type: 'image', url: o.image });
+        const pictures = [o.image, o.closeUp].filter(Boolean);
+        pictures.forEach((url, i) => { if (pictures.length > 1) input.push({ type: 'text', text: 'Picture ' + (i + 1) + ':' }); input.push({ type: 'image', url }); });
         input.push({ type: 'text', text: String(prompt) });
         const effort = pickEffort(model, o.effort ? String(o.effort) : o.fast ? 'low' : 'medium');
         const started = await s.call('turn/start', { threadId, input, ...(effort ? { effort } : {}) });

@@ -21,6 +21,7 @@
 //   front()                    -> the window in front where there is no probe (a Mac), or null
 //   reader()                   -> reads controls where there is no probe (a Mac with Accessibility on): uia.list, uia.find, uia.frompoint; or null
 //   clicks()                   -> how many clicks so far, where the click watcher is a guess (a Mac), or absent
+//   closer({ ask, mode, fg, words }) -> { closeUp, reading } or null: the question they are on, large (closer.js)
 //   appState(fg)               -> what the app in front says about itself (src/apps/excel.js):
 //                                 { text, rules, key, content, selection, place(ref, cap) -> rect|null }, or null
 //   llm()                      -> createLLM(settings): { ready, complete({system, turns, imageDataUrl, json}) }
@@ -77,6 +78,7 @@ const MARKS_WATCH_MS = 700;       // how often the screen is looked at while mar
 const FOUND_MS = 12000;           // a thing found on the screen stays ringed this long
 const FOUND_FRAME_SHARE = 0.3;    // wider than this share of the screen, it gets a frame, not a ring
 const STEP_FRAME_SHARE = 0.25;    // a walkthrough step this big a share of its window is framed, not ringed
+const CLOSER_WAIT_MS = 2500;      // how long an answer waits for the close-up of the question they are on
 const PAGE_WAIT_MS = 1500;        // how long a drawing answer waits for the window's own words
 const PEN_WAIT_LINE = 'Checking it line by line.';
 const MARKS_LIGHT = 0.55;        // brightness (0..1) under a mark from which the page counts as light
@@ -665,7 +667,12 @@ class GuideSession {
     }
     const appSays = await this.appSoon(this.readApp(fg));
     if (gen !== this.gen) return;
-    const req = buildScreenAnswer({ app: appSays, ask: s.task, mode: s.answer || 'ask', window: s.app || {}, draw: drawing, elements: listed, pageText });
+    const tl = now();
+    const look = this.d.closer && !appSays && ['ask', 'explain', 'check'].includes(s.answer || 'ask')
+      ? await Promise.race([Promise.resolve().then(() => this.d.closer({ ask: s.task, fg, words: drawing ? wordsP : null })).catch((e) => { this.d.log('closer look: ' + e.message); return null; }), this.d.sleep(CLOSER_WAIT_MS).then(() => null)]) : null;
+    if (gen !== this.gen) return;
+    if (look) T.closer = now() - tl;
+    const req = buildScreenAnswer({ app: appSays, reading: look ? look.reading : '', ask: s.task, mode: s.answer || 'ask', window: s.app || {}, draw: drawing, elements: listed, pageText });
     this.d.log('answer from the screen (' + (s.answer || 'ask') + (have.why ? ', pointer: ' + have.why : '') + (drawing ? ', drawing, ' + (listed ? listed.length + ' controls' : 'no control list') : '') + (s.page ? ', ' + (pageText ? pageText.length + ' chars of the page' : 'no page words') : '') + ')');
     const rs = new ReplyStream({ marks: drawing });
     let said = 0;
@@ -722,7 +729,7 @@ class GuideSession {
     let raw = null, err = null, streamed = false;
     this.modelsInFlight += 1;
     try {
-      raw = await withTimeout(llm.complete({ system: req.system, turns: [{ role: 'user', text: req.text }], imageDataUrl: cap.dataUrl, json: false, maxTokens: req.maxTokens, lookup: (s.answer || 'ask') === 'ask' && !pageText && !appSays, signal: this.callSignal(), onDelta: (piece) => { streamed = true; for (const ev of rs.feed(piece)) take(ev); } }), MODEL_TIMEOUT_MS, 'model');
+      raw = await withTimeout(llm.complete({ system: req.system, turns: [{ role: 'user', text: req.text }], imageDataUrl: cap.dataUrl, ...(look && look.closeUp ? { closeUp: look.closeUp } : {}), json: false, maxTokens: req.maxTokens, lookup: (s.answer || 'ask') === 'ask' && !pageText && !appSays && !(look && look.reading), signal: this.callSignal(), onDelta: (piece) => { streamed = true; for (const ev of rs.feed(piece)) take(ev); } }), MODEL_TIMEOUT_MS, 'model');
     } catch (e) { err = e; } finally { this.modelsInFlight -= 1; }
     // The walk is awaited even when the answer is not shown: one still queued
     // in the probe would hold up the next thing asked of it.
