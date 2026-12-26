@@ -114,3 +114,18 @@ test('a wrapped line that starts with "(2)" is not a second question 2; normal l
   const marks = [line('1. Solve 2x = 8 (2 marks)', 0.1, 0.2), line('(2 marks) Show your work.', 0.1, 0.23), line('2. Solve 3x = 9', 0.1, 0.4)];
   assert.deepEqual(C.questionsIn(marks, FRONT).map((q) => q.n), [1, 2]);
 });
+
+test('a finished question number is ignored, and an unclear number falls back to the pointer, typing or selection', () => {
+  const lines = [line('1. Solve 2x + 5 = 9', 0.1, 0.2), line('2. Solve 3x = 12', 0.1, 0.4)];
+  const qs = C.questionsIn(lines, FRONT);
+  assert.equal(C.namedNumber('I did number 1, now help with number 2'), 2);
+  assert.equal(C.namedNumber('I finished question 1. Help with problem 2'), 2);
+  assert.equal(C.namedNumber('number 1 is done, now number 2'), 2);
+  const r = C.focusOf({ questions: qs, ask: 'I did number 1, now help with number 2', cursor: { x: 0.2, y: 0.41 } });
+  assert.equal(r.question && r.question.n, 2);
+  assert.equal(r.by, 'named');
+  assert.equal(C.focusOf({ questions: qs, ask: 'help with number 1 or number 2', cursor: { x: 0.2, y: 0.41 } }).by, 'cursor');
+  const sel = { box: { x: 0.1, y: 0.2, w: 0.2, h: 0.02 }, text: '1. Solve 2x + 5 = 9' };
+  assert.equal(C.focusOf({ questions: qs, ask: 'number 1 or number 2', selection: sel, cursor: { x: 0.2, y: 0.41 } }).by, 'selection');
+  assert.equal(C.focusOf({ questions: qs, ask: 'number 2 or number 1', typing: { box: sel.box }, cursor: { x: 0.2, y: 0.41 } }).by, 'typing');
+});

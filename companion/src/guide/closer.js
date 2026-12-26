@@ -18,9 +18,17 @@ const PAGE_CHARS = 6000;
 const COUNT = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
 // "help me with number 4", "problem 12b", "question three" -> 4, 12, 3
 function namedNumber(ask) {
-  const m = new RegExp('\\b(?:number|problem|question|exercise|no\\.|#)\\s*(\\d{1,3}|' + COUNT.join('|') + ')(?:\\b|(?=[a-h]\\b))', 'i').exec(String(ask || ''));
-  if (!m) return null;
-  return /^\d/.test(m[1]) ? Number(m[1]) : COUNT.indexOf(m[1].toLowerCase()) + 1;
+  const text = String(ask || ''), out = new Set();
+  const re = new RegExp('\\b(?:number|problem|question|exercise|no\\.|#)\\s*(\\d{1,3}|' + COUNT.join('|') + ')(?:\\b|(?=[a-h]\\b))', 'gi');
+  let m;
+  while ((m = re.exec(text))) {
+    const before = text.slice(0, m.index), after = text.slice(m.index + m[0].length);
+    // "I did number 1, now help with number 2": only the one they still need counts.
+    if (/\b(?:did|done|finished|completed|answered|solved)\s+(?:the\s+)?$/i.test(before)) continue;
+    if (/^\s*(?:is|are|was|were)\s+(?:already\s+)?(?:done|finished|complete|completed|answered|solved)\b/i.test(after)) continue;
+    out.add(/^\d/.test(m[1]) ? Number(m[1]) : COUNT.indexOf(m[1].toLowerCase()) + 1);
+  }
+  return out.size === 1 ? [...out][0] : null;
 }
 
 // The numbered questions in the front window, each with the part of the screen that is its own: from its number
