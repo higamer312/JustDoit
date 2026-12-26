@@ -37,12 +37,12 @@ function writeModel(dir, model = SMALL, short = null) {
   for (const [f, size] of Object.entries(model.files)) if (f !== short) fs.writeFileSync(path.join(d, f), 'x'.repeat(size));
 }
 
-function rig({ speechModel = 'parakeet', installed = true, worker, idleMs, hungMs, fetchFn, hashFn, unpackFn, spawnThrows = false } = {}) {
+function rig({ speechModel = 'parakeet', installed = true, worker, idleMs, hungMs, fetchFn, hashFn, unpackFn, freeFn, spawnThrows = false } = {}) {
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'nus-parakeet-'));
   if (installed) writeModel(userData);
   const spawned = [], states = [], settings = { speechModel };
   const p = createParakeet({
-    userData, model: SMALL, settings: { get: () => settings }, executable: 'electron', log: () => {}, onState: (s) => states.push(s), idleMs, hungMs, fetchFn, hashFn, unpackFn,
+    userData, model: SMALL, settings: { get: () => settings }, executable: 'electron', log: () => {}, onState: (s) => states.push(s), idleMs, hungMs, fetchFn, hashFn, unpackFn, freeFn,
     spawnFn: (exe, args, opts) => { if (spawnThrows) throw new Error('no'); const w = fakeWorker(worker); w.exe = exe; w.args = args; w.opts = opts; spawned.push(w); return w; },
   });
   return { p, spawned, states, settings, userData };
@@ -86,25 +86,19 @@ test('only a yes turns Parakeet on: unset keeps Whisper even with a copy on disk
   assert.equal(fetched, 0, 'a press never downloads');
 });
 
-test('autoInstall: fetches once in the background when chosen and missing; never when off, present, or already fetching; never throws', async () => {
-  const okHash = async () => PARAKEET_MODEL.sha256;
+test('nothing is fetched without a click, even when it is chosen and its files are gone', () => {
+  const main = read('companion/index.js'), home = read('companion/home/home.js');
+  assert.equal(rig({ installed: false }).p.autoInstall, undefined);
+  assert.doesNotMatch(main, /autoInstall|AUTO_INSTALL/);
+  assert.equal((main.match(/getParakeet\(\)\.install\(/g) || []).length, 1, 'only the Settings switch');
+  assert.match(home, /box\.checked = v\.on && \(v\.installed \|\| !!v\.downloading\);/, 'off while the files are missing, so turning it on is the ask');
+});
+
+test('a disk with no room for it is told so before anything is fetched', async () => {
   let fetched = 0;
-  const r2 = rig({ installed: false, fetchFn: async (url, file) => { fetched++; fs.writeFileSync(file, 'archive'); }, hashFn: okHash, unpackFn: async () => writeModel(r2.userData) });
-  await Promise.all([r2.p.autoInstall(), r2.p.autoInstall()]);
-  assert.equal(fetched, 1, 'two calls, one download');
-  assert.equal((await r2.p.autoInstall()).installed, true);
-  assert.equal(fetched, 1, 'present: nothing more');
-  for (const speechModel of ['whisper', null]) {
-    const off = rig({ speechModel, installed: false, fetchFn: async () => { fetched++; } });
-    await off.p.autoInstall();
-    assert.equal(fetched, 1, 'off, or never chosen: no download');
-  }
-  const broken = rig({ installed: false, fetchFn: async () => { throw new Error('offline'); } });
-  const st = await broken.p.autoInstall();
-  assert.equal(st.installed, false, 'a failed download is a status, not a throw');
-  const main = read('companion/index.js');
-  assert.match(main, /setTimeout\(\(\) => \{ if \(isOn\(\)\) getParakeet\(\)\.autoInstall\(\)\.catch\(\(\) => \{\}\); \}, PARAKEET_AUTO_INSTALL_MS\)/);
-  assert.match(main, /const PARAKEET_AUTO_INSTALL_MS = 45000;/);
+  const r = rig({ installed: false, freeFn: () => 1000, fetchFn: async () => { fetched++; } });
+  await assert.rejects(r.p.install(), /not enough free space/);
+  assert.equal(fetched, 0);
 });
 
 test('a short file left by a cut-off install does not count as installed', () => {
@@ -326,26 +320,4 @@ test('the setting, the Settings row and the talk key are wired through', () => {
   assert.match(companion, /The paste helper and the speech model start while the person talks\.\n  try \{ getHands\(\); \} catch \(_\) \{ \/\* the paste says so later \*\/ \}\n  try \{ getParakeet\(\)\.warm\(\); \}/, 'dictation loads it on every press: it waits for it');
   assert.match(companion, /finalEngine: getParakeet\(\)/);
   assert.match(companion, /'speechModel'\)\) \{ try \{ getParakeet\(\)\.settingChanged\(\)/);
-});
-
-test('autoInstall: a file that fails its hash is not fetched again by itself for the same pin; the switch still can, and a new pin clears it', async () => {
-  let fetched = 0;
-  const badHash = async () => 'f'.repeat(64);
-  const r = rig({ installed: false, fetchFn: async (url, file) => { fetched++; fs.writeFileSync(file, 'archive'); }, hashFn: badHash });
-  await r.p.autoInstall();
-  assert.equal(fetched, 1);
-  await r.p.autoInstall();
-  assert.equal(fetched, 1, 'the next start does not pull it again');
-  await assert.rejects(r.p.install(), /expected hash/);
-  assert.equal(fetched, 2, 'the Settings switch still tries');
-  // A dropped connection is not a hash failure: the next start tries again.
-  let tries = 0;
-  const retry = rig({ installed: false, fetchFn: async () => { tries++; throw new Error('offline'); } });
-  await retry.p.autoInstall(); await retry.p.autoInstall();
-  assert.equal(tries, 2);
-  // A different pin (a new version) is not held back by the old note.
-  const note = path.join(r.userData, 'speech', 'auto-install-hash-failed.json');
-  fs.writeFileSync(note, JSON.stringify({ sha256: 'old' }));
-  await r.p.autoInstall();
-  assert.equal(fetched, 3);
 });

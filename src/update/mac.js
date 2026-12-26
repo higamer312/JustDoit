@@ -34,10 +34,17 @@ async function inspect(place, version, run) {
   if (!was.id || now.id !== was.id || now.version !== version) return false;
   return (await run('/usr/bin/codesign', ['--verify', '--deep', '--strict', place.ready], 120000)).ok;
 }
+// A disk image a quit left open while unpacking (its helper was ended with the app). The next one could
+// not be opened in the same place. Nothing open: nothing is run.
+function isOpen(mount) { try { return fs.statSync(mount).dev !== fs.statSync(path.dirname(mount)).dev; } catch (_) { return false; } }
+async function release(mount, run, open) {
+  if (open(mount)) await run('/usr/bin/hdiutil', ['detach', mount, '-force'], 60000);
+}
 // Opens the checked download, copies the app out and checks the copy. Throws with a reason.
-async function unpack(dmg, place, version, run, mount) {
+async function unpack(dmg, place, version, run, mount, open = isOpen) {
   fs.rmSync(path.dirname(place.ready), { recursive: true, force: true });
   fs.mkdirSync(path.dirname(place.ready), { recursive: true });
+  await release(mount, run, open);
   fs.mkdirSync(mount, { recursive: true });
   const opened = await run('/usr/bin/hdiutil', ['attach', dmg, '-nobrowse', '-readonly', '-noautoopen', '-mountpoint', mount], 120000);
   if (!opened.ok) throw new Error('the download would not open: ' + opened.out);
@@ -95,4 +102,4 @@ function swapArgs({ place, pid, result, reopen, args = [], limit = 240 }) {
   return ['-c', SWAP, 'just-click-update', String(pid), place.bundle, place.ready, place.previous, result, reopen ? 'yes' : 'no', String(limit), ...args];
 }
 
-module.exports = { placeOf, identity, inspect, unpack, signer, swapArgs, SWAP };
+module.exports = { placeOf, identity, inspect, isOpen, release, unpack, signer, swapArgs, SWAP };

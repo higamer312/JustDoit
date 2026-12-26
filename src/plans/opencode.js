@@ -106,7 +106,11 @@ function createOpenCodePlan({ finder, baseDir, env, log = () => {}, spawn = node
     if (!cliPath) throw fail('cli_missing');
     await endLeftover();
     const cwd = path.join(home, 'empty');
-    fs.mkdirSync(cwd, { recursive: true });
+    // An empty git project of its own: without one, OpenCode takes a project further up as its
+    // workspace, and tells the model its path (seen on a Mac, 2026-12-26).
+    const git = path.join(cwd, '.git');
+    for (const d of ['objects', 'refs']) fs.mkdirSync(path.join(git, d), { recursive: true });
+    fs.writeFileSync(path.join(git, 'HEAD'), 'ref: refs/heads/main\n');
     const password = crypto.randomBytes(24).toString('hex');
     const own = { ...env(), HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, 'config'), XDG_DATA_HOME: path.join(home, 'data'), XDG_STATE_HOME: path.join(home, 'state'), XDG_CACHE_HOME: path.join(home, 'cache'),
       OPENCODE_DISABLE_PROJECT_CONFIG: '1', OPENCODE_DISABLE_CLAUDE_CODE: '1', OPENCODE_DISABLE_EXTERNAL_SKILLS: '1' };
@@ -147,7 +151,7 @@ function createOpenCodePlan({ finder, baseDir, env, log = () => {}, spawn = node
       }
       const raw = await r.text();
       let json = null; try { json = raw ? JSON.parse(raw) : null; } catch {}
-      if (!r.ok) throw fail(r.status === 404 && !json ? 'cli_unsupported' : 'cli_failed', 'OpenCode ' + version + ' ' + method + ' ' + route.replace(/ses_\w+/, 'id') + ' ' + r.status + ': ' + raw);
+      if (!r.ok) throw Object.assign(fail(r.status === 404 && !json ? 'cli_unsupported' : 'cli_failed', 'OpenCode ' + version + ' ' + method + ' ' + route.replace(/ses_\w+/, 'id') + ' ' + r.status + ': ' + raw), { status: r.status });
       return json;
     };
     try {
@@ -228,7 +232,7 @@ function createOpenCodePlan({ finder, baseDir, env, log = () => {}, spawn = node
         const id = await api.create(s.call, { provider, model });
         if (done) { clear(s, id); return; }
         a.id = id;
-        await api.send(s.call, id, { prompt: String(prompt), system: o.system, image: o.image, provider, model });
+        await api.send(s.call, id, { prompt: String(prompt), system: o.system, image: o.image, closeUp: o.closeUp, provider, model });
         // Stopped while it was being sent: it may have started after the first stop.
         if (done) clear(s, id);
       })().catch((e) => end({ error: e.code || 'cli_failed', detail: e.detail || e.message }));
@@ -254,7 +258,8 @@ function createOpenCodePlan({ finder, baseDir, env, log = () => {}, spawn = node
   }
   async function clear(s, id) {
     if (s.dead) return;
-    try { await api.stop(s.call, id); } catch { if (!s.dead) { s.kill('cli_failed', 'did not stop'); return; } }
+    // Not found: it was cleared already, by the stop that came while it was being sent.
+    try { await api.stop(s.call, id); } catch (e) { if (e.status === 404) return; if (!s.dead) { s.kill('cli_failed', 'did not stop'); return; } }
     try { await api.remove(s.call, id); } catch { /* the next start is clean either way */ }
   }
 

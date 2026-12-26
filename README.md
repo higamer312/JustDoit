@@ -53,6 +53,9 @@ Once a day, Just Click asks GitHub whether a new version is out. Nothing about y
 
 Turning speech into text, Pip's voice, and searching your own notes all happen on the Mac.
 
+Pip's own voice is one download of about 123 MB. Just Click asks before it starts, during the setup, and works without it:
+Pip then uses the voice your Mac already has. A larger model for hearing you (465 MB) is optional, in **Settings**.
+
 ## Build from source
 
 ```

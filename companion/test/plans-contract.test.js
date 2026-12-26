@@ -45,7 +45,8 @@ async function through(id, reply, use) {
   fs.writeFileSync(file, '');
   const plan = RIGS[id].make({ baseDir: dir, finder: { path: async () => script, forget() {} }, prewarm: false,
     env: () => ({ ...toolEnv(), FAKE: JSON.stringify({ reply }), LOG: file }), spawn: (cmd, args, o) => spawn(process.execPath, [cmd, ...args], o) });
-  try { return await use(plan, () => RIGS[id].seen(fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)))); } finally { plan.close(); }
+  const log = () => fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  try { return await use(plan, () => RIGS[id].seen(log()), log); } finally { plan.close(); }
 }
 
 const controls = [{ id: 12, type: 'Button', name: 'Insert', box: [0.1, 0.02, 0.05, 0.03] }];
@@ -82,7 +83,20 @@ test('every tool in the catalog is held to this', () => {
   for (const p of Object.values(PLANS)) for (const key of ['name', 'title', 'tool', 'short', 'command', 'company', 'needs', 'install', 'update', 'help']) assert.ok(p[key], p.id + ' has no ' + key);
 });
 
+// The pictures of one question, as each tool gets them.
+const pictures = {
+  claude: (log) => log[0].message.content.filter((c) => c.type === 'image').map((c) => c.source.data),
+  codex: (log) => log.find((m) => m.method === 'turn/start').params.input.filter((c) => c.type === 'image').map((c) => c.url.split(',')[1]),
+  opencode: (log) => log.find((m) => /\/prompt$/.test(m.call)).body.files.map((f) => f.uri.split(',')[1]),
+};
 const title = (id) => PLANS[id].name;
+for (const id of Object.keys(RIGS)) test(title(id) + ': a close-up goes after the picture of the window', { skip: SKIP }, async () => {
+  await through(id, 'ok then', async (plan, _seen, log) => {
+    await plan.ask('What is the exponent?', { system: 'Answer.', image: IMAGE, closeUp: 'data:image/jpeg;base64,/9j/BBBB', fast: true, model: 'quick', onDelta: () => {} });
+    assert.deepEqual(pictures[id](log()), [IMAGE.split(',')[1], '/9j/BBBB']);
+    assert.match(JSON.stringify(log()), /What is the exponent\?/);
+  });
+});
 for (const id of Object.keys(RIGS)) {
   for (const [name, f] of Object.entries(FEATURES)) {
     test(title(id) + ': ' + name, { skip: SKIP }, async () => {

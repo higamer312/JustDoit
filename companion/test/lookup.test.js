@@ -191,7 +191,7 @@ test('wired: on by default with a switch, for questions only, never for Hands', 
   // Never with the person's files, notes, page words or cells in the prompt (AGENTS.md).
   assert.match(main, /if \(!lookup \|\| reference \|\| !\(await lookupsOn\(\)\)\) return llm\.complete\(asked\);/);
   assert.match(guide, /lookup: !s\.steps\.length && !s\.appState,/);
-  assert.match(guide, /lookup: \(s\.answer \|\| 'ask'\) === 'ask' && !pageText && !appSays,/);
+  assert.match(guide, /lookup: \(s\.answer \|\| 'ask'\) === 'ask' && !pageText && !appSays && !\(look && look\.reading\),/);
   for (const f of fs.readdirSync(path.join(__dirname, '..', 'src', 'hands')).filter((n) => n.endsWith('.js'))) assert.doesNotMatch(read('src/hands/' + f), /lookup:/, f);
   assert.match(fs.readFileSync(path.join(__dirname, '..', '..', 'electron-builder.companion.config.js'), 'utf8'), /'src\/plans\/lookup\.js'/, 'it ships');
 });

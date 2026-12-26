@@ -35,9 +35,11 @@ After an update, macOS treats Just Click as a new app. The switches in System Se
 
 When you turn on the screen permission, your Mac shows a box. Press **Quit & Reopen**. Just Click closes for a moment and comes back to the same card. If you chose Later, press **Restart Just Click** on the setup card.
 
-## 4. Pick what Pip runs on
+## 4. Pick a voice, then what Pip runs on
 
-Pip asks for this next. You can also open **Settings**, **What Pip runs on**, at any time. Set up one of these:
+Pip first asks how he should sound. **Pip's voice** is one download of about 123 MB and starts only when you press **Download**. **Your Mac's voice** needs no download, so pick it if your Mac is low on space. You can switch later in **Settings**, **Talking with Pip**.
+
+Then Pip asks what he runs on. You can also open **Settings**, **What Pip runs on**, at any time. Set up one of these:
 
 | Choice | What you need |
 |---|---|
@@ -53,13 +55,14 @@ Pip asks for this next. You can also open **Settings**, **What Pip runs on**, at
 ## 5. Try it
 
 Hold **Control+Shift+Space**, ask something about what is on your screen, and let go. Or click Pip and type.
-To use other keys, open **Settings**, **Talking with Pip**, press **Change**, and press the new keys.
+
+To use other keys, open **Settings**, **Talking with Pip**, and press **Change**. Most combinations work, such as Option and Left Arrow, and so does a function key alone. If the keys already do something on a Mac, Pip tells you. **Press once to talk** lets you press to start and again to send, instead of holding.
 
 To ask about one thing, press **Control+Shift+T** and draw a circle around it, or just click it. Then type your question,
 or hold your talk keys and say it. **Esc** clears the circle.
 
 For homework, say "help me with this problem". Pip gives one hint at a time on a card beside your work. Say "check my
-work" to have your own lines checked. Set your level and what each class allows in **Settings**, **Schoolwork**.
+work" to have your own lines checked, or "draw the SN2 mechanism" or "graph y = x^2 - 4" to see it drawn. Set your level and what each class allows in **Settings**, **Schoolwork**.
 
 ## Stop it, pause it, turn it off
 

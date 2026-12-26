@@ -10,7 +10,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
-const { download, extract, sha256File } = require('./index');
+const { download, extract, sha256File, freeBytes, spaceNeeded, checkSpace } = require('./index');
 
 // The sherpa-onnx packaging of nvidia/parakeet-tdt-0.6b-v3 (CC-BY-4.0, THIRD-PARTY.md).
 // Check the pin against the release asset before every release (docs/release.md).
@@ -57,7 +57,7 @@ function pressLoads({ ready, loading, lastPressAt, now, idleMs = PARAKEET_IDLE_U
 // Spawned like the voice's engine-worker: process.execPath with
 // ELECTRON_RUN_AS_NODE, outside the asar (electron-builder.companion.config.js).
 function createParakeet({ userData, root, settings, log = () => {}, spawnFn = spawn, executable = process.execPath, onState = () => {},
-  idleMs = PARAKEET_IDLE_UNLOAD_MS, hungMs = HUNG_DECODE_MS, model = PARAKEET_MODEL, fetchFn = download, unpackFn = extract, hashFn = sha256File, now = () => Date.now() }) {
+  idleMs = PARAKEET_IDLE_UNLOAD_MS, hungMs = HUNG_DECODE_MS, model = PARAKEET_MODEL, fetchFn = download, unpackFn = extract, hashFn = sha256File, freeFn = freeBytes, now = () => Date.now() }) {
   const home = root || path.join(userData, 'speech');
   const dir = path.join(home, model.folder);
   let worker = null, loaded = false, loading = null, idleTimer = null, seq = 0, decoding = null, downloading = null, loadFailures = 0;
@@ -83,33 +83,13 @@ function createParakeet({ userData, root, settings, log = () => {}, spawnFn = sp
   }
   function announce() { try { onState(status()); } catch (_) { /* a listener, never a failure */ } }
 
-  // The download without a click, for someone who chose Parakeet and whose files
-  // are gone: once per start, in the background. Whisper
-  // answers everything until it lands. Never throws; a dropped connection waits
-  // for the next start. A file that fails its hash is not fetched again by
-  // itself for the same pin: upstream re-uploaded this model on 2026-11-07, and
-  // every start would otherwise pull 465 MB and throw it away. The Settings
-  // switch (install) still tries; a new pin in a new version clears the note.
-  const hashNote = () => path.join(home, 'auto-install-hash-failed.json');
-  function hashFailedBefore() {
-    try { return JSON.parse(fs.readFileSync(hashNote(), 'utf8')).sha256 === model.sha256; } catch (_) { return false; }
-  }
-  async function autoInstall() {
-    if (!chosen() || installed() || downloading) return status();
-    if (hashFailedBefore()) { log('not downloading by itself: this pin failed its hash before (Settings can retry)'); return status(); }
-    log('downloading in the background (' + Math.round(model.bytes / 1048576) + ' MB, once)');
-    try { return await install(); } catch (e) {
-      log('background download failed: ' + e.message);
-      if (/expected hash/.test(e.message)) { try { fs.mkdirSync(home, { recursive: true }); fs.writeFileSync(hashNote(), JSON.stringify({ sha256: model.sha256, at: new Date(now()).toISOString() })); } catch (_) { /* best effort */ } }
-      return status();
-    }
-  }
-
-  // The one-time download: the Settings switch, and autoInstall above.
+  // The one-time download, only ever from the Settings switch, which says how big it is. Files that
+  // have gone are not fetched again by themselves: they may have been deleted to make room.
   // Resolves to status().
   async function install() {
     if (installed()) return status();
     if (downloading) return status();
+    checkSpace(spaceNeeded({ bytes: model.bytes, unpacked: Object.values(model.files).reduce((a, b) => a + b, 0) }), freeFn(home), 'the larger speech model');
     fs.mkdirSync(home, { recursive: true });
     const archive = path.join(home, path.basename(model.url));
     downloading = { got: 0, total: model.bytes };
@@ -124,8 +104,7 @@ function createParakeet({ userData, root, settings, log = () => {}, spawnFn = sp
       }
       let sum = await hashFn(archive);
       // A download picked up from a kept part that does not check out is fetched
-      // once more from nothing before it counts as a bad file (which stops the
-      // background download for this pin).
+      // once more from nothing before it counts as a bad file.
       if (sum !== model.sha256 && resumed) {
         log('the resumed download did not check out, fetching it again from the start');
         fs.unlinkSync(archive);
@@ -228,7 +207,7 @@ function createParakeet({ userData, root, settings, log = () => {}, spawnFn = sp
   // that gave up. Turning it on loads nothing until the talk key is pressed.
   function settingChanged() { loadFailures = 0; if (!wanted()) close(); announce(); }
 
-  return { name: 'parakeet', status, install, autoInstall, warm, wanted, ready, transcribe, close, settingChanged };
+  return { name: 'parakeet', status, install, warm, wanted, ready, transcribe, close, settingChanged };
 }
 
 module.exports = { createParakeet, pressLoads, PARAKEET_MODEL, PARAKEET_IDLE_UNLOAD_MS, HUNG_DECODE_MS, MAX_LOAD_FAILURES };

@@ -352,3 +352,23 @@ test('a switch turned on by hand in System Settings: the card says to press its 
   assert.doesNotMatch('tour-perm-heard', pressed, 'the test\'s own answer is not a press');
   assert.ok(act.indexOf('pressed ') < act.indexOf("tourPermAsk('screen')"));
 });
+
+test('main: the card for a new version says so again after a restart, also when that restart was the update', () => {
+  const main = read('companion/index.js');
+  const arm = main.match(/^function tourArmResume\(\).*$/m)[0];
+  const from = main.indexOf('    resumeTour: () => {'), body = main.slice(from + '    resumeTour: '.length, main.indexOf('    permsAfterUpdate:', from)).trim().replace(/,$/, '');
+  const go = (tour, lostNow) => {
+    const prefs = {}, out = [];
+    const hooks = { tourPrefs: { get: () => ({ ...prefs }), set: (k, v) => { prefs[k] = v; } } };
+    new Function('hooks', 'tour', arm + '\ntourArmResume();')(hooks, tour);
+    new Function('hooks', 'forceShow', 'tourStart', 'log', 'lostNow', `let tour = null;
+      const permsOpen = ({ updated = false } = {}) => { tour = {}; log(updated ? 'new version card' : 'card'); };
+      const macPermsAfterUpdate = () => { if (lostNow) permsOpen({ updated: true }); };
+      (${body})();`)(hooks, () => {}, (how) => out.push('tour ' + how), (m) => out.push(m), lostNow);
+    return out;
+  };
+  assert.deepEqual(go({ permsOnly: true, permsUpdated: true }, false), ['new version card']);
+  assert.deepEqual(go({ permsOnly: true, permsUpdated: false }, false), ['card']);
+  assert.deepEqual(go({ permsOnly: true, permsUpdated: false }, true), ['new version card'], 'once, not two cards');
+  assert.deepEqual(go({ permsOnly: false }, true), ['tour resume']);
+});

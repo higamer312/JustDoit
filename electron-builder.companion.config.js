@@ -44,8 +44,9 @@ const ONNX_KEEP = MAC
   : ['!node_modules/onnxruntime-node/bin/napi-v*/darwin/**', '!node_modules/onnxruntime-node/bin/napi-v*/linux/**', '!node_modules/onnxruntime-node/bin/napi-v*/win32/arm64/**',
     // CPU only: the GPU (DirectML) libraries are not loaded for this model.
     '!node_modules/onnxruntime-node/bin/napi-v*/win32/x64/DirectML.dll', '!node_modules/onnxruntime-node/bin/napi-v*/win32/x64/dx*.dll'];
-// The default voice in companion/src/voice/catalog.js comes with the app, so Pip's first word needs
-// no download. scripts/fetch-voice.js puts it in vendor/voice before a build.
+// The default voice in companion/src/voice/catalog.js comes with a Windows build; scripts/fetch-voice.js
+// puts it in vendor/voice first. The Mac app leaves it out: the setup asks, with the size, and it is
+// kept in the person's own folder, so an update does not carry it again.
 const { MODELS, VOICES, DEFAULT_VOICE } = require('./companion/src/voice/catalog');
 const voiceModel = MODELS[VOICES[DEFAULT_VOICE].model];
 const BUNDLED_VOICE = { from: 'vendor/voice/' + voiceModel.folder, to: 'voice/' + voiceModel.folder, filter: [...voiceModel.files, ...(voiceModel.ship || [])] };
@@ -98,8 +99,7 @@ module.exports = {
       // folder there, and Hands then says it is not in this build.
       { from: 'vendor/hands-mac', to: 'hands', filter: ['nus-hands'] },
       // Pip's eyes: the Swift helper that reads the words on the screen (companion/src/mac/nus-eyes).
-      { from: 'vendor/eyes-mac', to: 'eyes', filter: ['nus-eyes'] },
-      BUNDLED_VOICE],
+      { from: 'vendor/eyes-mac', to: 'eyes', filter: ['nus-eyes'] }],
     extendInfo: {
       // The words in macOS's microphone question, asked on the first press of the talk key.
       NSMicrophoneUsageDescription: 'Just Click listens only while you use the talk key, and turns your words into text on this Mac.',

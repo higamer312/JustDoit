@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const { view } = require('../home/plans');
 const { PLANS } = require('../../src/plans/catalog');
 
-const p = (id, state, more = {}) => ({ id, state, error: '', planName: '', resetLine: '', message: '', company: PLANS[id].company, short: PLANS[id].short, needs: PLANS[id].needs, tool: PLANS[id].tool, title: PLANS[id].title, free: PLANS[id].free, ...more });
+const p = (id, state, more = {}) => ({ id, state, error: '', planName: '', resetLine: '', message: '', company: PLANS[id].company, short: PLANS[id].short, needs: PLANS[id].needs, size: PLANS[id].size, tool: PLANS[id].tool, title: PLANS[id].title, free: PLANS[id].free, ...more });
 const labels = (v) => v.buttons.map((b) => b.label), main = (v) => v.buttons.filter((b) => b.main).map((b) => b.label);
 
 test('each state has a word, a sentence and the button that fixes it', () => {
@@ -32,12 +32,31 @@ test('not working says what is wrong and what to do, and offers an update only w
 test('a broken OpenCode of their own is answered with a copy that works; the download is said before the press', () => {
   const at = (state, error, more) => view(p('opencode', state, { managed: true, private: false, error, ...more }), { current: 'opencode' });
   for (const v of [at('needs_update', 'cli_unsupported'), at('failed', 'cli_too_new'), at('failed', 'cli_spawn_failed')]) {
-    assert.equal(v.word, 'Not working'); assert.match(v.text, /download a copy of OpenCode just for Just Click \(114 MB\)/); assert.deepEqual(v.buttons.map((x) => x.do), ['setup']);
+    assert.equal(v.word, 'Not working'); assert.match(v.text, /download a copy of OpenCode just for Just Click \(114 MB to download, 235 MB on your Mac\)/); assert.deepEqual(v.buttons.map((x) => x.do), ['download']);
   }
   const net = at('failed', 'cli_offline');
   assert.doesNotMatch(net.text, /download/); assert.deepEqual(net.buttons.map((x) => x.do), ['test'], 'nothing is downloaded for a lost connection');
   assert.doesNotMatch(at('failed', 'cli_spawn_failed', { private: true }).text, /download/);
   assert.equal(at('ready', '').word, 'Ready', 'their own copy that works is left alone');
+});
+
+test('an OpenCode they already have is used, one that cannot be is explained, and Terminal gets its own on request', () => {
+  const at = (state, more, o) => view(p('opencode', state, { managed: true, private: false, ...more }), { current: 'claude', ...o });
+  const theirs = at('installed', { own: { version: '2.6.7', fits: '' } });
+  assert.match(theirs.text, /You already have OpenCode, so there is nothing to download/);
+  assert.deepEqual(theirs.buttons.map((x) => x.do), ['setup']);
+  for (const [fits, says] of [['old', /Your OpenCode 9\.9\.9 is too old/], ['newer', /Your OpenCode 9\.9\.9 is newer/], ['unknown', /didn’t say which version/]]) {
+    const v = at('not_installed', { own: { version: fits === 'unknown' ? '' : '9.9.9', fits } });
+    assert.match(v.text, says); assert.match(v.text, /114 MB to download, 235 MB on your Mac.*Yours stays as it is/);
+    assert.deepEqual(v.buttons.map((x) => x.do), ['download']);
+  }
+  const none = at('not_installed', { own: null });
+  assert.match(none.text, /114 MB to download, 235 MB/); assert.deepEqual(none.buttons.map((x) => x.label), ['Download and use OpenCode']);
+  const ready = (more, o) => at('ready', { private: true, own: null, ...more }, { current: 'opencode', ...o });
+  assert.deepEqual(labels(ready()), ['Test it', 'Also use OpenCode in Terminal']);
+  assert.deepEqual(labels(ready({ own: { version: '2.6.7', fits: '' } })), ['Test it'], 'they have it in Terminal already');
+  const waiting = ready({}, { busy: 'install' });
+  assert.match(waiting.text, /Press Return in Terminal.*235 MB on your Mac/); assert.deepEqual(waiting.buttons.map((x) => x.do), ['install', 'cancel']);
 });
 
 test('a limit says when it resets, if known, and offers another plan only when one is ready', () => {

@@ -45,6 +45,27 @@ test('restart: kept open by a failed save, a later quit is only a quit', () => {
   leave.restart(); leave.stayed(); leave.leaving(); leave.finish();
   assert.ok(!did.some((d) => d[0] === 'relaunch'));
 });
+test('restart: called off, it takes back the remembered place, and only what it wrote itself', () => {
+  for (const how of ['restart', 'restartToUpdate']) {
+    let kept = false;
+    const place = { get: () => kept, set: (v) => { kept = v; } }, beforeRestart = () => { kept = 'perms'; };
+    const { leave } = rig({ place, beforeRestart });
+    leave[how](); assert.equal(kept, 'perms', how + ' remembers the place');
+    leave[how]();   // pressed again while the save question is open
+    leave.stayed(); assert.equal(kept, false, how);
+    kept = true; leave.stayed(); assert.equal(kept, true, 'a plain quit called off changes nothing');
+    leave[how](); leave.stayed(); assert.ok(kept, 'it was there before the restart');
+    kept = false; leave[how](); kept = false; leave.stayed(); assert.equal(kept, false, 'used up meanwhile');
+    leave[how](); leave.finish(); assert.equal(kept, 'perms', 'a restart that goes ahead keeps it');
+  }
+});
+test('an exam closes the app even with a failed save, and opens nothing again', () => {
+  const main = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'main-companion.js'), 'utf8');
+  const stand = main.slice(main.indexOf('function standDown('), main.indexOf('const examGuard'));
+  assert.match(stand, /examStarting = true;\s*leave\.stayed\(\);[^\n]*\s*updates\.hold\(\);/);
+  assert.match(main, /must: \(\) => examStarting/);
+  assert.match(main, /place: \{ get: \(\) => databaseReady && api\.getPreferences\(\)\.tour_resume/);
+});
 test('restart into another copy, and with arguments', () => {
   const { did, leave } = rig();
   leave.restart('/B/Just Click.app/Contents/MacOS/Just Click'); leave.finish();
