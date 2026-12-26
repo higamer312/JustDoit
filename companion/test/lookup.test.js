@@ -164,7 +164,12 @@ test('wired: on by default with a switch, for questions only, never for Hands', 
   assert.match(read('home/index.html'), /id="web-lookups"/); assert.match(read('home/home.js'), /'web-lookups':\['webLookups',e=>e\.checked\]/);
   assert.match(main, /store\.getSettings\(\)\.webLookups === false/);
   assert.equal((main.match(/lookup: !opts\.prompt/g) || []).length, 1, 'a page or notes in the prompt: no lookup');
-  assert.equal((read('src/guide/session.js').match(/ lookup: /g) || []).length, 2);
+  const guide = read('src/guide/session.js');
+  assert.equal((guide.match(/ lookup: /g) || []).length, 2);
+  // Never with the person's files, notes, page words or cells in the prompt (AGENTS.md).
+  assert.match(main, /if \(!lookup \|\| reference \|\| !\(await lookupsOn\(\)\)\) return llm\.complete\(asked\);/);
+  assert.match(guide, /lookup: !s\.steps\.length && !s\.appState,/);
+  assert.match(guide, /lookup: \(s\.answer \|\| 'ask'\) === 'ask' && !pageText && !appSays,/);
   for (const f of fs.readdirSync(path.join(__dirname, '..', 'src', 'hands')).filter((n) => n.endsWith('.js'))) assert.doesNotMatch(read('src/hands/' + f), /lookup:/, f);
   assert.match(fs.readFileSync(path.join(__dirname, '..', '..', 'electron-builder.companion.config.js'), 'utf8'), /'src\/plans\/lookup\.js'/, 'it ships');
 });
