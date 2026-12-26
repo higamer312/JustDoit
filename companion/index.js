@@ -85,7 +85,8 @@ const { loadCatalog } = require('./src/reflex/catalog');
 const { normRectFromPhys: normRect } = require('./src/guide/verify');
 const { createLedger, activityView } = require('./src/usage-ledger');
 const { createThisWeek } = require('./src/this-week');
-const { createVoice } = require('./src/voice');
+const { createVoice, VOICES, DEFAULT_VOICE } = require('./src/voice');
+const { SAMPLE_LINE } = require('./src/voice/catalog');
 const { createParakeet, pressLoads } = require('./src/voice/parakeet');
 const { createTouchPad } = require('./src/touch-pad');
 // Points to physical pixels and back, on a Mac too (Electron has the calls on Windows only).
@@ -505,6 +506,7 @@ function createOverlayWindow() {
     sendPowerState();
     // The acknowledgements in the Knot's voice, made once if any are missing.
     setTimeout(() => prerenderLines('start'), 30000).unref?.();
+    if (!SMOKE_RUN) voiceOfferSoon(20000);
     send('knot:pos', knotPosPayload());
     send('knot:size', { size: knotSize(), scale: KNOT_SCALE[knotSize()], animate: false });
     send('knot:island', { on: islandOn() });
@@ -2573,7 +2575,7 @@ function applySettingsPatch(patch) {
   const s = store.setSettings(patch);
   noteSettingsSave();
   // The voice switch: the renderer must know at once whether to use it.
-  if (patch && Object.prototype.hasOwnProperty.call(patch, 'voice')) { try { const st = getVoice().status(); send('voice:state', st); if (st.installed) getVoice().warm(); } catch (_) { /* no voice */ } }
+  if (patch && Object.prototype.hasOwnProperty.call(patch, 'voice')) { try { if (patch.voice === 'system') getVoice().cancel(); const st = getVoice().status(); send('voice:state', st); if (st.installed) getVoice().warm(); } catch (_) { /* no voice */ } }
   // The speech model switch: off lets its memory go at once.
   if (patch && Object.prototype.hasOwnProperty.call(patch, 'speechModel')) { try { getParakeet().settingChanged(); } catch (_) { /* whisper answers */ } }
   // Schoolwork: the card on screen follows a new rule, text size or voice at once.
@@ -2761,7 +2763,7 @@ function registerIpc() {
   companionIpc.handle('companion:voice:say', async (_e, text) => {
     try {
       const line = String(text || '').slice(0, 400);
-      const hit = getLines().get(line);
+      const hit = getLines().get(line) || voiceSample(line);
       if (hit) return { sampleRate: hit.sampleRate, pcm: hit.pcm.buffer.slice(hit.pcm.byteOffset, hit.pcm.byteOffset + hit.pcm.byteLength), ms: 0, secs: hit.secs, cached: true };
       const a = await getVoice().synth(line);
       getLines().put(line, a);
@@ -2802,6 +2804,8 @@ function registerIpc() {
     // Hands: the card's buttons, and OK or Esc on its bubbles while it runs.
     // The tour's cards, and the person's typed answers to them.
     if (p && p.action && /^tour-/.test(String(p.action))) { tourAction(String(p.action), String(p.text || '')); return; }
+    if (p && p.action === 'voice-get') { guideDismiss('voice'); voiceGet().then((st) => { if (st.own.installed && st.voice !== 'system') flash('My own voice is in.', 4000); }).catch((e) => { console.log('[voice] ' + e.message); flash(Tour.VOICE_FAILED_LINE, 6000); }); return; }
+    if (p && p.action === 'voice-system') { guideDismiss('voice'); applySettingsPatch({ voice: 'system' }); return; }
     if (p && p.action === 'hands-yes') { if (agent) agent.answer(true); return; }
     if (p && p.action === 'hands-no') { if (agent) agent.answer(false); return; }
     if (p && p.action === 'hands-access-open' && IS_MAC) { guideDismiss('access'); macAllowAccessibility(); return; }
@@ -3560,10 +3564,35 @@ function getVoice() {
   }
   return voice;
 }
+// The one way Pip's voice is fetched, and always from a button that says how big it is.
+function voiceGet(name) { return getVoice().install(name).then((st) => { if (st && st.own.installed) prerenderLines('install'); return st; }); }
+// How Pip's own voice sounds, from a file, so it can be heard before it is downloaded.
+function voiceSample(line) {
+  if (line !== SAMPLE_LINE) return null;
+  const set = openRecorded((VOICES[store.getSettings().voice] || VOICES[DEFAULT_VOICE]).sample);
+  return set && set.get(line);
+}
+// Somebody whose setup is behind them and who was never asked: they came from a version with the voice
+// inside it (0.1.1), or skipped the setup. Asked once here; Home keeps offering it.
+let voiceOfferTimer = null;
+function voiceOfferSoon(ms) { clearTimeout(voiceOfferTimer); voiceOfferTimer = setTimeout(() => { voiceOffer(); }, ms); if (voiceOfferTimer.unref) voiceOfferTimer.unref(); }
+async function voiceOffer() {
+  try {
+    const prefs = hooks.tourPrefs && hooks.tourPrefs.get();
+    if (!prefs || prefs.voice_offered) return;
+    const st = getVoice().status(), own = st.own;
+    if (st.saved || own.installed) return;
+    // The setup asks it itself. Busy, off, or a card up (the permissions, after an update): a little later.
+    if (prefs.tour_done !== true || !isOn() || st.downloading || !nothingGoingOn() || !(await slotFree()) || tour) { voiceOfferSoon(60000); return; }
+    hooks.tourPrefs.set('voice_offered', true);
+    send('guide:bubble', { text: 'My own voice is now a separate download, so I ask first. It is ' + Tour.voiceMb(own.bytes) + (own.free == null ? '.' : ', and you have ' + Tour.voiceFree(own.free) + ' free.') + ' Until then I use your computer\'s voice.',
+      anchor: 'knot', task: 'ask', kicker: 'my voice', sessionId: null,
+      actions: (Tour.voiceFits(own) ? [{ id: 'voice-get', label: 'Download ' + Tour.voiceMb(own.bytes), primary: true }] : []).concat([{ id: 'voice-system', label: 'Keep this voice' }]) });
+  } catch (e) { console.log('[voice] offer: ' + e.message); }
+}
 // Parakeet (src/voice/parakeet.js): an optional engine for finished
 // sentences, off until the person turns it on. Creating this starts nothing; off or not installed there
 // is no worker, and Whisper answers.
-const PARAKEET_AUTO_INSTALL_MS = 45000;
 let parakeet = null;
 function getParakeet() {
   if (!parakeet) {
@@ -3583,7 +3612,13 @@ function getLines() {
       // The fixed lines come with the app, made when it was built (0.1.33): nothing to make at
       // a first start for the voice Nūs ships with.
       shipped: shippedLinesDir(),
-      recorded: () => { try { const st = getVoice().status(); const v = getVoice().VOICES[st.voice]; return st.installed && v ? openRecorded(v.lines) : null; } catch (_) { return null; } },
+      // During the setup they play before any voice is on this computer, until the Mac's own is chosen.
+      recorded: () => {
+        try {
+          const st = getVoice().status(), all = getVoice().VOICES, v = all[st.voice] || (tour && st.saved !== 'system' ? all[DEFAULT_VOICE] : null);
+          return v && (st.installed || tour) ? openRecorded(v.lines) : null;
+        } catch (_) { return null; }
+      },
       voiceKey: () => {
         try { const st = getVoice().status(); const v = getVoice().VOICES[st.voice]; return st.installed && v ? voiceKeyOf(st.voice, v) : ''; } catch (_) { return ''; }
       },
@@ -5856,14 +5891,9 @@ function takeNeutral() {
 // but one: the key check on card 7 is the host's own one-word ping, the same
 // one the dashboard's Keys card runs, and only when a key was just pasted.
 let tour = null;   // { step, name, qa, hear, caps, from, handsRunning, handsAbort, shown, voiceWas }
-// room: false when the disk holding the voice has under 2 GB free, so the download is not
-// started by itself (the voice is about 350 MB packed and more unpacked). Unknown counts as room.
-function voiceRoom() {
-  try { const st = fs.statfsSync(app.getPath('userData')); return Number(st.bavail) * Number(st.bsize) >= 2 * 1024 ** 3; } catch (_) { return true; }
-}
 function tourVoiceInfo() {
   const optedOut = store.getSettings().voice === 'system';
-  try { const st = getVoice().status(); return { installed: !!st.installed, downloading: st.downloading || null, label: st.label || '', room: st.installed ? true : voiceRoom(), optedOut }; } catch (_) { return { installed: false, downloading: null, label: '', room: true, optedOut }; }
+  try { const st = getVoice().status(); return { installed: !!st.installed, downloading: st.downloading || null, label: st.label || '', own: st.own, optedOut }; } catch (_) { return { installed: false, downloading: null, label: '', own: null, optedOut }; }
 }
 function tourCaps() {
   let whisper = false;
@@ -5905,14 +5935,15 @@ function tourLineOver(id, how) {
   if (how === 'cut') { L.done(false); return; }
   if (how === 'silent') setTimeout(() => L.done(true), Tour.readMs(L.text)); else L.done(true);
 }
-function tourSay(text) {
+// as: 'own' or 'mac', a sample in that voice whichever one is in use.
+function tourSay(text, as) {
   if (!text) return Promise.resolve(true);
   tourLineOver(null, 'cut');
   const id = ++tourLineSeq;
   return new Promise((done) => {
     // No word back from the overlay never holds the tour.
     tourLine = { id, text, done, timer: setTimeout(() => { routeLog('tour: no end heard for "' + text.slice(0, 40) + '"'); tourLineOver(id, 'late'); }, Tour.lineCapMs(text)) };
-    send('guide:say', { text, first: true, sessionId: null, cached: Boolean(getLines().get(text)), line: id });
+    send('guide:say', { text, first: true, sessionId: null, cached: as === 'own' || Boolean(getLines().get(text)), system: as === 'mac', line: id });
   });
 }
 // The fixed lines, made ahead in the Knot's own voice so each card's line
@@ -6319,10 +6350,31 @@ function tourLater() {
   restoreKnotState();
   tourNotifyHome();
 }
-// The voice module's state, kept on the tour's caps. Nothing is shown: the voice is not a step.
+// The voice module's state, kept on the tour's caps. Its line shows on the cards once they asked for it.
 function tourVoiceState(st) {
   if (!tour || !st) return;
-  tour.caps.voice = Object.assign(tour.caps.voice || {}, { installed: !!st.installed, downloading: st.downloading || null });
+  tour.caps.voice = Object.assign(tour.caps.voice || {}, { installed: !!st.installed, downloading: st.downloading || null, own: st.own });
+  if (!tour.caps.voiceAsked || tour.perms) return;
+  const progress = Tour.progressOf(tour.caps.voice), word = progress ? progress.label : '';
+  if (word !== tour.voiceWord) { tour.voiceWord = word; send('tour:update', { progress }); }
+}
+// The voice card. A tap picks and plays a sample; nothing is saved or fetched until the button.
+function tourVoicePick(pick) {
+  const v = tour.caps.voice, roomy = pick !== 'own' || v.downloading || Tour.voiceFits(v.own);
+  if (!roomy) { send('tour:update', { status: Tour.VOICE_NO_ROOM_LINE }); return; }
+  tour.caps.voicePick = pick;
+  const { choices, actions } = Tour.voiceView(v, pick);
+  send('tour:update', { choices, actions, status: '' });
+  tourSay(pick === 'own' ? Tour.VOICE_SAMPLE_LINE : Tour.VOICE_SAMPLE_MAC, pick);
+}
+// Continue saves the choice. get: the button said Download, the only one that fetches.
+function tourVoiceChosen(get) {
+  const T = tour;
+  if ((T.caps.voicePick || Tour.voicePick(T.caps.voice)) === 'mac') { T.caps.voiceAsked = false; applySettingsPatch({ voice: 'system' }); return; }
+  if (T.caps.voice.optedOut) applySettingsPatch({ voice: '' });
+  if (!get) return;
+  T.caps.voiceAsked = true;
+  voiceGet().catch((e) => { routeLog('tour: voice download: ' + e.message); if (tour === T && !T.perms) send('tour:update', { progress: null, status: Tour.VOICE_FAILED_LINE }); });
 }
 function tourHeard(text, source) {
   const t = String(text || '').trim();
@@ -6506,6 +6558,10 @@ function tourAction(action, text) {
     return;
   }
   if (action === 'tour-free' && tour.step === S.ai) { tourFreeSetup(); return; }
+  if (tour.step === S.voice && !tour.perms) {
+    if (action === 'tour-voice-own' || action === 'tour-voice-mac') { tourVoicePick(action === 'tour-voice-own' ? 'own' : 'mac'); return; }
+    if (action === 'tour-next' || action === 'tour-voice-get') { tourVoiceChosen(action === 'tour-voice-get'); tourNext(); return; }
+  }
   if (action === 'tour-next') { tourNext(); return; }
   if (action === 'tour-later' && tour.step === S.hello) { tourLater(); return; }
   if (action === 'tour-mic-heard' && tour.step === S.mic) { send('tour:update', { status: 'Loud and clear.', actions: Tour.continueActions(false) }); tourSay('Loud and clear.'); return; }
@@ -7935,9 +7991,6 @@ function initCompanion(providedHooks = {}) {
   // Companion the user turned off stays off across launches until they turn it
   // back on from the desktop Knot pane.
   registerIpc();
-  // Parakeet is fetched by itself only for someone who turned it on in Settings and whose files
-  // are gone. Whisper, which comes with the app, answers until then, and for everyone else.
-  { const t = setTimeout(() => { if (isOn()) getParakeet().autoInstall().catch(() => {}); }, PARAKEET_AUTO_INSTALL_MS); if (t.unref) t.unref(); }
   // A pause that ran out while the app was closed is over.
   const pausedUntil = Number(settings.pausedUntil) || 0;
   if (!isOn() && pausedUntil && Date.now() >= pausedUntil) store.setSettings({ companionEnabled: true, pausedUntil: 0 });
@@ -8036,7 +8089,7 @@ function initCompanion(providedHooks = {}) {
     activity: () => activityView(getLedger().read(), { now: Date.now(), limit: 50 }),
     // The Knot's own voice: where it stands, and the one-time download.
     voiceStatus: () => getVoice().status(),
-    voiceInstall: (name) => getVoice().install(name).then((st) => { if (st && st.installed) prerenderLines('install'); return st; }),
+    voiceInstall: (name) => voiceGet(name),
     voiceWarm: () => getVoice().warm(),
     // Parakeet: where it stands, and the one-time download. The switch turns on
     // when the download lands, even if the dashboard was closed in the meantime.

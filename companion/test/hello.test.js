@@ -193,10 +193,9 @@ test('the voice ships with Just Click: bundled first, loaded before the first wi
   assert.match(idx, /voice\.setOnState\(onState\);/);
   assert.doesNotMatch(idx + main, /voiceAutoEquip|voice_auto|__nusVoiceEarly/, 'no first-run download path left');
   const cfg = require('../../electron-builder.companion.config.js');
-  for (const os of ['mac', 'win']) {
-    const carried = cfg[os].extraResources.find((r) => r.to === 'voice/' + model.folder);
-    assert.ok(carried && model.files.every((f) => carried.filter.includes(f)), 'the ' + os + ' installer carries it');
-  }
+  const carried = (os) => cfg[os].extraResources.find((r) => r.to === 'voice/' + model.folder);
+  assert.ok(carried('win') && model.files.every((f) => carried('win').filter.includes(f)), 'the Windows installer carries it');
+  assert.equal(carried('mac'), undefined, 'the Mac app asks first (voice-choice.test.js)');
   assert.ok(cfg.files.includes('licenses/**'));
   assert.match(read('THIRD-PARTY.md'), /Supertonic 3[\s\S]*Open RAIL-M[\s\S]*Attachment A/, 'the licence and its use rules are noted');
   assert.match(read('licenses/supertonic-3-OpenRAIL-M.txt'), /Attachment A/);

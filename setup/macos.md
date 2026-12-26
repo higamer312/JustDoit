@@ -35,9 +35,11 @@ After an update, macOS treats Just Click as a new app. The switches in System Se
 
 When you turn on the screen permission, your Mac shows a box. Press **Quit & Reopen**. Just Click closes for a moment and comes back to the same card. If you chose Later, press **Restart Just Click** on the setup card.
 
-## 4. Pick what Pip runs on
+## 4. Pick a voice, then what Pip runs on
 
-Pip asks for this next. You can also open **Settings**, **What Pip runs on**, at any time. Set up one of these:
+Pip first asks how he should sound. **Pip's voice** is one download of about 123 MB and starts only when you press **Download**. **Your Mac's voice** needs no download, so pick it if your Mac is low on space. You can switch later in **Settings**, **Talking with Pip**.
+
+Then Pip asks what he runs on. You can also open **Settings**, **What Pip runs on**, at any time. Set up one of these:
 
 | Choice | What you need |
 |---|---|

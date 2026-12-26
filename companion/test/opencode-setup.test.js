@@ -57,7 +57,7 @@ test('aborting the download leaves no partial executable', async t => {
 
 test('the Mac tour offers explicit setup with disclosure, Settings offers cancel and retry', () => {
   const caps = { mac: true, freeSetup: true };
-  assert.equal(Tour.firstStep(caps), Tour.STEP.ai);
+  assert.equal(Tour.nextStep(Tour.STEP.voice, caps), Tour.STEP.ai);
   const card = Tour.card(Tour.STEP.ai, { caps });
   assert.match(card.body, /free option with no account/);
   assert.deepEqual(card.actions.map(a => a.id), ['tour-free', 'tour-pick-plan', 'tour-next']);

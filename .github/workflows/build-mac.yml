@@ -144,16 +144,6 @@ jobs:
           mkdir -p vendor/whisper-models
           curl -fL --retry 3 -o vendor/whisper-models/ggml-base.en-q5_1.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en-q5_1.bin
 
-      # The voice the app ships with, as named in companion/src/voice/catalog.js (hash checked).
-      # Fetched once and kept until that file changes.
-      - uses: actions/cache@v4
-        with:
-          path: vendor/voice
-          key: voice-${{ hashFiles('companion/src/voice/catalog.js') }}
-
-      - name: Fetch the voice
-        run: node scripts/fetch-voice.js
-
       - name: Mac tests
         run: node --test companion/test/mac-hands.test.js companion/test/mac-beta.test.js companion/test/mac-dictation.test.js companion/test/mac-release.test.js companion/test/screen-points.test.js companion/test/whisper-runnable.test.js companion/test/tour.test.js companion/test/listen.test.js companion/test/listen-resident.test.js
 

@@ -6,7 +6,9 @@ Permission is hereby granted, free of charge, to any person obtaining a copy of 
 
 ---
 
-Pip's live voice ships in `resources/voice/sherpa-onnx-supertonic-3-tts-int8-2026-05-11`:
+Pip's live voice is downloaded on a Mac when the person asks for it, from the sherpa-onnx project's release page, and
+ships in `resources/voice/sherpa-onnx-supertonic-3-tts-int8-2026-05-11` in a Windows build. The short sample in
+`companion/voice-lines/supertonic-male-3` was made with it:
 
 - Supertonic 3 by Supertone Inc. (https://huggingface.co/Supertone/supertonic-3), int8 form packed by the
   sherpa-onnx project (https://github.com/k2-fsa/sherpa-onnx). The code is under the MIT License, whose text
