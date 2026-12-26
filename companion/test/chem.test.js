@@ -154,6 +154,15 @@ test('chemistry that still does not hold is never presented as sure', async () =
   assert.match(JSON.stringify(s.t.view()), /could not confirm/);
 });
 
+test('a second look that finds a part it cannot read says so, and gets the same pictures', async () => {
+  const r = rig([wrongHand(), { ...lesson(), unread: 'which bond is the wedge', answer: '', steps: [], nudge: {} }]);
+  r.t.d.capture = async () => ({ dataUrl: 'data:image/png;base64,AA', closeUp: 'data:image/png;base64,BB', reading: 'READING LINES' });
+  await r.t.help();
+  assert.deepEqual(r.calls.map((c) => c.closeUp), ['data:image/png;base64,BB', 'data:image/png;base64,BB']);
+  assert.match(r.calls[1].text, /READING LINES/);
+  assert.match(JSON.stringify(r.t.view()), /which bond is the wedge/);
+});
+
 test('a problem without molecules never loads any of this', async () => {
   const r = rig([lesson({ chem: null, problem: 'Solve 2x + 5 = 23', answer: 'x = 9' })]);
   let looked = 0;
@@ -179,6 +188,8 @@ test('formulas on the card: counts below the line, charges above, maths left alo
   const f = (t) => mathParts(t).parts.map((p) => (p.k ? p.k + '(' + p.t + ')' : p.i ? '/' + p.t + '/' : p.t)).join('');
   assert.equal(f('(CH3)3CBr -> (CH3)3C^+ + Br^-'), '(CHsub(3))sub(3)CBr → (CHsub(3))sub(3)Csup(+) + Brsup(−)');
   assert.equal(f('Ca^2+'), 'Casup(2+)');
+  assert.equal(f('CH3CH^+CH(CH3)2'), 'CHsub(3)CHsup(+)CH(CHsub(3))sub(2)');
+  assert.equal(f('x^2+y'), '/x/sup(2)+/y/');
   assert.equal(f('x^2 + C'), '/x/sup(2) + /C/');
   assert.equal(f('AB + BC = AC'), '/AB/ + /BC/ = /AC/');
   assert.equal(mathParts('CH3CH2Br + NaOH -> CH3CH2OH + NaBr').prose, false);

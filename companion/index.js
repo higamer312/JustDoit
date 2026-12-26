@@ -108,6 +108,8 @@ app.whenReady().then(() => assignmentCapturer.start());
 const { grayCells } = require('./src/guide/solve');
 const { createProblemGate } = require('./src/guide/problemgate');
 const { ocrJpeg, ocrWords, sweep: sweepReads } = require('./src/win/ocr');
+const Closer = require('./src/guide/closer');
+const { lookCloser } = require('./src/guide/closer-look');
 const Eyes = require('./src/eyes/mac');
 const { URL, pathToFileURL } = require('url');
 
@@ -4163,8 +4165,8 @@ function planLlm() {
     model: GUIDE_FAST_MODEL,
     warmHint: () => lastDesktopWarm,
     stopped: () => born !== stopSeq,
-    async complete({ system, turns, imageDataUrl, onDelta, signal, model, effort }) {
-      const r = born !== stopSeq ? { error: 'aborted' } : await hooks.desktopComplete(conversationPrompt(turns), { model: model || GUIDE_FAST_MODEL, fast: true, effort, system, image: imageDataUrl || undefined, onDelta, signal });
+    async complete({ system, turns, imageDataUrl, closeUp, onDelta, signal, model, effort }) {
+      const r = born !== stopSeq ? { error: 'aborted' } : await hooks.desktopComplete(conversationPrompt(turns), { model: model || GUIDE_FAST_MODEL, fast: true, effort, system, image: imageDataUrl || undefined, closeUp: closeUp || undefined, onDelta, signal });
       lastDesktopWarm = r && typeof r.warm === 'boolean' ? r.warm : null;
       if (r && r.plan) lastPlan = r.plan === 'claude' ? 'claude-code' : r.plan;
       if (!r || r.error) {
@@ -4469,18 +4471,22 @@ function getTutor() {
     draw: drawIt,
     settings: () => store.getSettings().tutor,
     front: () => getGuide().foreground(),
-    capture: async () => {
+    circleKeys: IS_MAC ? 'Control+Shift+T' : null,
+    capture: async ({ kind = 'help', question = '', previous = '', front = null } = {}) => {
       const cursor = getAssignment().d.cursor();
+      // Checking again is about the problem on the card, wherever the pointer is by now.
+      const lookP = closerLook({ ask: question || (kind === 'check' ? previous : ''), fg: front, always: true, which: kind !== 'next' });
       let cap = null;
       try { cap = await getAssignment().d.capture({ model: true }); } catch (e) { console.log('[tutor] window capture: ' + e.message); }
       // No window in front to cut out (a Mac without its eyes): the whole screen, our own things painted out.
       if (!cap || !cap.dataUrl) cap = await guideCapture();
-      return cap && cap.dataUrl ? { dataUrl: cap.dataUrl, cursor } : null;
+      const look = cap && cap.dataUrl ? await lookP : null;
+      return cap && cap.dataUrl ? { dataUrl: cap.dataUrl, cursor, closeUp: look && look.closeUp, reading: look ? look.reading : '' } : null;
     },
     // worked: a drawn example, reasoned out with no picture to read. careful: a second look at something that did not check out.
-    complete: ({ system, text, image, signal, onDelta, careful, worked }) => {
+    complete: ({ system, text, image, closeUp, signal, onDelta, careful, worked }) => {
       const llm = drawFakeBrain() || planLlm();
-      return llm.complete({ system, turns: [{ role: 'user', text }], imageDataUrl: image, effort: careful ? 'high' : image || worked ? 'medium' : 'low', ...(image || worked ? { model: solveModelFor('checker') } : {}), signal, onDelta });
+      return llm.complete({ system, turns: [{ role: 'user', text }], imageDataUrl: image, closeUp, effort: careful ? 'high' : image || worked ? 'medium' : 'low', ...(image || worked ? { model: solveModelFor('checker') } : {}), signal, onDelta });
     },
     send: (channel, payload) => { if (channel === 'tutor:view') showCard(payload); else send(channel, payload); },
     stopVoice: () => hushSpeech('tutor'),
@@ -4622,10 +4628,10 @@ async function guideCapture() {
 // this, in the capture worker, beside the model call. The model's own picture
 // is the fallback.
 const DRAW_OCR_MAXSIDE = Number(process.env.NUS_DRAW_OCR_MAXSIDE) || 3200;
-async function guideWords(cap) {
+async function guideWords(cap, displayId = store.getSettings().knotDisplayId) {
   let jpeg = cap && cap.jpeg;
   try {
-    const sharp = await assignmentCapturer.captureModel(store.getSettings().knotDisplayId, { maxSide: DRAW_OCR_MAXSIDE, quality: 85, enlarge: 1.5, masks: overlayMasks() });
+    const sharp = await assignmentCapturer.captureModel(displayId, { maxSide: DRAW_OCR_MAXSIDE, quality: 85, enlarge: 1.5, masks: overlayMasks() });
     if (sharp && sharp.jpeg) jpeg = sharp.jpeg;
   } catch (e) { console.log('[guide] marks: sharp capture failed, reading the model picture:', e.message); }
   if (!jpeg) throw new Error('no picture to read');
@@ -4635,6 +4641,45 @@ async function guideWords(cap) {
   // The picture these boxes are in, for a second read of what this one left out.
   Object.defineProperty(words, 'picture', { value: jpeg, enumerable: false });
   return words;
+}
+// A closer look at the question they are on (src/guide/closer.js): the window's own words where the app
+// gives them, the words in the picture, what is selected, where they type and where the pointer is say which
+// one; that part of the screen goes to the model large, beside the whole window.
+//   words: a read of this same screen already under way (guideWords), or null
+// -> { closeUp, reading } or null. Never throws: without it the picture still goes as before.
+const APP_WORDS_MS = 900;
+async function closerLook({ ask = '', fg = null, words = null, always = false, which = true }) {
+  const stopped = stopCheck(), t0 = Date.now();
+  try {
+    const front = fg || await getGuide().foreground();
+    if (!front || !front.rect || stopped()) return null;
+    const pipDisplay = store.getSettings().knotDisplayId;
+    const display = screen.getAllDisplays().find((d) => d.id === (front.displayId ?? pipDisplay)) || screen.getPrimaryDisplay();
+    const b = display.bounds, origin = screenPoints().dipToScreen({ x: b.x, y: b.y }), scale = display.scaleFactor || 1;
+    const part = (r) => ({ x: (r.x - origin.x) / (b.width * scale), y: (r.y - origin.y) / (b.height * scale), w: (r.w || 0) / (b.width * scale), h: (r.h || 0) / (b.height * scale) });
+    const mac = macControls();
+    const ownP = mac ? Promise.race([mac.request('words', { pid: front.pid }).catch((e) => { console.log('[closer] the app gave no words: ' + e.message); return null; }), new Promise((r) => setTimeout(() => r(null), APP_WORDS_MS))]) : null;
+    // The read under way is of Pip's own display. The window may be on another one.
+    let ocr = words && display.id === (pipDisplay ?? screen.getPrimaryDisplay().id) ? await words : null;
+    if (!ocr && textReader()) ocr = await guideWords(null, display.id).catch((e) => { console.log('[closer] no words: ' + e.message); return null; });
+    let jpeg = ocr && ocr.picture;
+    if (!jpeg) { const cap = await assignmentCapturer.captureModel(display.id, { maxSide: DRAW_OCR_MAXSIDE, quality: 88, masks: overlayMasks() }); jpeg = cap && cap.jpeg; }
+    const own = ownP && await ownP;
+    if (!jpeg || stopped()) return null;
+    const covers = overlayMasks().map(part), mouse = screen.getCursorScreenPoint();
+    const cursor = { x: (mouse.x - b.x) / b.width, y: (mouse.y - b.y) / b.height };
+    const lines = own && own.ok ? Closer.ownLines((own.words || []).map((w) => ({ t: w.t, kind: w.kind, box: part(w.rect) }))) : [];
+    const picked = own && own.selection;
+    const look = lookCloser({
+      image: nativeImage.createFromBuffer(Buffer.from(jpeg)), front: part(front.rect), ocr, ask, always, which, covers, nativeImage, screenHeight: b.height * scale,
+      app: own && own.ok ? { lines, selection: picked ? { text: picked.text, box: picked.rect ? part(picked.rect) : Closer.findText(lines, picked.text) } : null, typing: own.typing ? { box: part(own.typing) } : null } : null,
+      // The pointer on something of Pip's says nothing about the page under it.
+      cursor: covers.some((c) => Closer.overlaps(c, { ...cursor, w: 0.0001, h: 0.0001 })) ? null : cursor,
+    });
+    // How it went, never what is on the page.
+    console.log('[closer] ' + look.questions.length + ' questions, ' + (look.focus.question ? 'on number ' + look.focus.question.n : 'not sure which') + (look.focus.by ? ' (' + look.focus.by + ')' : '') + ', ' + lines.length + ' lines from the app, ' + (look.closeUp ? 'close-up' : 'no close-up') + (look.trouble.length ? ', ' + look.trouble.length + ' hard to read' : '') + ', ' + (Date.now() - t0) + ' ms');
+    return look;
+  } catch (e) { console.log('[closer] ' + e.message); return null; }
 }
 // The second read (src/guide/reread.js): Windows OCR leaves out a line made of
 // one-character words ("x = 9") and now and then half of a short one. Each
@@ -4856,7 +4901,8 @@ function getGuide() {
     // their places: Windows, or a Mac with its eyes up. Without them an answer
     // would pay for the rules and draw almost nothing.
     drawOn: () => (process.platform === 'win32' || eyesReady()) && process.env.NUS_DRAW !== '0' && store.getSettings().drawOnScreen !== false,
-    readWords: guideWords,
+    readWords: (cap) => guideWords(cap),
+    closer: closerLook,
     rereadWords: guideReread,
     brightness: captureBrightness,
     // The front window's own words (uia.text, never a password field), for a

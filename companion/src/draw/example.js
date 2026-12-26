@@ -68,13 +68,14 @@ class Examples extends Tutor {
       const rule = await this.exampleRule();
       if (!live()) return false;
       // Their lesson is already on the card: its problem is enough, and the screen need not be read again.
-      const cap = screen && !about ? await this.d.capture() : null;
+      const cap = screen && !about ? await this.d.capture({ kind: 'help', question: text }) : null;
       if (!live()) return false;
       if (screen && !about && !(cap && cap.dataUrl)) { outcome = 'no picture'; ex.failed = 'I could not read the screen. Tell me in words what to draw.'; return false; }
       const sys = system(this.settings().level, !RULES[rule].full || Boolean(about));
       const lines = [];
       if (about) lines.push('The problem they are working on: ' + clip(about, 300));
       if (cap) lines.push('The picture is their screen. The small character and cards drawn by Just Click are your own; leave them out.');
+      if (cap && cap.reading) lines.push(cap.reading);
       if (unlike) lines.push('They have already seen this one, so choose a clearly different example: ' + clip(unlike, 300));
       lines.push('They ask: "' + clip(text, 500) + '"', '', 'JSON only.');
       let raw = '', lookedAt = 0;
@@ -87,7 +88,7 @@ class Examples extends Tutor {
         // The last step in sight may still be growing.
         if (so && Array.isArray(so.steps) && so.steps.length > 1) this.takeSteps(ex, so, so.steps.length - 1, live);
       };
-      const text2 = await this.d.complete({ system: sys, text: lines.join('\n'), image: cap ? cap.dataUrl : undefined, worked: true, signal, onDelta });
+      const text2 = await this.d.complete({ system: sys, text: lines.join('\n'), image: cap ? cap.dataUrl : undefined, closeUp: cap ? cap.closeUp : undefined, worked: true, signal, onDelta });
       if (!live()) return false;
       const obj = parseSoFar(text2), all = obj && Array.isArray(obj.steps) ? obj.steps : [];
       if (!all.some((s) => s && (s.say || s.draw))) { outcome = 'not an example'; ex.failed = 'I could not work out how to draw that. Try saying it another way.'; return false; }

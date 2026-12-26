@@ -63,7 +63,7 @@
         // A power inside a power: a line has no room for a second step up, so squares and cubes use their own characters.
         put(text.slice(i + 2, j).replace(/\^2(?!\d)/g, '²').replace(/\^3(?!\d)/g, '³'), sub ? 'sub' : 'sup'); i = j; continue;
       }
-      const m = /^(?:\d?[+−-](?![\w(])|[−-]?(?:\d+(?:\.\d+)?|∞|π|θ)|[−-]?[A-Za-z]|[′'*])/.exec(text.slice(i + 1));
+      const m = /^(?:\+|\d?[+−-](?![\w(])|[−-]?(?:\d+(?:\.\d+)?|∞|π|θ)|[−-]?[A-Za-z]|[′'*])/.exec(text.slice(i + 1));
       if (!m) { plain += c; continue; }
       put(m[0], sub ? 'sub' : 'sup'); i += m[0].length;
     }

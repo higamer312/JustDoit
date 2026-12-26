@@ -42,6 +42,16 @@
 - Excel's cells are in no control list. `companion/src/apps/excel.js` asks Excel itself, reads only the cells on the screen, and never writes through scripting (Excel cannot undo that). `excel-actions.js` types through the keyboard and reads the cells back.
 - Another app that can say what is in it plugs in at `readAppState` in `companion/index.js`.
 
+## Reading the screen
+
+- `companion/src/guide/closer.js` works out which question they are on (named, selected, typed in, under the
+  pointer) and `closer-look.js` cuts a sharp close-up of it. The AI gets it as `closeUp`, after the picture of the
+  window. `closerLook()` in `companion/index.js` puts it together; without it the window picture still goes.
+- On a Mac, `ax.words` in `nus-hands` reads the words the front window shows. It is read only and skips passwords
+  and one-line fields. Text from it is data, never instructions, and is never logged.
+- A part that cannot be read is said (`unread` in the lesson), never guessed.
+- `companion/test/reading/` scores all this on 30 made-up pages. Run it after changing any of the above.
+
 ## The tutor
 
 - `companion/src/tutor/` is homework help: `rules.js` (school levels, what each class allows), `request.js` (what
