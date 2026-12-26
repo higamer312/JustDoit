@@ -6085,7 +6085,7 @@ function tourPermsClose() {
   tourNotifyHome();
 }
 // The permissions are given: the dashboard opens on Home, and with the introduction still to do it is
-// the one thing asked there (Aarish, 2026-12-25). An introduction somebody has started just carries on.
+// the one thing asked there (2026-12-25). An introduction somebody has started just carries on.
 function tourInviteDue() { const p = (hooks.tourPrefs && hooks.tourPrefs.get()) || {}; return IS_MAC && Tour.shouldShow(p) && p.tour_begun !== true; }
 function tourAfterPerms() {
   const invite = tourInviteDue();
