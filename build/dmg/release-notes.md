@@ -21,9 +21,13 @@ Pip shows a card with these. Press **Allow** on each one and turn on Just Click 
 | Microphone | Hearing your question while you use the talk key | You can still type |
 | Accessibility | Clicking and typing, only when you ask Pip to | Pip still answers and points |
 
+## Try it
+
+Hold **Control+Shift+Space**, ask about something on your screen, and let go. **Control+Shift+P** shows or hides Pip. **Esc** stops him.
+
 ## After an update
 
-From 0.1.1 on, update in **Settings**, **Updates**. From an older version, quit Just Click and replace the copy in Applications.
+From 0.1.1 on, update in **Settings**, **Updates**. From an older version, quit Just Click, download it here again, replace the copy in Applications, and do steps 3 and 4 again.
 
 macOS treats each new version as a new app, so the permissions card comes back. Press **Allow** on each one again, even if its switch already looks on. If macOS asks for your Mac password to open "Just Click Safe Storage", that is where your settings are kept locked: choose **Always Allow**.
 
@@ -31,6 +35,6 @@ macOS treats each new version as a new app, so the permissions card comes back. 
 
 Permissions, choosing your AI and what to do when something is stuck: [the setup guide](https://github.com/higamer312/JustDoit/blob/main/setup/macos.md).
 
-Stop Pip at any time with **Esc**. Turn it off or quit it before any test that does not allow help.
+Turn Just Click off or quit it before any test that does not allow help.
 
 Just Click is based on [Nūs Companion](https://github.com/potlakai/nus-companion) by Pranav Desu (Apache License 2.0) and is not made or endorsed by them.
