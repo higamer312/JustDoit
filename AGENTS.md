@@ -50,4 +50,9 @@
   `companion/home/schoolwork.js` the settings.
 - The answer stays in the main process. The card is sent only what was asked for and what the class rule allows, so
   never send a whole lesson to a window. `companion/test/tutor.test.js` works a full problem set to check this.
+- Chemistry is not taken on trust. The AI writes its structures and mechanisms in the lesson's `chem` field
+  (`companion/src/chem/guide.js` tells it how), and `check.js` works them out again with RDKit: possible structures
+  (`kit.js`), wedges and dashes to R or S (`drawn.js`), curly arrows (`arrows.js`). What does not hold is asked once
+  more, and after that the card says it is not sure. To try it with a real AI plan:
+  `node companion/test/chem-problems/run.js --yes`, 12 to 24 asks on that plan.
 - Homework mode (`companion/src/guide/assignment.js`) only notices the next problem and hands it to the tutor.

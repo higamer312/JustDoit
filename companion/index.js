@@ -4471,14 +4471,14 @@ function getTutor() {
       if (!cap || !cap.dataUrl) cap = await guideCapture();
       return cap && cap.dataUrl ? { dataUrl: cap.dataUrl, cursor } : null;
     },
-    complete: ({ system, text, image, signal, onDelta }) => {
+    complete: ({ system, text, image, signal, onDelta, careful }) => {
       const llm = drawFakeBrain() || planLlm();
-      return llm.complete({ system, turns: [{ role: 'user', text }], imageDataUrl: image, effort: image ? 'medium' : 'low', ...(image ? { model: solveModelFor('checker') } : {}), signal, onDelta });
+      return llm.complete({ system, turns: [{ role: 'user', text }], imageDataUrl: image, effort: careful ? 'high' : image ? 'medium' : 'low', ...(image ? { model: solveModelFor('checker') } : {}), signal, onDelta });
     },
     send: (channel, payload) => { send(channel, payload); if (channel === 'tutor:view') tutorShown(payload); },
     stopVoice: () => hushSpeech('tutor'),
     mark: tutorMark,
-    record: (rec) => { getLedger().record({ feature: 'solve', provider: planLlm().provider, outcome: rec.outcome, ms: rec.ms, note: 'tutor ' + rec.kind + ', ' + rec.rule }); if (rec.outcome === 'ok') noteWin('solve'); },
+    record: (rec) => { getLedger().record({ feature: 'solve', provider: planLlm().provider, outcome: rec.outcome, ms: rec.ms, note: 'tutor ' + rec.kind + ', ' + rec.rule + (rec.again ? ', second look' : '') + (rec.unsound ? ', not confirmed' : '') }); if (rec.outcome === 'ok') noteWin('solve'); },
     log: (m) => console.log('[tutor] ' + m),
   });
   return tutor;
