@@ -67,9 +67,10 @@ function checkClaim(kit, c, find) {
 }
 
 // chem: what readChem gave. verdict: what the lesson says about their work.
-// -> { ok, checked, problems: [text], facts: [text], hidden: [canonical SMILES of the answer] }
+// -> { ok, checked, problems: [text], facts: [text], hidden: [canonical SMILES of the answer],
+//      answers: [{ name, smiles }], with the stereochemistry as it was drawn }
 async function checkChem(chem, { verdict = 'none' } = {}) {
-  const out = { ok: true, checked: 0, problems: [], facts: [], hidden: [] };
+  const out = { ok: true, checked: 0, problems: [], facts: [], hidden: [], answers: [] };
   if (!chem) return out;
   const kit = await load(), all = [];
   for (const s of chem.structures) {
@@ -105,6 +106,7 @@ async function checkChem(chem, { verdict = 'none' } = {}) {
   }
   const given = new Set(all.filter((s) => s.role !== 'answer').flatMap((s) => s.facts.smiles.split('.')));
   out.hidden = [...new Set(answers.flatMap((s) => s.facts.smiles.split('.')).filter((p) => !given.has(p)))];
+  out.answers = answers.map((s) => ({ name: s.name, smiles: s.facts.smiles }));
   out.ok = !out.problems.length;
   return out;
 }

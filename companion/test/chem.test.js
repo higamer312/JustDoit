@@ -117,6 +117,17 @@ test('sound chemistry costs one ask, and nothing shows before it is checked', as
   assert.ok(!/smiles|C#N/.test(card), 'the structures stay in the main process');
 });
 
+test('the full working shows the checked mechanism and the answer drawn, and no hint does', async () => {
+  const l = lesson(); l.steps[0].draw = { kind: 'molecule', smiles: 'C[C@H](C#N)CCC' }; l.nudge.draw = { kind: 'molecule', smiles: 'C[C@@H](Br)CCC' };
+  const r = rig([l]), drawn = () => r.t.view().body.filter((b) => b.type === 'drawing').map((b) => b.draw.kind + ' ' + (b.draw.smiles || b.draw.to));
+  await r.t.help();
+  assert.deepEqual(drawn(), ['molecule C[C@@H](Br)CCC']);
+  r.t.action('next');
+  assert.deepEqual(drawn(), [], 'a drawing of the product stays out of a hint');
+  r.t.action('full');
+  assert.deepEqual(drawn(), ['mechanism C[C@H](C#N)CCC.[Br-]', 'molecule CCC[C@H](C)C#N']);
+});
+
 test('chemistry that does not hold is looked at once more, told what is wrong', async () => {
   const r = rig([wrongHand(), lesson()]);
   await r.t.help();

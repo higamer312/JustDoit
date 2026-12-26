@@ -228,7 +228,7 @@
       if (v.won) { const w = make('div', 'lc-won'); w.append(pose(v.pose), make('p', 'lc-won-head', v.won.head), make('p', 'lc-quiet', v.won.sub)); kids.push(w); }
       if (v.levels && !v.question) kids.push(levels(v.levels));
       if (v.lines) kids.push(checked(v.lines));
-      for (const b of v.body) kids.push(BLOCKS[b.type](b));
+      for (const b of v.body) if (BLOCKS[b.type]) kids.push(BLOCKS[b.type](b));
       if (v.busy) { const b = make('p', 'lc-busy', v.busy), dots = make('span', 'lc-dots'); dots.append(make('i'), make('i'), make('i')); b.append(dots); kids.push(b); }
       if (v.actions.length) kids.push(actions(v.actions));
       body.replaceChildren(...kids);

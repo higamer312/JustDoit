@@ -20,6 +20,7 @@
 const { LEVELS, RULES, normalize, classForTitle, ruleFor } = require('./rules');
 const { buildLessonRequest, buildRedoRequest, buildAskRequest, buildSimilarRequest, parseLesson, parseSoFar, readLesson, readAsk } = require('./request');
 const { withoutAnswer, leaks, sentences } = require('./leak');
+const { readDraw } = require('../draw/spec');
 const { checkChem, showsAnswer } = require('../chem/check');
 const { plainAskError } = require('../ask-error');
 
@@ -179,6 +180,11 @@ class Tutor {
     if (found) {
       lesson.facts = found.facts;
       lesson.also = lesson.chem.structures.filter((s) => s.role === 'answer').flatMap((s) => [s.name, s.smiles]).concat(found.hidden);
+      // Drawn from what the check confirmed, for the full working.
+      if (found.ok) {
+        lesson.arrows = lesson.chem.mechanism.map((m) => readDraw({ kind: 'mechanism', ...m })).filter(Boolean);
+        lesson.shapes = (found.answers || []).slice(0, 2).map((a) => readDraw({ kind: 'molecule', smiles: a.smiles, stereo: true })).filter(Boolean);
+      }
       if (!found.ok) {
         lesson.check = 'I could not confirm this structure by calculating it again, so compare it with your notes.';
         if (['done', 'right', 'mistake'].includes(lesson.verdict)) { lesson.verdict = 'unsure'; lesson.ask = { question: 'I worked this out twice and my structures still do not add up, so I can\'t say if yours is right.', options: [] }; for (const l of lesson.lines) if (l.ok !== 'yes') { l.ok = 'unsure'; l.why = ''; } }
@@ -417,7 +423,9 @@ class Tutor {
         if (st.work.length) v.body.push({ type: 'math', lines: st.work });
         if (st.drawWork || st.draw) v.body.push({ type: 'drawing', draw: st.drawWork || st.draw });
       });
+      for (const draw of L.arrows || []) v.body.push({ type: 'drawing', draw });
       v.body.push({ type: 'answer', text: L.answer, check: L.check });
+      for (const draw of L.shapes || []) v.body.push({ type: 'drawing', draw });
       act('similar', 'Try a similar one', 'gold'); act('nextproblem', 'Next problem');
       if (L.steps.some((st) => st.simple)) act('simpler', this.simple ? 'Say it the first way' : 'Explain simpler');
       return v;
