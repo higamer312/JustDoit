@@ -57,12 +57,37 @@ function double(g, see) {
   return '';
 }
 
+// Numbered as a name is: along the longest carbon chain, from either end, then the groups on it.
+function chainNumbers(g) {
+  if (g.bonds.length >= g.atoms.length || g.atoms.length > 20) return [];
+  let best = [];
+  const walk = (path) => { if (path.length > best.length) best = path; for (const k of neighbours(g, path[path.length - 1])) if (g.atoms[k].z === 6 && !path.includes(k)) walk([...path, k]); };
+  g.atoms.forEach((a, i) => { if (a.z === 6) walk([i]); });
+  return [best, best.slice().reverse()].map((chain) => {
+    const order = chain.slice();
+    for (let n = 0; n < order.length; n++) for (const k of neighbours(g, order[n])) if (!order.includes(k)) order.push(k);
+    return order;
+  });
+}
+
+// Notes that use numbers the SMILES does not have: every sensible way to number it that all the
+// notes fit. fits(graph) picks between two, such as the ends of a chain.
+function asDrawn(graph, notes, fits = () => true) {
+  const said = (Array.isArray(notes) ? notes : []).length > 0;
+  if (!said || graph.atoms.some((a) => a.map)) return fromNotes(graph, notes);
+  const ways = [graph.atoms.map((_, i) => i), ...chainNumbers(graph)].filter((o) => o.length === graph.atoms.length).map((order) => {
+    const g = clone(graph);
+    order.forEach((i, n) => { g.atoms[i].map = n + 1; });
+    return fromNotes(g, notes);
+  });
+  const good = ways.filter((w) => !w.why.length);
+  return good.find((w) => fits(w.graph)) || good[0] || ways[0];
+}
+
 // -> { graph, why: [...] }: the structure with its stereochemistry as drawn. A note
 // that makes no sense is reported and leaves that atom as the SMILES had it.
-function asDrawn(graph, notes) {
+function fromNotes(graph, notes) {
   const g = clone(graph), why = [];
-  // No numbers in the SMILES: then the notes count its atoms from the left, as people do.
-  if (g.atoms.every((a) => !a.map)) g.atoms.forEach((a, i) => { a.map = i + 1; });
   for (const see of (Array.isArray(notes) ? notes : []).slice(0, 24)) {
     if (!see || typeof see !== 'object') continue;
     const no = see.bond ? double(g, see) : centre(g, see);

@@ -8,7 +8,8 @@ const { readChem, checkChem, showsAnswer } = require('../src/chem/check');
 const { parseLesson, systemFor } = require('../src/tutor/request');
 const { Tutor } = require('../src/tutor/session');
 const { mathParts, proseParts } = require('../renderer/lesson-card');
-const realReplies = require('./chem-problems/real-replies-1.json');
+// The second file holds the verdict after the app had doubted it: that one was "done".
+const realReplies = [...require('./chem-problems/real-replies-1.json'), ...require('./chem-problems/real-replies-2.json').map((r) => (r.id === 'samedrawing' ? { ...r, verdict: 'done' } : r))];
 const { mark } = require('./chem-problems/run');
 const problems = require('./chem-problems/problems');
 
@@ -78,7 +79,10 @@ test('the claims in a reply are held against the structures', async () => {
   const found = async (chem, o) => (await checkChem(readChem(chem), o)).problems.join(' | ');
   const A = { name: 'A', role: 'given', smiles: 'CC[C@H](C)Br' }, B = { name: 'B', role: 'given', smiles: 'CC[C@@H](C)Br' };
   assert.equal(await found({ structures: [A, B], claims: [{ about: 'A', what: 'stereo', is: '(S)' }, { about: 'A', what: 'relation', to: 'B', is: 'enantiomers' }, { about: 'A', what: 'formula', is: 'C4H9Br' }] }), '');
-  assert.match(await found({ structures: [A, B], claims: [{ about: 'A', what: 'stereo', is: 'R' }] }), /A is S as you wrote it, not R/);
+  const drawnA = { name: 'A', role: 'given', smiles: '[CH3:1][CH2:2][CH:3]([CH3:4])[Br:5]', drawn: [{ atom: 3, clockwise: [4, 5, 2], dash: [4] }] };
+  assert.match(await found({ structures: [drawnA], claims: [{ about: 'A', what: 'stereo', is: 'R' }] }), /A is S as you wrote it, not R/, 'what was seen on the page outweighs a letter');
+  // With nothing seen, the letter outweighs an @: a model gets the @ wrong more often (real runs, 2026-12-26).
+  assert.equal((await checkChem(readChem({ structures: [{ ...A, role: 'answer' }], claims: [{ about: 'A', what: 'stereo', is: 'R' }] }))).answers[0].smiles, 'CC[C@@H](C)Br');
   assert.match(await found({ structures: [A, B], claims: [{ about: 'A', what: 'relation', to: 'B', is: 'diastereomers' }] }), /are enantiomers, not diastereomers/);
   assert.match(await found({ structures: [A], claims: [{ about: 'A', what: 'formula', is: 'C4H8Br' }] }), /C4H9Br, not C4H8Br/);
   // Their right answer drawn another way must not be marked wrong, nor a wrong hand passed as right.
@@ -206,21 +210,22 @@ test('formulas on the card: counts below the line, charges above, maths left alo
 test('the practice problems: every key is a possible structure, and the marking works', async () => {
   const kit = await load();
   for (const p of problems) for (const s of [...p.see.map((x) => x.smiles), ...p.answer, ...(p.work ? [p.work.smiles] : [])]) assert.ok(kit.read(s).ok, p.id + ' ' + s);
-  const sn2 = problems.find((p) => p.id === 'sn2'), read = (l) => parseLesson(JSON.stringify(l)).lesson;
+  const sn2 = problems.find((p) => p.id === 'sn2'), other = lesson(), read = (l) => parseLesson(JSON.stringify(l)).lesson;
   assert.equal((await mark(sn2, read(lesson()))).right, true);
-  assert.equal((await mark(sn2, read(wrongHand()))).right, false);
+  other.chem.structures[1] = { name: '(R)-2-methylpentanenitrile', role: 'answer', smiles: 'C[C@@H](C#N)CCC' };
+  assert.equal((await mark(sn2, read(other))).right, false);
 });
 
-// Five answers from a real AI plan, 2026-12-26. It wrote good chemistry in its own way, and
-// three of the five were called unsure for the way they were written.
+// Ten answers from a real AI plan, two runs on 2026-12-26. It wrote good chemistry in its own way,
+// and six of the ten were called unsure, most for the way they were written.
 test('real answers: the ways a model writes structures and arrows are understood', async () => {
   const kit = await load();
-  for (const r of realReplies) {
+  for (const [n, r] of realReplies.entries()) {
     const c = await checkChem(readChem(r.chem), { verdict: r.verdict });
     assert.deepEqual(c.problems, [], r.id);
     const m = await mark(problems.find((p) => p.id === r.id), { ...r, chem: readChem(r.chem) });
-    // sn2 counted one carbon too many off the picture, and retention gave no answer structure: those are its own misses.
-    assert.equal(m.right, !['sn2', 'retention'].includes(r.id), r.id + ' ' + m.why);
+    // sn2 counted one carbon too many off the picture both times, and the first retention gave no answer structure: its own misses.
+    assert.equal(m.right, r.id !== 'sn2' && !(r.id === 'retention' && n < 5), r.id + ' ' + m.why);
   }
   // Generous with how it is written, not with what it says.
   assert.match(kit.read('[CH3:1][C:2]([CH3:3])([CH3:4])([CH3:5])[H:6]').why, /5 bonds/);
@@ -253,4 +258,24 @@ test('chemistry that holds shows its first hint while the rest is still being wr
   // One that does not hold shows nothing early.
   const bad = await shown(wrongHand(), (t) => t.help());
   assert.equal(bad.during.phase, 'reading');
+});
+
+test('a traced drawing: the points must match the SMILES, and the student sees how it was read', async () => {
+  const at = [[499, 266], [418, 328], [430, 412], [323, 290], [243, 353], [149, 316]];
+  const seen = (smiles, trace) => ({ name: 'start', role: 'given', smiles, trace, drawn: [{ atom: 2, clockwise: [1, 3, 4], wedge: [1] }] });
+  const five = '[CH3:1][CH:2]([Br:3])[CH2:4][CH2:5][CH3:6]', six = '[CH3:1][CH:2]([Br:3])[CH2:4][CH2:5][CH2:6][CH3:7]';
+  const look = async (s) => checkChem(readChem({ structures: [s] }));
+  const good = await look(seen(five, at));
+  assert.deepEqual(good.problems, []);
+  assert.equal(good.read.length, 1);
+  assert.match((await look(seen(six, at))).problems[0], /traced 6 .* 7 atoms/);
+  assert.match((await look(seen(six, [...at, [150, 318]]))).problems[0], /uneven/, 'a corner counted twice');
+  const l = lesson(); l.chem.structures[0] = seen(five, at);
+  const r = rig([l, lesson()]);
+  await r.t.help();
+  const pic = r.t.view().body.find((b) => b.type === 'drawing');
+  assert.equal(pic.draw.caption, 'How I read the drawing');
+  r.t.action('misread');
+  await new Promise((d) => setTimeout(d, 20));
+  assert.match(r.calls[1].text, /read the structure on the page wrong/);
 });

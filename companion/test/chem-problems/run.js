@@ -39,12 +39,12 @@ async function runAll({ ask, only = null, once = false, log = () => {} }) {
       settings: () => ({ level: 'college' }), front: async () => ({ title: 'Problem Set 6' }), capture: async () => ({ dataUrl: image, closeUp: close, cursor: null }),
       // When there is first something to read on the card.
       send: (channel, v) => { if (channel === 'tutor:view' && v && (v.body.length || v.lines) && row.first == null) row.first = Math.round((Date.now() - started) / 1000); },
-      complete: async (r) => { if (once && r.careful) throw new Error('no second look in this run'); row.asks++; return ask({ system: r.system, text: r.text, image: r.image, closeUp: r.closeUp, onDelta: r.onDelta, effort: r.careful ? 'high' : 'medium', signal: r.signal }); },
+      complete: async (r) => { if (once && r.careful) throw new Error('no second look in this run'); row.asks++; return ask({ system: r.system, text: r.text, image: r.image, closeUp: r.closeUp, onDelta: (d) => { if (row.began == null) row.began = Math.round((Date.now() - started) / 1000); if (r.onDelta) r.onDelta(d); }, effort: r.careful ? 'high' : 'medium', signal: r.signal }); },
       checkChem: async (chem, o) => { const c = await checkChem(chem, o); row.found.push(c.problems); return c; }, log: (m) => { row.log = (row.log || []).concat(m); },
     });
     await (p.work ? t.check() : t.help());
     Object.assign(row, await mark(p, t.lesson), { seconds: Math.round((Date.now() - started) / 1000), answer: t.lesson && t.lesson.answer, verdict: t.lesson && t.lesson.verdict, unsure: Boolean(t.lesson && /could not confirm/.test(t.lesson.check)), note: t.note && t.note.text, lesson: t.lesson });
-    log((row.right ? 'right  ' : 'WRONG  ') + p.id + '  ' + row.seconds + ' s (first hint ' + row.first + ' s), ' + row.asks + ' ask' + (row.asks > 1 ? 's' : '') + (row.found[0] && row.found[0].length ? ', first look: ' + row.found[0].join('; ') : '') + (row.why ? '  ' + row.why : ''));
+    log((row.right ? 'right  ' : 'WRONG  ') + p.id + '  ' + row.seconds + ' s (began writing ' + row.began + ' s, first hint ' + row.first + ' s), ' + row.asks + ' ask' + (row.asks > 1 ? 's' : '') + (row.found[0] && row.found[0].length ? ', first look: ' + row.found[0].join('; ') : '') + (row.why ? '  ' + row.why : ''));
     rows.push(row);
   }
   return rows;

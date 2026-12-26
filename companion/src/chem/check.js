@@ -15,7 +15,7 @@ const ROLES = new Set(['given', 'theirs', 'answer', 'other']);
 // The chem field as it came -> the same with every part in shape, or null when there is none.
 function readChem(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const structures = list(raw.structures, MAX.structures).map((s) => ({ name: text(s.name, 80), role: ROLES.has(s.role) ? s.role : 'other', smiles: text(s.smiles, 400), drawn: list(s.drawn, 24) })).filter((s) => s.smiles);
+  const structures = list(raw.structures, MAX.structures).map((s) => ({ name: text(s.name, 80), role: ROLES.has(s.role) ? s.role : 'other', smiles: text(s.smiles, 400), drawn: list(s.drawn, 24), trace: (Array.isArray(s.trace) ? s.trace : []).slice(0, 80).map((p) => (Array.isArray(p) ? p.slice(0, 2).map(Number) : [])).filter((p) => p.length === 2 && p.every(Number.isFinite)) })).filter((s) => s.smiles);
   const claims = list(raw.claims, MAX.claims).map((c) => ({ about: text(c.about, 80), what: text(c.what, 30).toLowerCase(), to: text(c.to, 80), is: text(c.is, 80) })).filter((c) => c.is);
   const mechanism = list(raw.mechanism, MAX.steps).map((s) => ({ from: text(s.from, 400), to: text(s.to, 400), arrows: list(s.arrows, 12).map((a) => ({ from: text(a.from, 20), to: text(a.to, 20), ...(a.half === true ? { half: true } : {}) })) })).filter((s) => s.from && s.to);
   return structures.length || mechanism.length ? { structures, claims, mechanism } : null;
@@ -67,24 +67,41 @@ function checkClaim(kit, c, find) {
   return '';
 }
 
+// The corners as they were followed on the page, held against the SMILES. A line drawing has
+// bonds of about one length, so a corner that is not there shows as a crowded or a stretched bond.
+function checkTrace(g, trace) {
+  if (!trace.length) return '';
+  const heavy = g.atoms.map((a, i) => (a.z === 1 ? -1 : i)).filter((i) => i >= 0);
+  if (trace.length !== heavy.length) return 'you traced ' + trace.length + ' corners, ends and letters on the page, but its SMILES has ' + heavy.length + ' atoms: follow the drawing again and count';
+  const at = new Map(heavy.map((i, n) => [i, trace[n]]));
+  const long = g.bonds.filter((b) => at.has(b.a) && at.has(b.b)).map((b) => Math.hypot(at.get(b.a)[0] - at.get(b.b)[0], at.get(b.a)[1] - at.get(b.b)[1]));
+  if (long.length < 3) return '';
+  const mid = long.slice().sort((a, b) => a - b)[long.length >> 1];
+  return long.some((d) => d < mid * 0.4 || d > mid * 2) ? 'the bonds between the points you traced are very uneven, so a corner may be missing or counted twice: follow the drawing again and count' : '';
+}
+
 // chem: what readChem gave. verdict: what the lesson says about their work.
 // -> { ok, checked, problems: [text], facts: [text], hidden: [canonical SMILES of the answer],
 //      answers: [{ name, smiles }], with the stereochemistry as it was drawn }
 async function checkChem(chem, { verdict = 'none' } = {}) {
-  const out = { ok: true, checked: 0, problems: [], facts: [], hidden: [], answers: [] };
+  const out = { ok: true, checked: 0, problems: [], facts: [], hidden: [], answers: [], read: [] };
   if (!chem) return out;
   const kit = await load(), all = [];
   for (const s of chem.structures) {
     const name = s.name || s.role, r = kit.read(s.smiles);
     out.checked++;
     if (!r.ok) { out.problems.push(name + ' is not a possible structure: ' + r.why); continue; }
-    const seen = asDrawn(r.graph, s.drawn);
+    const stereoSaid = chem.claims.filter((c) => /stereo|r\/s|config/.test(c.what) && key(c.about) === key(s.name)).map((c) => c.is)[0] || (/^\(([^)]*)\)-/.exec(s.name) || [])[1];
+    const want = stereoSaid ? letters(stereoSaid) : [];
+    const seen = asDrawn(r.graph, s.drawn, (g) => !want.length || kit.stereo(g).map((x) => x.is).sort().join() === want.join());
+    const off = checkTrace(r.graph, s.trace);
+    if (off) out.problems.push(name + ': ' + off);
     for (const w of seen.why) out.problems.push(name + ': ' + w);
     const facts = kit.facts(seen.graph);
-    // Written flat, but given its R or S in a claim or in its name: that is the structure meant.
-    if (!facts.stereo.length) {
-      const said = chem.claims.filter((c) => /stereo|r\/s|config/.test(c.what) && key(c.about) === key(s.name)).map((c) => c.is)[0] || (/^\(([^)]*)\)-/.exec(s.name) || [])[1];
-      const meant = said ? kit.named(seen.graph, letters(said)) : null;
+    // No drawing notes, but an R or S in a claim or in its name: that is the structure meant. Written
+    // flat it has none, and a model's own @ or @@ is wrong more often than the letter it worked out.
+    if (want.length && !s.drawn.length) {
+      const meant = kit.named(facts.stereo.some((x) => x.atoms.length === 1) ? kit.flattened(seen.graph) : seen.graph, want);
       if (meant) { seen.graph = meant; Object.assign(facts, kit.facts(meant)); }
     }
     all.push({ ...s, name, graph: seen.graph, facts, open: kit.openStereo(seen.graph) });
@@ -114,6 +131,8 @@ async function checkChem(chem, { verdict = 'none' } = {}) {
   }
   const given = new Set(all.filter((s) => s.role !== 'answer').flatMap((s) => s.facts.smiles.split('.')));
   out.hidden = [...new Set(answers.flatMap((s) => s.facts.smiles.split('.')).filter((p) => !given.has(p)))];
+  // What was read off the page, to show the student how it was read.
+  out.read = all.filter((s) => s.role === 'given' && (s.trace.length || s.drawn.length)).map((s) => ({ name: s.name, smiles: s.facts.smiles }));
   out.answers = answers.map((s) => ({ name: s.name, smiles: s.facts.smiles }));
   out.ok = !out.problems.length;
   return out;

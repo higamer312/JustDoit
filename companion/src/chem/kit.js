@@ -102,13 +102,13 @@ function make(R) {
   }
 
   // "[CH:3]([H:8])": the hydrogen written as its own atom is often counted in the CH as
-  // well. Where that is the only thing wrong, it is counted once. -> true when mended.
+  // well, and "[CH+:3]" keeps a hydrogen that has left. Only a count written beside a numbered
+  // atom is put right, never a bond. -> true when mended.
   function countOnce(g) {
     let mended = false;
     g.atoms.forEach((a, i) => {
       const most = { 6: 4 - Math.abs(a.chg), 7: 3 + a.chg, 8: 2 + a.chg }[a.z], over = bondSum(g, i) - most;
-      const own = neighbours(g, i).filter((k) => g.atoms[k].z === 1).length;
-      if (over > 0 && own >= over && a.h >= over) { a.h -= over; mended = true; }
+      if (over > 0 && a.map && a.h >= over) { a.h -= over; mended = true; }
     });
     return mended;
   }
@@ -156,6 +156,8 @@ function make(R) {
     }) || 0;
   }
 
+  // The same with no stereocentre settled.
+  function flattened(g) { const f = clone(g); for (const a of f.atoms) a.stereo = ''; return f; }
   // A structure drawn without its stereochemistry, but called "S" or "(2R,3S)": the one
   // compound those letters fit, or null when they fit none or more than one.
   function named(g, want) {
@@ -218,7 +220,7 @@ function make(R) {
     return { ok: true, why: '', atoms, bonds };
   }
 
-  return { version: R.version(), read, canon, smilesOf, mirror, stereo, openStereo, named, facts, relation, layout };
+  return { version: R.version(), read, canon, smilesOf, mirror, stereo, openStereo, named, flattened, facts, relation, layout };
 }
 
 let loading = null;
