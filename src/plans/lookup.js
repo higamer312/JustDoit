@@ -12,21 +12,24 @@
 // if the search returned exactly that address, so a page cannot make it visit an address with
 // something hidden in it. WebFetch runs on this computer: the site sees an ordinary visit.
 //
-// Codex (checked on 0.180.0, 2026-12-25): its isolated mode has no web search, so this is `codex exec`
+// Codex (checked on 0.180.0, 2026-12-26): its isolated mode has no web search, so this is `codex exec`
 // without the person's settings and servers, with commands off, a read-only sandbox and "cached"
-// search, which reads OpenAI's saved copies and visits no site. Two tools cannot be taken out:
-// apply_patch (refused by the sandbox) and tool_search (finds nothing). Anything but a search ends it.
-// A newer Codex may offer more, and so do some models (gpt-5.6-luna is offered helper agents even with
-// them switched off), so only a checked version with a checked model is used. Check one with:
-//   node scripts/check-codex-lookup.js <codex>
+// search, which reads OpenAI's saved copies and visits no site. Codex decides what to offer from its
+// description of the model, and for today's models that means helper agents and a tool that runs
+// JavaScript, even with them switched off. So it is handed our own description of the model
+// (codexCatalog), which leaves a search and a question it can only ask in plan mode. Anything but a
+// search ends it. ChatGPT plans stop accepting old models (gpt-5.5 by 2026-12-26), so there are a few
+// to try. A newer Codex may offer more, so only a checked version is used. Check one with:
+//   node scripts/check-codex-lookup.js <codex> [model]
 //
 // OpenCode has no lookup: this app says no to all of its tools (opencode-api.js).
+const fs = require('fs'), os = require('os'), path = require('path');
 const { spawn: nodeSpawn, execFile } = require('child_process');
 const { track } = require('../children');
 
 const TIMEOUT_MS = 35000;
 const MAX_SEARCHES = 3, MAX_PAGES = 3, MAX_NOTES = 4000;
-const CODEX_CHECKED = '0.180', CODEX_MODEL = 'gpt-5.5';
+const CODEX_CHECKED = '0.180', CODEX_MODELS = ['gpt-6-luna', 'gpt-5.6-luna', 'gpt-6.1-terra'];
 
 const SYSTEM = [
   'You look one thing up on the web for another program. You are given a search phrase and nothing else.',
@@ -150,9 +153,28 @@ function claudeLookup({ cliPath, cwd, env, model, query, signal, spawn = nodeSpa
 const CODEX_OFF = ['shell_tool', 'unified_exec', 'apps', 'plugins', 'remote_plugin', 'multi_agent', 'goals', 'image_generation', 'tool_suggest', 'view_image', 'browser_use', 'computer_use',
   'skill_mcp_dependency_install', 'sleep_tool', 'model_catalog_lookup', 'code_mode_host', 'hooks', 'memories'];
 const CODEX_ITEMS = /^(web_search|agent_message|reasoning)$/;
-function codexArgs(cwd, { model = CODEX_MODEL, extra = [] } = {}) {
+// What Codex is told about the model: no commands, no patches, no agents, no JavaScript, only words.
+function codexCatalog(model) {
+  return { models: [{
+    slug: model, display_name: model, description: 'Looks one thing up', visibility: 'list', supported_in_api: true, priority: 1,
+    default_reasoning_level: 'low', supported_reasoning_levels: [{ effort: 'low', description: 'Fast' }], default_reasoning_summary: 'none',
+    support_verbosity: false, default_verbosity: null, base_instructions: 'You look one thing up on the web.', model_messages: null,
+    shell_type: 'disabled', apply_patch_tool_type: null, tool_mode: null, multi_agent_version: null, experimental_supported_tools: [],
+    supports_search_tool: false, web_search_tool_type: 'text', input_modalities: ['text'], use_responses_lite: false,
+    supports_reasoning_summaries: false, supports_parallel_tool_calls: false, supports_image_detail_original: false,
+    availability_nux: null, upgrade: null, truncation_policy: { mode: 'tokens', limit: 10000 }, context_window: 128000,
+  }] };
+}
+// Codex reads the description from a file. It gets a folder of its own, gone when the lookup ends.
+function writeCatalog(model) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'just-click-lookup-')), file = path.join(dir, 'model.json');
+  fs.writeFileSync(file, JSON.stringify(codexCatalog(model)), { mode: 0o600 });
+  return { file, remove() { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* the system clears its own temporary folder */ } } };
+}
+const REFUSED_MODEL = /model is not supported|does not exist|do not have access/i;
+function codexArgs(cwd, { model = CODEX_MODELS[0], catalog, extra = [] } = {}) {
   return ['exec', '--ignore-user-config', '--ignore-rules', '--ephemeral', '--skip-git-repo-check', '--json', '-s', 'read-only', '-C', cwd, '-m', model,
-    '-c', 'approval_policy="never"', '-c', 'web_search="cached"', '-c', 'developer_instructions=' + JSON.stringify(SYSTEM), ...CODEX_OFF.flatMap((f) => ['--disable', f]), ...extra, '-'];
+    '-c', 'approval_policy="never"', '-c', 'web_search="cached"', '-c', 'developer_instructions=' + JSON.stringify(SYSTEM), '-c', 'model_catalog_json=' + JSON.stringify(catalog), ...CODEX_OFF.flatMap((f) => ['--disable', f]), ...extra, '-'];
 }
 const codexVersionOk = (said) => { const m = /(\d+\.\d+)\.\d+/.exec(String(said || '')); return Boolean(m) && m[1] === CODEX_CHECKED; };
 async function codexLookup({ cliPath, cwd, env, query, signal, spawn = nodeSpawn, run = execFile, timeoutMs = TIMEOUT_MS }) {
@@ -160,19 +182,32 @@ async function codexLookup({ cliPath, cwd, env, query, signal, spawn = nodeSpawn
   const said = await new Promise((resolve) => run(command, [...before, '--version'], { env, timeout: 5000, windowsHide: true, signal }, (_e, out) => resolve(out)));
   if (signal && signal.aborted) return { error: 'aborted' };
   if (!codexVersionOk(said)) return { error: 'lookup_unchecked', detail: 'Codex ' + String(said || 'of an unknown version').trim().slice(0, 60) + ' has not been checked for lookups' };
-  let words = '', searched = false;
-  return converse({
-    command, args: [...before, ...codexArgs(cwd)], options: { cwd, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }, spawn, signal, timeoutMs, input: 'Search phrase: ' + query + '\n',
-    onEvent(ev, finish) {
-      const item = ev.item;
-      if (item && !CODEX_ITEMS.test(item.type)) { finish({ error: 'lookup_unsafe', detail: 'Codex tried ' + String(item.tool || item.type).slice(0, 60) }); return; }
-      if (item && item.type === 'web_search') searched = true;
-      if (item && item.type === 'agent_message' && ev.type === 'item.completed') words = item.text || words;
-      if (ev.type === 'turn.failed' || ev.type === 'error') finish({ error: 'lookup_failed', detail: String((ev.error && ev.error.message) || ev.message || '').slice(0, 300) });
-      // Words with no search behind them are only what the model already believed.
-      if (ev.type === 'turn.completed') finish(searched ? report(words, sites) : { error: 'lookup_failed', detail: 'Codex did not search' });
-    },
-  });
+  const until = Date.now() + timeoutMs;
+  let last = null;
+  // A plan that refuses a model says so at once, before anything is searched.
+  for (const model of CODEX_MODELS) {
+    last = await codexSearch({ command, before, cwd, env, model, query, signal, spawn, timeoutMs: Math.max(1000, until - Date.now()) });
+    if (last.error !== 'lookup_failed' || !REFUSED_MODEL.test(last.detail || '')) break;
+  }
+  return last;
+}
+async function codexSearch({ command, before, cwd, env, model, query, signal, spawn, timeoutMs }) {
+  let words = '', searched = false, catalog;
+  try { catalog = writeCatalog(model); } catch (e) { return { error: 'lookup_failed', detail: e.message }; }
+  try {
+    return await converse({
+      command, args: [...before, ...codexArgs(cwd, { model, catalog: catalog.file })], options: { cwd, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }, spawn, signal, timeoutMs, input: 'Search phrase: ' + query + '\n',
+      onEvent(ev, finish) {
+        const item = ev.item;
+        if (item && !CODEX_ITEMS.test(item.type)) { finish({ error: 'lookup_unsafe', detail: 'Codex tried ' + String(item.tool || item.type).slice(0, 60) }); return; }
+        if (item && item.type === 'web_search') searched = true;
+        if (item && item.type === 'agent_message' && ev.type === 'item.completed') words = item.text || words;
+        if (ev.type === 'turn.failed' || ev.type === 'error') finish({ error: 'lookup_failed', detail: String((ev.error && ev.error.message) || ev.message || '').slice(0, 300) });
+        // Words with no search behind them are only what the model already believed.
+        if (ev.type === 'turn.completed') finish(searched ? report(words, sites) : { error: 'lookup_failed', detail: 'Codex did not search' });
+      },
+    });
+  } finally { catalog.remove(); }
 }
 
-module.exports = { claudeLookup, codexLookup, claudeArgs, codexArgs, codexVersionOk, createGate, readReport, searchUrls, siteOf, SYSTEM, CODEX_CHECKED };
+module.exports = { claudeLookup, codexLookup, claudeArgs, codexArgs, codexVersionOk, createGate, readReport, searchUrls, siteOf, SYSTEM, writeCatalog, CODEX_CHECKED, CODEX_MODELS };
