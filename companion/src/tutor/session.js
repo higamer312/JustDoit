@@ -430,12 +430,15 @@ class Tutor {
     if (rule.full) v.levels.push({ label: 'Full working', on: this.full });
     v.levels[this.full ? 2 : this.steps ? 1 : 0].now = true;
     if (this.full) {
+      // A mechanism with as many steps as the working goes beside it, step by step; else after it.
+      const arrows = L.arrows || [], beside = arrows.length === L.steps.length;
       L.steps.forEach((st, i) => {
         v.body.push({ type: 'say', role: 'quiet', text: [(i + 1) + '. ' + (this.simple && st.simple ? st.simple : st.say)] });
         if (st.work.length) v.body.push({ type: 'math', lines: st.work });
-        if (st.drawWork || st.draw) v.body.push({ type: 'drawing', draw: st.drawWork || st.draw });
+        const shown = st.drawWork || (beside ? arrows[i] : st.draw);
+        if (shown) v.body.push({ type: 'drawing', draw: shown });
       });
-      for (const draw of L.arrows || []) v.body.push({ type: 'drawing', draw });
+      if (!beside) for (const draw of arrows) v.body.push({ type: 'drawing', draw });
       v.body.push({ type: 'answer', text: L.answer, check: L.check });
       for (const draw of L.shapes || []) v.body.push({ type: 'drawing', draw });
       act('similar', 'Try a similar one', 'gold'); act('nextproblem', 'Next problem');
