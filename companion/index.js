@@ -5930,10 +5930,13 @@ function macPermsAfterUpdate() {
 }
 // macOS tells a running app the screen answer it had at launch, so a switch turned on after that looks
 // off until a restart, and the card kept saying Open Settings (first run on a Mac, 2026-12-25). A
-// fresh helper process gets today's answer. Asked only while the card is up, after an Allow or as part
-// of one (`now`).
+// fresh helper process gets today's answer (it only reads, macOS shows nothing). Asked only while the card
+// is up: each second after an Allow or as part of one (`now`), and every few seconds before that, for a
+// person who went to System Settings first.
 async function macScreenLook(T, now = false) {
-  if (T.screenLooking || T.screenOn || !(now || T.permsAsked.screen || T.permsBefore.screen) || macPermStatus().screen === 'granted') return;
+  if (T.screenLooking || T.screenOn || macPermStatus().screen === 'granted') return;
+  if (!(now || T.permsAsked.screen || T.permsBefore.screen) && Date.now() - (T.screenLookedAt || 0) < 5000) return;
+  T.screenLookedAt = Date.now();
   const bin = Eyes.eyesPath({ resourcesPath: process.resourcesPath, appRoot: path.join(__dirname, '..') });
   if (!bin) return;
   T.screenLooking = true;
@@ -5943,9 +5946,10 @@ async function macScreenLook(T, now = false) {
   T.screenOn = word === 'on';
 }
 function tourPermStatus(T) { const st = macPermStatus(); if (T.screenOn) st.screen = 'granted'; return st; }
+const PERMS_IDLE_MS = 20000;   // the card left alone this long: it says why a switch turned on by hand may not count
 function tourPermsView(T) {
   const st = tourPermStatus(T), at = T.permsAtStart || {};
-  return Tour.permsCard({ status: st, asked: T.permsAsked, last: T.permsLast, askedBefore: T.permsBefore || {}, grantedNow: { screen: at.screen !== 'granted' && st.screen === 'granted' }, works: T.permsWork || {}, updated: !!T.permsUpdated, alone: !!T.permsOnly });
+  return Tour.permsCard({ status: st, asked: T.permsAsked, last: T.permsLast, askedBefore: T.permsBefore || {}, grantedNow: { screen: at.screen !== 'granted' && st.screen === 'granted' }, works: T.permsWork || {}, idle: Date.now() - (T.permsUpAt || Date.now()) > PERMS_IDLE_MS, updated: !!T.permsUpdated, alone: !!T.permsOnly });
 }
 // A switch that is on is not yet proof (an older build's looks the same), so each one is tried: one small
 // picture of the screen, thrown away, and one question to the helper that clicks and types. The microphone is
@@ -5988,6 +5992,7 @@ function tourPermsCard(same) {
   T.permsShown = true; T.perms = true; T.permsSame = !!same; T.hear = null;
   T.permsAsked = T.permsAsked || {};
   T.permsAtStart = T.permsAtStart || macPermStatus();
+  T.permsUpAt = T.permsUpAt || Date.now();
   // An Allow pressed before a restart (Quit & Reopen, or a quit by hand) is remembered: the screen row says
   // it is still off instead of starting over at Allow. Once the screen is on, that is forgotten.
   if (!T.permsBefore) {
@@ -6399,6 +6404,9 @@ function tourAction(action, text) {
   if (action === 'tour-start') { tourStart('knot'); return; }
   if (!tour) return;
   const S = Tour.STEP;
+  // Each button pressed on the permissions card is in the log, by its name only: a card nobody pressed and a
+  // button that did nothing looked the same there (2026-12-26).
+  if (tour.perms && /^tour-(perm-(screen|microphone|accessibility|hear|restart)|next|skip|finish)$/.test(action)) routeLog('tour: permissions card: pressed ' + action.slice(5));
   // The permissions card (Mac): Allow, Restart, and its close button when it was opened from the tray.
   if (action === 'tour-perm-screen' && tour.perms) { tourPermAsk('screen').catch((e) => routeLog('tour: ' + e.message)); return; }
   if (action === 'tour-perm-microphone' && tour.perms) { tourPermAsk('microphone').catch((e) => routeLog('tour: ' + e.message)); return; }
