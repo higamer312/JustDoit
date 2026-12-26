@@ -244,7 +244,14 @@ function createVoice({ userData, settings, log = () => {}, spawnFn = spawn, exec
       try { fs.unlinkSync(archive); } catch (_) { /* keep going */ }
       log('voice installed: ' + v.label);
     } catch (e) {
-      if (!abort.signal.aborted) throw e;
+      if (!abort.signal.aborted) {
+        const why = String(e && e.code) + ' ' + String(e && e.message);
+        if (/ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|EPIPE|socket hang up|fetch failed|download failed|download cut off/i.test(why)) {
+          log('voice download failed: ' + e.message);
+          throw new Error("Could not download Pip's voice. Check your internet connection and try again.");
+        }
+        throw e;
+      }
       if (moved) fs.rmSync(path.join(root, m.folder), { recursive: true, force: true });
       dropParts();
       log('voice download stopped');

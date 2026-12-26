@@ -171,3 +171,19 @@ test('a cut-off empty model file is not an installed voice; complete files with 
   assert.equal(good.own.installed, true);
   assert.equal(good.voice, DEFAULT_VOICE);
 });
+
+test('a network failure downloading the voice gives a plain message; other errors stay as they are', async () => {
+  const offline = rig({ fetchFn: async () => { const e = new Error('getaddrinfo ENOTFOUND github.com'); e.code = 'ENOTFOUND'; throw e; } });
+  await assert.rejects(offline.v.install(), (e) => {
+    assert.equal(e.message, "Could not download Pip's voice. Check your internet connection and try again.");
+    return true;
+  });
+  assert.equal(offline.v.status().downloading, null);
+  assert.deepEqual(fs.readdirSync(offline.root), []);
+  const reset = rig({ fetchFn: async () => { throw new Error('socket hang up'); } });
+  await assert.rejects(reset.v.install(), /Check your internet connection/);
+  const wrong = rig({ fetchFn: async (_u, file) => { fs.writeFileSync(file, 'x'); }, hashFn: async () => 'bad' });
+  await assert.rejects(wrong.v.install(), /did not match its expected hash/);
+  const tight = rig({ freeFn: () => 1 });
+  await assert.rejects(tight.v.install(), /not enough free space/);
+});
