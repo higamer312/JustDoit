@@ -6,12 +6,12 @@ Read-only bug hunt. No app code, tests or `website/` were changed. Only this rep
 - Branch: `freebuff/final-hunt`
 - Date: 2026-12-26
 - Scope: everything after `v0.1.0-test.2` (`a805106` is 117 commits after it), in the order asked: talk key, Stop and Off, closer screen reading, drawings / worked examples / chemistry, OpenCode setup, Pip's voice, updates / Quit / Restart. Private data was treated as the first priority.
-- Method: reading the code, then small throwaway Node 24 scripts in `/tmp` (not committed) to run the real functions. The app itself was not launched: no Mac or Windows desktop was available.
+- Method: reading the code, then small throwaway Node 24 scripts in `/tmp` (not committed; full paths are given where they are named) to run the real functions. The app itself was not launched: no Mac or Windows desktop was available.
 - Rules checked against: `AGENTS.md:10-12` (a lookup gets only search words, never the screen, files or notes; never pass `lookup` where the prompt holds a page, a file or notes), `AGENTS.md:42` (Excel reads only the cells on screen), and the school rules in `companion/src/tutor/rules.js:20-22` (Explain only "Never works your own problem"; Hints only "Never the full working").
 
 Short answer: **23 bugs**. The worst are one privacy bug (online lookup stays on while the prompt already holds the person's saved notes and name), two chemistry bugs that show a wrong answer as checked, and Stop / Off not stopping the new update and voice downloads.
 
-Two findings (marked †) are in tutor code that also shipped in `v0.1.0-test.2`; 0.1.1 changes the same card and filter (drawings, chemistry, compound names), and both still happen in 0.1.1. They are included because school-rule leaks were explicitly in scope.
+Three findings (marked †) are in code that also shipped in `v0.1.0-test.2`: #2 and #8 in the tutor card/hint filter, and #19 in OpenCode setup. 0.1.1 changes or extends the same areas (drawings and chemistry in the card, compound names in the filter, the setup flow), and all three still happen in 0.1.1. #15's existence-only voice check also predates 0.1.1; its body says so. They are included because school-rule leaks and the new setup/download flows were explicitly in scope.
 
 ## Summary
 
@@ -35,7 +35,7 @@ Two findings (marked †) are in tutor code that also shipped in `v0.1.0-test.2`
 | 16 | Offline voice download shows the raw `getaddrinfo ENOTFOUND …` error in Home | Voice download | Low | high |
 | 17 | A found update is forgotten after a restart; Settings says "Just Click has not looked yet." | Updates | Low | high |
 | 18 | "Restart and update" that reaches the installer's busy timeout closes the app and never opens it again | Update / Restart | Low | high |
-| 19 | Quitting or crashing during OpenCode setup leaves `.setup-*` folders (part of the zip) behind | OpenCode setup | Low | high |
+| 19 | Quitting or crashing during OpenCode setup leaves `.setup-*` folders (part of the zip) behind † | OpenCode setup | Low | high |
 | 20 | A graph point whose `on` formula is bad silently vanishes, and the drawing still counts as ok | Drawings | Low | high |
 | 21 | Excel sends the names of hidden worksheets to the AI, though only on-screen cells are read | Privacy / Excel | Low | high |
 | 22 | Codex lookup source sites are not checked against what was actually searched (unlike Claude) | Lookup | Low | high |
@@ -58,19 +58,21 @@ Two findings (marked †) are in tutor code that also shipped in `v0.1.0-test.2`
 
 **What the person sees:** With web look-ups on and a Claude or Codex plan, a person with any saved memory asks a plain question. Pip's status line can show "Looking up: Ocean Acidification presentation Friday" (a phrase taken from a saved note) or "Looking up: Jane Doe" (the full name), and those words go to the separate search process. The rule says lookup must not be passed at all on such a prompt. When the memory block is in the system prompt on every plain ask, lookups remain enabled for every person who has saved anything, relying only on the model choosing not to copy from it.
 
-**How to see it:** Run the real `companionGuideContext` and `completeWithLookup` with a fake `llm.complete` that answers `[LOOKUP: Ocean Acidification presentation Friday]` and `[LOOKUP: Jane Doe]` (throwaway script in `/tmp/privacy-lookup-proof.js`). Output:
+**How to see it:** Run the real `companionGuideContext` with a spy in place of `completeWithLookup` to capture the exact prompt it passes on; then feed those captured params to the real `completeWithLookup` twice, with a fake `complete` that first answers `[LOOKUP: Ocean Acidification presentation Friday]` and then `[LOOKUP: Jane Doe]`, and a fake `lookup` that records what it is asked to send. The memory holds first/last name "Jane Doe" and a saved note; the ask is a plain question (`/tmp/privacy-lookup-proof.js`). Output:
 
 ```
 lookup path used: true
-system prompt has saved full name "Jane Doe": true
+system prompt has full name "Jane Doe": true
 user turn has saved note "My debate topic is Ocean Acidification and I present on Friday": true
 notesFor(ask): "More of the user's own saved details ... - My debate topic is Ocean Acidification ..."
 lookupPrivateWords: []
 cleanQuery("Ocean Acidification presentation Friday") = "Ocean Acidification presentation Friday"
 cleanQuery("Jane Doe") = "Jane Doe"
+real completeWithLookup with [LOOKUP: Ocean Acidification presentation Friday] sent: ["Ocean Acidification presentation Friday"]
+real completeWithLookup with [LOOKUP: Jane Doe] sent: ["Jane Doe"]
 ```
 
-**Smallest fix:** Make lookup follow the actual prompt contents, not just `reference`: in `companionGuideContext` compute whether the memory block or notes were added and return `llm.complete(asked)` without passing `lookup` when either is present (`if (!lookup || reference || notes || memoryBlock() || …)`), or send lookup requests with no memory block and no notes in the prompt at all. As defence in depth, add every saved note value and the full name (including `name.first` + `name.last`) to `lookupPrivateWords()`, so they are blocked from `cleanQuery` even if the model tries to copy them.
+**Smallest fix:** Make lookup follow the actual prompt contents, not just `reference`: in `companionGuideContext` compute whether the memory block or notes were added and return `llm.complete(asked)` without passing `lookup` when either is present (`if (!lookup || reference || notes || memoryBlock() || …)`), or send lookup requests with no memory block and no notes in the prompt at all. As defence in depth, add every saved fact value in the prompt, every note value and the full name (including `name.first` + `name.last`) to `lookupPrivateWords()`, so they are blocked from `cleanQuery` even if the model tries to copy them.
 
 ---
 
@@ -109,7 +111,7 @@ actions: close, example
 - `companion/src/chem/check.js:113-121`: a step that returns `ok: true` adds no problem, even when `settled: false`.
 - `companion/src/tutor/session.js:199-217`: `fit` only downgrades the verdict when `found.ok` is false, so the lesson stays "done".
 
-**What the person sees:** For an E-allylic bromide + hydroxide mechanism whose arrows give the E alcohol `C/C=C/CCO.[Br-]`, if the AI draws the Z alcohol `C/C=C\CCO.[Br-]` as the product, the check returns ok with `settled: false`. The checked card celebrates "That holds / Finished, and right" and the drawing shows the wrong Z product.
+**What the person sees:** For an E-allylic bromide + hydroxide mechanism whose arrows give the E alcohol `C/C=C/CCO.[Br-]`, if the AI writes the Z alcohol `C/C=C\CCO.[Br-]` as the product, the check returns ok with `settled: false` and raises no problem. The checked card celebrates "That holds / Finished, and right." with the Z product accepted as the checked result; `drawIt` also returns `ok: true` for that Z structure if it is drawn.
 
 **How to see it:** With RDKit available (`NODE_PATH=/tmp/rd/node_modules`, or install `@rdkit/rdkit` in `/tmp`), call `checkStep`/`checkChem` with `from: 'C/C=C/CCBr.[OH-]'`, arrows from the E bromide to the E alcohol, and `to: 'C/C=C\\CCO.[Br-]'` (`/tmp/t14.js`):
 
@@ -162,11 +164,11 @@ check: "2*9 + 5 = 23"
 - `src/main-companion.js:375-382`: when phase `available` arrives, `companion.updateWord(s.version)` is called when Home is not focused; `companion/index.js:8019` flashes "Just Click X is out. You can get it in Settings, Updates." whenever `isOn()` and `nothingGoingOn()` are true — which Stop just made true.
 - `companion/home/updates.js:13-14`: Home's tiles follow the same state, so Stop during a check still turns the tile to "X is out", and a download keeps going with its Cancel button being the only stop.
 
-**What the person sees:** They press "Check now" or "Download" in Settings, then press Stop (overlay/menu) or turn Pip Off. The network check or download keeps running. If the check returns after Stop while Pip is still on and Home is not focused, the overlay flashes "Just Click X is out…" after the Stop. Off does not stop the download either, and the update state still moves on (the download can finish while Off).
+**What the person sees:** They press "Check now" or "Download" in Settings, then press Stop (overlay/menu) or turn Pip Off. The network check or download keeps running. If the check returns after Stop while Pip is still on, the overlay is visible, nothing else is going on, and Home is not focused, the overlay flashes "Just Click X is out…" after the Stop. Off does not stop the download either, and the update state still moves on (the download can finish while Off).
 
 **How to see it:**
-- `stop-everything.js` extracts the real `stopEverything` body and calls it with spies: `voice cancel calls: 0 update cancel calls: 0` (`stopEverything body mentions updates: false`).
-- `update-cancel.js` starts a real `updates.look()` with a delayed release response, calls `updates.cancel()` during `checking`, then lets GitHub answer:
+- `/tmp/jc-final-a1a2/stop-everything.js` extracts the real `stopEverything` body and calls it with spies: `voice cancel calls: 0 update cancel calls: 0` (`stopEverything body mentions updates: false`).
+- `/tmp/jc-final-a1a2/update-cancel.js` starts a real `updates.look()` with a delayed release response, calls `updates.cancel()` during `checking`, then lets GitHub answer:
 
 ```
 during check: phase = checking  signal aborted before cancel = false
@@ -174,7 +176,7 @@ after cancel(): signal aborted = false  phase = checking
 check ends: phase = available  version = 0.1.1  states = checking -> available
 ```
 
-**Smallest fix:** Wire a stop hook from `stopEverything` to `updates.cancel()` (e.g. `hooks.stopUpdates` set in `src/main-companion.js`, since `updates` lives in main), and make `cancel()` abort the active job in every phase (`if (job) job.abort()`). In `look`, check `mine.signal.aborted` before saving `looked` or showing a failure, and return to `idle` when `byHand` had set `checking`. In `unpack`, check the signal before and after the unpack/rename (or pass it to `hdiutil`/`ditto`), and in `get` make sure an abort during unpack removes the partial ready copy. This makes Stop and Off stop both the network and the notice.
+**Smallest fix:** Wire a stop hook from `stopEverything` to `updates.cancel()` (e.g. `hooks.stopUpdates` set in `src/main-companion.js`, since `updates` lives in main), and make `cancel()` abort the active job in every phase (`if (job) job.abort()`), not only `downloading`. In `look`, check `mine.signal.aborted` before saving `looked` or showing a failure, and return to `idle` when `byHand` had set `checking`. In `unpack`, pass the signal to `hdiutil`/`ditto` or check it before and after the unpack/rename so an unpack stops during Stop/Off (the `get` catch at `src/update/index.js:126` already removes the partial ready copy when line 122 throws on abort). This makes Stop and Off stop both the network and the notice.
 
 ---
 
@@ -192,8 +194,8 @@ check ends: phase = available  version = 0.1.1  states = checking -> available
 **What the person sees:** They start the one-time voice download (setup, Home offer or settings). They press Stop or turn Pip Off. The download / extraction keeps using network and disk. When it finishes, "Pip's voice is on." (Home) or "My own voice is in." (tour) appears afterwards, and the voice is installed even while Off. Turning the voice switch off during "Unpacking it now." does not stop the unpack either.
 
 **How to see it:**
-- The real `stopEverything` body: `voice cancel calls: 0` (`stop-everything.js`).
-- `voice-cancel-unpack.js` starts `v.install()` with fake download and an unpack that waits; calls `v.cancel()` (the switch-off path) during unpack, then lets unpack finish:
+- The real `stopEverything` body: `voice cancel calls: 0` (`/tmp/jc-final-a1a2/stop-everything.js`).
+- `/tmp/jc-hunt/voice-cancel-unpack.js` starts `v.install()` with fake download and an unpack that waits; calls `v.cancel()` (the switch-off path) during unpack, then lets unpack finish:
 
 ```
 after Stop during unpack: installed: true voice: system saved: system
@@ -309,7 +311,7 @@ pressing Try again (ai.testConnection): { error: 'cli_missing',
 - `companion/src/guide/closer.js:41-44`: the comment says "Numbers that do not go up are not a list of questions (“2. ” at the start of a wrapped line)", but the code only sorts the starts — it never removes a wrapped or duplicate start before cutting boxes.
 - `companion/src/guide/closer.js:61-67`: a duplicate number becomes `by: 'twice'` and `question: null`.
 
-**What the person sees:** A question's text wraps, so the next line begins "(2) on the yield of the reaction." (or "(2 marks)" cut similarly). That line is treated as a new question 2 extending to the next real question. With the pointer or selection on it, Pip reads "(2) on the yield…" as "number 2". Asking "help me with number 2" then gets "There is more than one number 2 on the screen. Say which one you took." and no close-up is made (`closer-look.js:23-26`).
+**What the person sees:** A question's text wraps, so the next line begins "(2) on the yield of the reaction." (or "(2 marks)" cut similarly). That line is treated as a new question 2 extending to the next real question. With the pointer or selection on it, Pip reads "(2) on the yield…" as "number 2". Asking "help me with number 2" then gets "There is more than one number 2 on the screen. Say which one you took." and no close-up of the asked question is made; the whole-window fallback is sent instead (`closer-look.js:23-26`, where `lost` is false for `twice`).
 
 **How to see it:** `node /tmp/closer-probe2.js` (real `questionsIn` / `lookCloser` with OCR lines "1. Explain how concentration changes the rate:", "(2) on the yield of the reaction.", "2. Name the product.", "3. Draw the mechanism."). Output:
 
@@ -319,7 +321,7 @@ cursor on line "(2) ..." -> focus 2 cursor | "... number 2 (\"(2) on the yield o
 named number 2 -> focus null twice | "There is more than one number 2 on the screen. Say which one you took."
 ```
 
-**Smallest fix:** Do not accept a wrapped continuation as a question start. For a parenthesized marker, require the text after it to look like a question start (e.g. an uppercase word or a command like "Solve/Name/Draw"), or skip a candidate that sits directly under a previous line at line spacing and continues a sentence. At minimum, make `questionsIn` skip a line matching `^\\s*\\(\\d+\\)\\s*[a-z]` and drop any candidate whose number does not advance past the previous kept question in the same column (or de-duplicate a same-number candidate that overlaps the previous question's box).
+**Smallest fix:** Do not accept a wrapped continuation as a question start. For a parenthesized marker, require the text after it to look like a question start (e.g. an uppercase word or a command like "Solve/Name/Draw"), or skip a candidate that sits directly under a previous line at line spacing and continues the sentence. At minimum, make `questionsIn` skip a line matching `^\\s*\\(\\d+\\)\\s*[a-z]`; also remove a candidate that overlaps the previous question's box (or de-duplicate a same-number candidate found at line spacing under its owner). Do not simply drop numbers that fail to increase: in the example, the real Q2 comes after the fake one and would be dropped too.
 
 ---
 
@@ -347,7 +349,7 @@ named number 2 -> focus null twice | "There is more than one number 2 on the scr
 - `companion/src/circle.js:63-66` (`problemNumber`): `/^\\s*(?:(?:problem|question|exercise)\\s+(\\d{1,3})\\b|\\(?(\\d{1,3})[.)](?!\\d))/i`. It does not accept a `Q` prefix or a colon ("Q2.", "Q2)", "2:").
 - `companion/src/guide/closer.js:33` uses that function for every line.
 
-**What the person sees:** A worksheet whose questions are "Q1. Solve…", "Q2. Solve…", "Q3. Solve…" has no questions found by the closer. Asking "help me with question 2" produces "They named number 2, which was not found among the numbers on the screen (none)"; a close-up is not made and cursor focus cannot pick a question.
+**What the person sees:** A worksheet whose questions are "Q1. Solve…", "Q2. Solve…", "Q3. Solve…" has no questions found by the closer. Asking "help me with question 2" produces "They named number 2, which was not found among the numbers on the screen (none)"; no close-up of the asked question is made (only the whole-window fallback) and cursor focus cannot pick a question.
 
 **How to see it:** With OCR/app lines `Q1. Solve 2x + 5 = 9`, `Q2. Solve 3x - 2 = 7`, `Q3. Solve x/2 = 5`, the real `questionsIn` returns `[]`, and `lookCloser` reads: `They named number 2, which was not found among the numbers on the screen (none) …` (small Node check with `questionsIn`/`lookCloser`).
 
@@ -439,7 +441,7 @@ after relaunch begin(): {"phase":"idle","version":"","message":""}
 auto look due after relaunch? false ms since look 60000
 ```
 
-**Smallest fix:** Persist the found version and page with `keep({ looked: …, found: { version: u.version, page: u.page } })` and restore `available` (or `current` when the OS is too old) in `begin()` when it is newer than the running version. (A quieter alternative: when `window.begin()` finds `state.phase === 'idle'` and `notes.looked` is recent, start a quiet `look(false)` so the found state is rebuilt without waiting a day.)
+**Smallest fix:** Persist the found version and page with `keep({ looked: …, found: { version: u.version, page: u.page } })` and restore `available` (or `current` when the OS is too old) in `begin()` when it is newer than the running version. (A quieter alternative: when `begin()` finds `state.phase === 'idle'` and `notes.looked` is recent, start a quiet `look(false)` so the found state is rebuilt without waiting a day.)
 
 ---
 
@@ -453,7 +455,7 @@ auto look due after relaunch? false ms since look 60000
 - `src/leave.js:38-39`: when the installer was taken over (`taken = install({ asked: update })`), `finish()` does not call `app.relaunch()`, because it assumes the installer reopens the app; the busy branch breaks that assumption.
 - `src/update/index.js:176-183`: spawns the installer detached with `reopen: asked`.
 
-**What the person sees:** In Settings → Updates they press "Restart and update" (or Quit with a ready update started by Restart and update). Just Click closes. If, for about two minutes, the installer sees another process running from inside the app bundle (a helper still finishing) or a fresh lock left by a crashed installer, it writes `busy`, exits 1, and never opens Just Click. The person is left with no app open; the next manual launch reads the result and shows "Part of Just Click was still open, so the update was not installed. It is still ready." (`FAILED.busy` at `src/update/index.js:30`), but they must launch it themselves.
+**What the person sees:** In Settings → Updates they press "Restart and update". Just Click closes. If, for about two minutes, the installer sees another process running from inside the app bundle (a helper still finishing) or a fresh lock left by a crashed installer, it writes `busy`, exits 1, and never opens Just Click. The person is left with no app open; the next manual launch reads the result and shows "Part of Just Click was still open, so the update was not installed. It is still ready." (`FAILED.busy` at `src/update/index.js:30`), but they must launch it themselves.
 
 **How to see it:** `node /tmp/jc-hunt/busy.js` runs the real `mac.swapArgs(..., reopen: true, limit: 2)` with a fake `ps` reporting a helper inside the app bundle and a fake `open`; output:
 
@@ -466,7 +468,7 @@ ready still there: true
 
 ---
 
-## 19. Quitting or crashing during OpenCode setup leaves `.setup-*` folders
+## 19. Quitting or crashing during OpenCode setup leaves `.setup-*` folders †
 
 **Severity:** Low. **Confidence:** high (from the code; not run through a full quit).
 
@@ -475,7 +477,7 @@ ready still there: true
 - `src/plans/opencode-install.js:58-89`: cleanup is only `finally { await fsp.rm(stage, { recursive: true, force: true }); }`. If the app is quit or crashes while the 113 MB download or unzip is still running, the main process exits without running `finally`, leaving the `.setup-*` folder (and the downloaded zip) behind.
 - Nothing removes old `.setup-*` folders at startup or at the next `install()`; each attempt creates a new `mkdtemp` name.
 
-**What the person sees:** Repeated setup attempts after quitting mid-download leave several hidden `.setup-*` folders in Just Click's data folder (`tools/opencode/<version>/.setup-*`), holding parts of the zip (tens of MB each) that are never cleaned up.
+**What the person sees:** Repeated setup attempts after quitting mid-download leave several hidden `.setup-*` folders in Just Click's data folder (`tools/opencode/<version>/.setup-*`), holding parts of the zip (tens of MB each) that are never cleaned up. The `mkdtemp(root, '.setup-')` pattern and `finally`-only cleanup were already in `v0.1.0-test.2` (old lines 51 and 81), so this one predates 0.1.1; it is marked † for that reason.
 
 **How to see it:** From the code: `finally` cannot run on `app.quit()`/process exit while `pipeline(response.body, …)` is in flight, and `root` is only touched by `mkdir`/`mkdtemp` in `install`; `grep -n "\\.setup-" src/plans/opencode-install.js` shows only the mkdtemp and the rm.
 
@@ -491,7 +493,7 @@ ready still there: true
 - `companion/src/draw/graph.js:34`: `const points = spec.points.map((p) => { const f = p.on ? compile(p.on, ['x']) : null; return { ...p, y: f ? f(p.x) : p.y }; }).filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));` — a point whose `on` formula throws/returns `NaN` gets `y: NaN` and is silently filtered out; no error is raised.
 - `companion/src/draw/index.js:38-44`: `drawIt` sees a valid non-null graph scene and returns `ok: true`, so the AI is not asked to fix the formula and the card shows the graph with the point missing.
 
-**What the person sees:** A card asks for a graph with a marked point A placed by a formula (e.g. `{ x: 0, on: 'x++', label: 'A' }`). The drawing shows the curve but no dot and no "A"; no failure is reported. A broken drawing is presented as valid.
+**What the person sees:** A card asks for a graph with a marked point A placed by a formula (e.g. `{ x: 0, on: 'x++', label: 'A' }`). `compile('x++', ['x'])` returns `null` (or the computed value would be non-finite), so `y` falls back to the missing `p.y` and `.filter` drops the point. The drawing shows the curve but no dot and no "A"; no failure is reported. A broken drawing is presented as valid.
 
 **How to see it:** `/tmp/final-proof.js` part 5 calls the real `drawIt`:
 
@@ -499,7 +501,7 @@ ready still there: true
 5 GRAPH bad on: true dots: 0 labels A: 0
 ```
 
-**Smallest fix:** Validate a point's `on` expression explicitly: if `p.on` is present, compile it and require a finite `p.y` at `p.x`; if compilation fails or the value is not finite, return `null` from the graph builder (so `drawIt` returns `{ ok: false, why: 'a formula in the graph cannot be read' }`). Keep the filter only for points without `on` that genuinely lack a finite coordinate.
+**Smallest fix:** Validate a point's `on` expression explicitly: if `p.on` is present, compile it and require a finite result at `p.x`; if compilation returns `null` or the value is not finite, return `null` from the graph builder (so `drawIt` returns `{ ok: false, why: 'a formula in the graph cannot be read' }`). Keep the filter only for points without `on` that genuinely lack a finite coordinate.
 
 ---
 
@@ -571,7 +573,7 @@ console.log(cited.map(L.siteOf));   // [ 'evil-not-returned.test' ] — accepted
 
 - **Talk key choices and key logic:** `TalkKey.check` on a Mac refuses plain typing keys, Shift + typing keys and macOS shortcuts (Cmd+C/V/X/Z/A/S/Q/W/Space/Tab etc.), warns for allowed desktop shortcuts, allows single keys only from function keys / Home / End / Page Up/Down / backquote / backslash, and returns clear warnings. The Mac recorder is guarded by `keyRecording()` in `pttPressMac` (`companion/index.js:5343-5345`), and `disableCompanion` cancels held listening and resets recording (`:2333-2341`). Stored keys are reloaded through `registerShortcuts`/`registerPttShortcut`; an unavailable requested key falls back and is rejected in Home/tour when it is a fallback. `pttCancel` and `pttStop('toggle')` release the microphone. No stuck-listening case was found beyond the wrong "Hold" wording (#23).
 - **Stop/Off for everything else new:** `stopEverything` stops answers (including lookups/OpenCode via `stopAnswers`), speech, PTT, dictation, quick commands, Hands, tasks, routine, greeting, tutor, assignment, guide, lookup note and capture; `disableCompanion` also unregisters shortcuts and stops focus guard/reminders/import watcher. The gaps are the update and voice jobs (#5, #6) and the Off key registration (#7).
-- **Lookup privacy besides the memory path:** folder/vault `reference` suppresses lookup; pointing checks `!s.appState`; screen answers check `!pageText && !s.appSays && !(look && look.reading)`; page/recall/watch prompts disable lookup; Hands has no lookup; Claude/Codex/OpenCode tool lockdowns are intact; `opencode-api.js` rejects tools; `cleanQuery` blocks emails, URLs, long digit runs, token-shaped and key-shaped strings, and the supplied private words. `cleanQuery` blocks the full name and sensitive facts; the gap is that saved notes/name are not supplied to it and `lookup` is not disabled (#1), and Excel hidden names (#21).
+- **Lookup privacy besides the memory path:** folder/vault `reference` suppresses lookup; screen answers check `!pageText && !s.appSays && !(look && look.reading)`; page/recall/watch prompts disable lookup; Hands has no lookup; Claude/Codex/OpenCode tool lockdowns are intact; `opencode-api.js` rejects tools; `cleanQuery` blocks emails, URLs, long digit runs, token-shaped and key-shaped strings, and the supplied private words. `cleanQuery` blocks the full name and sensitive facts; the gap is that saved notes/name are not supplied to it and `lookup` is not disabled (#1), and Excel hidden names (#21). **Caveat, possibly by design:** pointing still passes `lookup` on its first steps when no Excel state is present (`companion/src/guide/session.js:534`: `lookup: !s.steps.length && !s.appState`). `appState` comes only from Excel (`companion/index.js:3057-3058`: `if (!IS_MAC || !isOn() || !Excel.isExcel(fg)) return null;`), so for every other front window the prompt holds the screenshot, window title and control names (`companion/src/guide/pointing.js:75-86`) while a lookup can be requested. Excel cells (`appState`), page words (`pageText`), app text (`appSays`) and screen-answer reading are guarded. The earlier report raised the pointing prompt; the fix commit (`1237ebd`) guarded only `appState` there, so this is not counted as a new bug, but if AGENTS.md's "never the screen" is meant to cover window titles and control labels too, this is still an open gap.
 - **Closer screen reading, other cases:** normal numbered questions, named numbers ("number 2", "problem 3", "question three"), selection > typing > cursor precedence, "not found" and "twice" readings, close-up box bounds and `lost` (no misleading close-up when no questions matched) work as intended. Problems found are the four closer cases (#10-#13).
 - **Worked examples / drawings / chemistry, other cases:** normal 3D stereochemistry at a stereocentre (backside attack flipping R/S) is checked correctly; a mismatch with a turned stereocentre is rejected; RDKit structures/claims are rechecked; a chemistry check that returns `ok:false` triggers the second look and then downgrades to unsure with the "could not confirm" text (`session.js:180-217`); drawings with valid formulas render; `drawIt` rejects bad SMILES, bad structures and oversized drawings. The bugs are #2, #3, #4, #8, #14, #20.
 - **OpenCode setup, other cases:** using the person's own copy when it fits works (tested with a fake CLI); old/newer/unknown-version copies are refused with their own message; the free option stays hidden until `try-free-option`; download size and free-space check (114 MB download / 235 MB unpacked, 549 MB needed) happen before any download; the downloaded zip's SHA-256 and the unzipped binary's digest are checked; `unzip` failure and verification failure clean the stage in `finally` and show a plain message; cancel stops the download; installing to the private copy with no own copy is handled. Also note the `.setup-*` leftovers (#19).
