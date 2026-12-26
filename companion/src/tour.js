@@ -1,6 +1,5 @@
 'use strict';
 const { PLANS } = require('../../src/plans/catalog');
-const { SAMPLE_LINE } = require('./voice/catalog');
 // Said once, here, on the card and never out loud. Not beside answers (2026-12-25).
 const SETUP_NOTICE = 'AI can be wrong, so check anything that matters.';
 // The first-run tour: eleven cards on the Knot's own sheet over the person's
@@ -88,6 +87,7 @@ const HANDS_DONE_LINE = 'That was me on your mouse. Ask me to do something in an
 const HANDS_UNSURE_LINE = 'I typed that, but I could not see it land. Have a look at the document.';
 const NOT_ENGLISH_LINE = 'Just Click speaks English for now.';
 // The voice card. What the button says is what it does: only "Download" fetches anything.
+const { SAMPLE_LINE } = require('./voice/catalog');
 const VOICE_SPOKEN = 'How should I sound? Pick my own voice, or the one already on your Mac.';
 const VOICE_SAMPLE_MAC = 'This is how your Mac sounds when I use its voice.';
 const VOICE_FAILED_LINE = 'My voice did not download, so your Mac\'s voice speaks for now. Try again on Home, any time.';

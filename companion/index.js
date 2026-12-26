@@ -5894,7 +5894,6 @@ function tourCardOut(extra) {
   tour.stopPractice = tour.step === Tour.STEP.stop;
   if (tour.stopPractice) armEsc(); else releaseEsc();
   tour.caps.voice = tourVoiceInfo();
-  if (tour.step === Tour.STEP.voice) tour.caps.voicePick = tour.caps.voicePick || Tour.voicePick(tour.caps.voice);
   const card = Object.assign(Tour.card(tour.step, { name: tour.name, caps: tour.caps, qa: tour.qa }), extra || {}, process.env.NUS_TOUR_TRACE === '1' ? { trace: true } : {});
   send('tour:card', card);
   tour.said = tourSay(card.spoken);
@@ -6300,7 +6299,7 @@ function tourVoicePick(pick) {
 // Continue saves the choice. get: the button said Download, the only one that fetches.
 function tourVoiceChosen(get) {
   const T = tour;
-  if (T.caps.voicePick === 'mac') { T.caps.voiceAsked = false; applySettingsPatch({ voice: 'system' }); return; }
+  if ((T.caps.voicePick || Tour.voicePick(T.caps.voice)) === 'mac') { T.caps.voiceAsked = false; applySettingsPatch({ voice: 'system' }); return; }
   if (T.caps.voice.optedOut) applySettingsPatch({ voice: '' });
   if (!get) return;
   T.caps.voiceAsked = true;
