@@ -87,10 +87,10 @@ function createUpdates({ version, dir, keys, fetch, track = (c) => c, auto = () 
     try {
       const u = await findLatest({ fetch, keys, platform, arch, signal: mine.signal });
       if (mine.signal.aborted) return stoppedLook(byHand);
-      keep({ looked: now() });
       found = u && newer(u.version, version) ? u : null;
-      if (!found) return set({ phase: 'current', version: '', message: 'You have the newest version.', page: PAGE });
-      if (!osAtLeast(osVersion, found.minSystem)) { const need = found; found = null; return set({ phase: 'current', version: '', page: need.page, message: 'Version ' + need.version + ' is out, but it needs macOS ' + need.minSystem + ' or newer.' }); }
+      if (!found) { keep({ looked: now(), found: null }); return set({ phase: 'current', version: '', message: 'You have the newest version.', page: PAGE }); }
+      if (!osAtLeast(osVersion, found.minSystem)) { const need = found; found = null; keep({ looked: now(), found: null }); return set({ phase: 'current', version: '', page: need.page, message: 'Version ' + need.version + ' is out, but it needs macOS ' + need.minSystem + ' or newer.' }); }
+      keep({ looked: now(), found: { version: found.version, page: found.page, url: found.url, size: found.size, sha256: found.sha256, minSystem: found.minSystem } });
       log('version ' + found.version + ' is out');
       return set({ phase: 'available', version: found.version, page: found.page, message: '' });
     } catch (e) {
@@ -153,6 +153,9 @@ function createUpdates({ version, dir, keys, fetch, track = (c) => c, auto = () 
     if (place.why || started) return;
     started = true;
     try { notes = JSON.parse(fs.readFileSync(notesFile, 'utf8')) || {}; } catch (_) { notes = {}; }
+    // A version found before the last quit is still offered without a new check.
+    if (notes.found && notes.found.url && notes.found.sha256 && newer(notes.found.version, version)) found = { version: notes.found.version, page: notes.found.page || PAGE, url: notes.found.url, size: notes.found.size, sha256: notes.found.sha256, minSystem: notes.found.minSystem };
+    else if (notes.found) keep({ found: null });
     let result = '';
     try { result = fs.readFileSync(resultFile, 'utf8').trim(); } catch (_) { /* no update was tried */ }
     remove(resultFile);
@@ -177,6 +180,7 @@ function createUpdates({ version, dir, keys, fetch, track = (c) => c, auto = () 
       if (result === 'done') { set({ phase: 'current', message: 'Updated to version ' + version + '.' }); keep({ ready: '' }); }
       // The old copy goes once this one has run for a minute.
       if (fs.existsSync(place.hold)) setTimeout(() => { if (state.phase !== 'ready' && !job) remove(place.hold); }, 60000).unref();
+      if (state.phase === 'idle' && found) set({ phase: 'available', version: found.version, page: found.page, message: '' });
     }
     const tick = () => { if (auto() && state.phase !== 'ready' && now() - (Number(notes.looked) || 0) >= DAY) look(false); };
     setTimeout(tick, 30000).unref();

@@ -336,3 +336,26 @@ test('Stop and Off call the updater cancel, and a cancelled download does not fl
   assert.match(desk, /stopUpdates: \(\) => \{ updates\.cancel\(\); \}/);
   assert.match(desk, /was\.startsWith\('downloading'\)/);
 });
+
+test('an update found before a restart is still offered, and a stale find is dropped', async (t) => {
+  const r = rig(t), u = r.make();
+  await u.look();
+  assert.equal(u.state().phase, 'available');
+  const again = r.make();
+  await again.begin();
+  assert.equal(again.state().phase, 'available');
+  assert.equal(again.state().version, '0.2.0');
+  assert.equal(again.state().page, V.REPO + '/releases/tag/v0.2.0');
+  assert.equal((await again.get()).phase, 'ready', 'it can still be downloaded after the restart');
+  const same = r.make({ version: '0.2.0' });
+  await same.begin();
+  assert.equal(same.state().phase, 'idle');
+  assert.ok(!JSON.parse(fs.readFileSync(path.join(r.dir, 'state.json'), 'utf8')).found);
+  const r2 = rig(t, { rows: [{ tag: 'v0.1.1', body: release('0.1.1') }] }), fresh = r2.make();
+  await fresh.look();
+  assert.equal(fresh.state().phase, 'current');
+  assert.ok(!JSON.parse(fs.readFileSync(path.join(r2.dir, 'state.json'), 'utf8')).found);
+  const later = r2.make();
+  await later.begin();
+  assert.equal(later.state().phase, 'idle');
+});
