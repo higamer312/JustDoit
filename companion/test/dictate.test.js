@@ -238,8 +238,8 @@ test('the tour card: once, after the talk key card, on its step number, practice
   assert.match(Tour.dictateCard({ caps: { helloTyped: false } }).body, /like Notepad or a search box/);
   assert.match(c.chip, /This is my first note with Just Click\./);
   assert.ok(Tour.stuck(c.actions), 'Continue waits for a try, and lights by itself after UNSTICK_MS like every card');
-  assert.ok(Tour.cachedLines().includes(c.spoken), 'its line is made ahead, like every tour line');
-  assert.ok(Tour.cachedLines().includes(Tour.DICTATE_DONE_LINE));
+  assert.ok(Tour.cachedLines(false).includes(c.spoken), 'its line is made ahead, like every tour line');
+  assert.ok(Tour.cachedLines(false).includes(Tour.DICTATE_DONE_LINE));
   assert.match(src, /if \(tour\.step === Tour\.STEP\.key && !tour\.dictateShown && !IS_MAC && dictationOn\(\)\) \{ tourDictateCard\(\); return; \}/);
 });
 
