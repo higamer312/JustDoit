@@ -2,7 +2,7 @@ function createQuitGuard({ flush, ask, retryQuit }) {
   let allowUnsavedQuit = false;
   let promptOpen = false;
 
-  return function guardQuit(event) {
+  function guardQuit(event) {
     if (allowUnsavedQuit) return true;
     if (promptOpen) {
       event?.preventDefault?.();
@@ -34,7 +34,10 @@ function createQuitGuard({ flush, ask, retryQuit }) {
       })
       .catch(() => { promptOpen = false; });
     return false;
-  };
+  }
+  // A shut-down that must happen whatever the save does (a proctored exam: src/main-companion.js standDown).
+  guardQuit.force = () => { allowUnsavedQuit = true; };
+  return guardQuit;
 }
 
 module.exports = { createQuitGuard };

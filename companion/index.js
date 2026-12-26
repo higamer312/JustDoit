@@ -6026,7 +6026,10 @@ function tourPermsCard(same) {
 }
 function tourPermsStop() {
   if (tour) { tour.perms = false; clearInterval(tour.permsTimer); clearTimeout(tour.autoRestart); tour.autoRestart = null; }
-  if (hooks.tourPrefs) hooks.tourPrefs.set('tour_resume', false);
+  if (hooks.tourPrefs) {
+    hooks.tourPrefs.set('tour_resume', false);
+    hooks.tourPrefs.set('tour_perms_updated', false);
+  }
 }
 // Allow: macOS's own question the first time; after that only System Settings can change it.
 // The screen is asked by looking once (that also puts Nus in the Screen Recording list), right after
@@ -6068,7 +6071,12 @@ function tourPermsPaint() { const c = tourPermsView(tour); send('tour:update', {
 // its own, true for the tour. Set only once a restart is likely: Allow was pressed, the screen switch
 // went on, or Restart. Set by the card merely showing, it brought the card back at every launch for as
 // long as the screen was off (2026-12-25).
-function tourArmResume() { if (hooks.tourPrefs && tour) hooks.tourPrefs.set('tour_resume', tour.permsOnly ? 'perms' : true); }
+function tourArmResume() {
+  if (!hooks.tourPrefs || !tour) return;
+  hooks.tourPrefs.set('tour_resume', tour.permsOnly ? 'perms' : true);
+  // The permissions card after an update keeps its new-version wording across the restart.
+  hooks.tourPrefs.set('tour_perms_updated', !!(tour.permsOnly && tour.permsUpdated));
+}
 function tourPermsRestart() {
   routeLog('tour: restart for the screen permission');
   hooks.restartApp();   // beforeRestart arms the resume
@@ -7879,11 +7887,12 @@ function initCompanion(providedHooks = {}) {
     show: forceShow,
     // After a restart in the middle of the setup: the same card again (src/main-companion.js).
     resumeTour: () => {
-      const only = hooks.tourPrefs.get().tour_resume === 'perms';
+      const prefs = hooks.tourPrefs.get();
+      const only = prefs.tour_resume === 'perms';
       if (tour) return;   // the person already opened it themselves
       if (!only) { forceShow(); tourStart('resume'); return; }
       hooks.tourPrefs.set('tour_resume', false);
-      permsOpen();
+      permsOpen({ updated: prefs.tour_perms_updated === true });
     },
     permsAfterUpdate: macPermsAfterUpdate,
     updateChanged: () => updateTrayMenu(),

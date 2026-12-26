@@ -96,3 +96,20 @@ test('repeated quit attempts do not stack save-failure prompts', async () => {
   assert.equal(prompts, 2);
   resolvePrompt('stay');
 });
+
+test('a shut-down that must go ahead is not stopped by a failed save and an open prompt', () => {
+  let prompts = 0;
+  const guard = createQuitGuard({
+    flush: () => ({ ok: false, kind: 'disk_full', message: 'disk full' }),
+    ask: () => { prompts += 1; return new Promise(() => {}); },
+    retryQuit: () => {},
+  });
+
+  assert.equal(guard(fakeEvent()), false);
+  assert.equal(typeof guard.force, 'function', 'the exam shut-down can make the quit final');
+  guard.force();
+  const forced = fakeEvent();
+  assert.equal(guard(forced), true);
+  assert.equal(forced.prevented, false);
+  assert.equal(prompts, 1);
+});

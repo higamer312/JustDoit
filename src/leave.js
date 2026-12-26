@@ -17,7 +17,7 @@ function relaunchOptions({ execPath, argv, platform, packaged }) {
  * @param {object} o
  * @param {object} o.app         Electron's app
  * @param {() => boolean} o.packaged
- * @param {() => void} o.beforeRestart   remember where the person was
+ * @param {() => void} o.beforeRestart   remember where the person was, once the quit goes ahead
  * @param {(o: {asked: boolean}) => boolean} o.install   put a waiting update in place once this app has closed
  *        (src/update). True: it also opens the app again when asked to.
  * @param {() => void} o.hide    take Pip off the screen
@@ -40,6 +40,9 @@ function createLeave({ app, argv = process.argv, execPath = process.execPath, pl
     leaving() {
       if (leaving) return;
       leaving = true;
+      // A restart or a restart-and-update remembers the place only now, once the save has let the quit
+      // go ahead. If the person keeps the app open, nothing is left armed for a later launch.
+      if (restart) quietly('before restart', beforeRestart);
       quietly('hide', hide);
       setTimer(() => { log('[quit] still open after ' + limitMs + ' ms, closing now'); finish(); app.exit(0); }, limitMs);
     },
@@ -50,7 +53,6 @@ function createLeave({ app, argv = process.argv, execPath = process.execPath, pl
     restart(other) {
       if (leaving) return;
       restart = other ? { execPath: other, argv: [other] } : { execPath, argv };
-      quietly('before restart', beforeRestart);
       app.quit();
     },
     // Close, put the waiting update in place, and open again.

@@ -211,6 +211,40 @@ test('after an update: only what the last build had and this one lost, once per 
   assert.deepEqual(words(c), ['screen:Off for this version [tour-perm-screen]', 'microphone:Off for this version [tour-perm-microphone]', 'accessibility: [tour-perm-accessibility]']);
 });
 
+test('after an update: the new-version wording stays on the card after the restart', () => {
+  const main = read('companion/index.js');
+  const arm = main.slice(main.indexOf('function tourArmResume()'), main.indexOf('function tourPermsRestart()'));
+  const at = main.indexOf('resumeTour: () => {');
+  const body = main.slice(at + 'resumeTour: () => {'.length, main.indexOf('\n    },\n    permsAfterUpdate:', at));
+  const make = (tour0, prefs) => {
+    const calls = [];
+    const run = new Function('hooks', 'forceShow', 'tourStart', 'permsOpen', `
+      let tour = ${JSON.stringify(tour0)};
+      ${arm}
+      return { arm: () => { tourArmResume(); }, resume: () => { ${body} } };
+    `);
+    const api = run({ tourPrefs: { get: () => ({ ...prefs }), set: (k, v) => { prefs[k] = v; } } }, () => calls.push('show'), () => calls.push('tour'), (o) => calls.push(o));
+    return { api, calls };
+  };
+  const prefs = {};
+  make({ permsOnly: true, permsUpdated: true }, prefs).api.arm();
+  assert.deepEqual(prefs, { tour_resume: 'perms', tour_perms_updated: true });
+  const next = make(null, prefs);
+  next.api.resume();
+  assert.equal(prefs.tour_resume, false, 'the resume is used once');
+  assert.deepEqual(next.calls, [{ updated: true }], 'the card comes back with the new-version words');
+  const fresh = {};
+  make({ permsOnly: true, permsUpdated: false }, fresh).api.arm();
+  const again = make(null, fresh);
+  again.api.resume();
+  assert.deepEqual(again.calls, [{ updated: false }], 'a first-run permissions card keeps its own words');
+  const normal = {};
+  make({ permsOnly: false, permsUpdated: false }, normal).api.arm();
+  assert.deepEqual(normal, { tour_resume: true, tour_perms_updated: false });
+  const stop = main.slice(main.indexOf('function tourPermsStop()'), main.indexOf('function tourPermAsk('));
+  assert.match(stop, /hooks\.tourPrefs\.set\('tour_perms_updated', false\);/, 'closing the card forgets it');
+});
+
 test('each permission is tried, not only read: Works, or what to do', () => {
   const status = { screen: 'granted', microphone: 'granted', accessibility: 'granted' };
   assert.deepEqual(words(T.permsCard({ status, works: { screen: 'yes', accessibility: 'yes' } })), ['screen:Works', 'microphone:Allowed [tour-perm-hear]', 'accessibility:Works']);

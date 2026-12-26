@@ -33,17 +33,32 @@ test('quit: Pip goes at once, and an app that will not close is closed anyway', 
   leave.finish();
   assert.deepEqual(did, ['helpers', 'exit'], 'once');
 });
-test('restart: remembers the place, quits, and opens again only on the way out', () => {
+test('restart: remembers the place once the quit goes ahead, and opens again only on the way out', () => {
   const { did, leave } = rig();
   leave.restart();
-  assert.deepEqual(did, ['before', 'quit']);
-  leave.leaving(); leave.finish();
+  assert.deepEqual(did, ['quit'], 'not before the save has allowed the quit');
+  leave.leaving();
+  assert.deepEqual(did, ['quit', 'before', 'hide'], 'the place is remembered once the quit is going ahead');
+  leave.finish();
   assert.deepEqual(did.at(-1), ['relaunch', { execPath: '/usr/bin/open', args: ['-n', '/A/Just Click.app'] }]);
 });
-test('restart: kept open by a failed save, a later quit is only a quit', () => {
+test('restart and update: remembers the place too, once the quit goes ahead', () => {
+  const { did, leave } = rig();
+  leave.restartToUpdate();
+  assert.deepEqual(did, ['quit']);
+  leave.leaving();
+  assert.deepEqual(did, ['quit', 'before', 'hide'], 'the tour and permissions card come back after an update');
+});
+test('restart: kept open by a failed save, nothing is remembered for a later launch', () => {
   const { did, leave } = rig();
   leave.restart(); leave.stayed(); leave.leaving(); leave.finish();
+  assert.ok(!did.includes('before'), 'a cancelled restart leaves no resume armed');
   assert.ok(!did.some((d) => d[0] === 'relaunch'));
+});
+test('exam shut-down: the quit is forced past a failed save', () => {
+  const main = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'main-companion.js'), 'utf8');
+  const down = main.slice(main.indexOf('function standDown(name)'), main.indexOf('const examGuard'));
+  assert.ok(down.indexOf('guardQuit.force()') > 0 && down.indexOf('guardQuit.force()') < down.indexOf('app.quit()'), 'the forced quit is armed before the first app.quit()');
 });
 test('restart into another copy, and with arguments', () => {
   const { did, leave } = rig();

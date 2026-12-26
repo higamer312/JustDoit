@@ -419,6 +419,8 @@ async function otherCopy(exe) {
 // a lockdown browser can cover it; the quit happens either way.
 function standDown(name) {
   console.log('[just-click] ' + name + ' is open, standing down');
+  // A lockdown browser can cover the save warning, so this quit must go ahead even when saving fails.
+  guardQuit.force();
   updates.hold();
   try { companion?.hide(); companion?.unregisterShortcuts(); } catch {}
   dialog.showMessageBox({ type: 'info', buttons: ['OK'], ...EXAM_MESSAGE }).then(() => app.quit(), () => app.quit());

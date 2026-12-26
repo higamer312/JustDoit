@@ -51,16 +51,24 @@ function createUpdates({ version, dir, keys, fetch, track = (c) => c, auto = () 
   const keep = (patch) => { notes = { ...notes, ...patch }; try { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(notesFile, JSON.stringify(notes)); } catch (e) { log('could not write its notes: ' + e.message); } };
   const remove = (p) => { try { fs.rmSync(p, { recursive: true, force: true }); } catch (e) { log('could not remove ' + p + ': ' + e.message); } };
   // One helper program, ended with the app and by Cancel.
-  const run = (file, args, ms) => new Promise((resolve) => {
+  const run = (file, args, ms, quiet = false) => new Promise((resolve) => {
     let out = '';
     const child = track(spawnImpl(file, args, { stdio: ['ignore', 'pipe', 'pipe'] }));
     const add = (d) => { if (out.length < 8000) out += d; };
     child.stdout.on('data', add); child.stderr.on('data', add);
     const late = setTimeout(() => child.kill('SIGKILL'), ms);
-    const end = (ok) => { clearTimeout(late); if (!ok) log(path.basename(file) + ' ' + args[0] + ': ' + (out.trim().slice(0, 300) || 'failed')); resolve({ ok, out: out.trim() }); };
+    const end = (ok) => { clearTimeout(late); if (!ok && !quiet) log(path.basename(file) + ' ' + args[0] + ': ' + (out.trim().slice(0, 300) || 'failed')); resolve({ ok, out: out.trim() }); };
     child.once('error', (e) => { out += e.message; end(false); });
     child.once('close', (code) => end(code === 0));
   });
+  // A quit during unpack kills the helper that would detach the disk image (src/children.js), so the image
+  // stays mounted at `open`. Detach it before the next unpack: hdiutil attach on a mount in use fails.
+  const unmount = async () => {
+    if (!fs.existsSync(mount)) return;
+    const done = await mac.detach(mount, run, true);
+    if (done.ok) log('detached the disk image left open by a past quit');
+    try { fs.rmdirSync(mount); } catch (_) { /* still mounted, or not empty */ }
+  };
 
   async function look(byHand) {
     if (place.why || job || state.phase === 'ready') return state;
@@ -115,6 +123,7 @@ function createUpdates({ version, dir, keys, fetch, track = (c) => c, auto = () 
       fs.mkdirSync(dir, { recursive: true });
       await download(u, file, mine.signal);
       set({ phase: 'unpacking', got: u.size });
+      await unmount();
       try { await mac.unpack(file, place, u.version, run, mount); } catch (e) { throw new Said('unpack', e.message); }
       if (mine.signal.aborted) throw new Said('download', 'canceled');
       keep({ ready: u.version, page: u.page, tried: 0 });
@@ -134,7 +143,10 @@ function createUpdates({ version, dir, keys, fetch, track = (c) => c, auto = () 
     try { notes = JSON.parse(fs.readFileSync(notesFile, 'utf8')) || {}; } catch (_) { notes = {}; }
     let result = '';
     try { result = fs.readFileSync(resultFile, 'utf8').trim(); } catch (_) { /* no update was tried */ }
-    remove(resultFile); remove(path.join(dir, 'download.dmg')); remove(place.lock);
+    remove(resultFile); remove(path.join(dir, 'download.dmg'));
+    // Only a lock no installer still holds: a live installer may be waiting to swap the app.
+    if (!mac.lockHeld(place)) remove(place.lock);
+    await unmount();
     if (result) log('last install: ' + result);
     if (notes.ready && newer(notes.ready, version)) {
       job = new AbortController();
@@ -144,11 +156,16 @@ function createUpdates({ version, dir, keys, fetch, track = (c) => c, auto = () 
         // "blocked": macOS said no. It is not tried again by itself at every quit.
         if (result === 'blocked') keep({ tried: 1 });
         set({ phase: 'ready', version: notes.ready, page: notes.page || PAGE, permissions: await mac.signer(place, run), message: FAILED[result] || '' });
+      } else if (mac.lockHeld(place)) {
+        // An installer is swapping the copy in right now (a start during the swap): leave its lock, its
+        // copy and the rollback copy alone.
+        log('an installer is still working; leaving its files alone');
+        set({ phase: 'failed', message: FAILED.busy });
       } else { remove(place.hold); keep({ ready: '' }); if (result) set({ phase: 'failed', message: FAILED[result] || FAILED.missing }); }
     } else {
       if (result === 'done') { set({ phase: 'current', message: 'Updated to version ' + version + '.' }); keep({ ready: '' }); }
       // The old copy goes once this one has run for a minute.
-      if (fs.existsSync(place.hold)) setTimeout(() => { if (state.phase !== 'ready' && !job) remove(place.hold); }, 60000).unref();
+      if (fs.existsSync(place.hold)) setTimeout(() => { if (state.phase !== 'ready' && !job && !mac.lockHeld(place)) remove(place.hold); }, 60000).unref();
     }
     const tick = () => { if (auto() && state.phase !== 'ready' && now() - (Number(notes.looked) || 0) >= DAY) look(false); };
     setTimeout(tick, 30000).unref();

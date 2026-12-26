@@ -70,7 +70,7 @@ test('a campus over GitHub\'s hourly count still hears about updates, from the f
 const plist = (version, id = 'com.justincorporated.justclick') => '<plist><dict>\n<key>CFBundleIdentifier</key>\n<string>' + id + '</string>\n<key>CFBundleShortVersionString</key>\n<string>' + version + '</string></dict></plist>';
 function appAt(dir, version, id) { fs.mkdirSync(path.join(dir, 'Contents', 'MacOS'), { recursive: true }); fs.writeFileSync(path.join(dir, 'Contents', 'Info.plist'), plist(version, id)); return dir; }
 // An Applications folder holding this version, and stand-ins for the Mac's own tools.
-function rig(t, { version = '0.1.1', inside = '0.2.0', id, requirement = 'cdhash H"abc"', newFits = true, sealed = true, dmg = Buffer.from('hello'), rows, ...o } = {}) {
+function rig(t, { version = '0.1.1', inside = '0.2.0', id, requirement = 'cdhash H"abc"', newFits = true, sealed = true, attachCode = 0, dmg = Buffer.from('hello'), rows, ...o } = {}) {
   const root = temp(t), bundle = appAt(path.join(root, 'Applications', 'Just Click.app'), version), dir = path.join(root, 'data');
   const calls = [], states = [], logs = [];
   const { EventEmitter } = require('node:events');
@@ -79,6 +79,7 @@ function rig(t, { version = '0.1.1', inside = '0.2.0', id, requirement = 'cdhash
     const c = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter(), pid: 1, kill() {}, unref() {} });
     let code = 0;
     if (file.endsWith('ditto')) appAt(args[1], inside, id);
+    if (file.endsWith('hdiutil') && args[0] === 'attach') code = attachCode;
     if (file.endsWith('codesign') && args[0] === '--verify') code = args.some((a) => a.startsWith('-R=')) ? (newFits ? 0 : 3) : sealed ? 0 : 1;
     setImmediate(() => { if (args[0] === '-d') c.stdout.emit('data', '# designated => ' + requirement); c.emit('close', code); });
     return c;
@@ -104,6 +105,58 @@ test('look, download, check, ready; and only then does quitting install', async 
   assert.deepEqual(r.calls[0].slice(0, 2), ['sh', '-c']);
   assert.deepEqual(r.calls[0].slice(4, 6), ['42', r.bundle]);
   assert.deepEqual(r.calls[0].slice(-3), ['no', '240', '--data-dir=/a b'], 'a quit does not open it again');
+});
+test('a disk image a quit left mounted is detached at the next start and before the next unpack', async (t) => {
+  const r = rig(t), u = r.make(), mount = path.join(r.dir, 'open');
+  fs.mkdirSync(mount, { recursive: true });   // a quit during unpack leaves the image mounted here
+  await u.begin();
+  assert.ok(r.calls.some((c) => c[0] === 'hdiutil' && c[1] === 'detach' && c[2] === mount), 'begin detaches it');
+  r.calls.length = 0;
+  await u.look();
+  fs.mkdirSync(mount, { recursive: true });   // another stale mount before the unpack
+  const s = await u.get();
+  assert.equal(s.phase, 'ready', r.logs.join());
+  const at = r.calls.findIndex((c) => c[0] === 'hdiutil' && c[1] === 'attach');
+  assert.ok(at > 0 && r.calls.slice(0, at).some((c) => c[0] === 'hdiutil' && c[1] === 'detach' && c[2] === mount), 'detached before attach');
+});
+test('a failed attach is still detached', async (t) => {
+  const r = rig(t, { attachCode: 1 }), u = r.make();
+  await u.look();
+  const s = await u.get();
+  assert.equal(s.phase, 'failed'); assert.match(s.message, /did not pass/);
+  const at = r.calls.findIndex((c) => c[0] === 'hdiutil' && c[1] === 'attach');
+  assert.ok(at >= 0 && r.calls.slice(at + 1).some((c) => c[0] === 'hdiutil' && c[1] === 'detach'), 'the mount point is cleared even when attach fails');
+});
+test('start: a live installer keeps its lock, and a dead or old one is cleared', async (t) => {
+  const lockIn = (r) => path.join(r.hold, 'lock');
+  const live = rig(t), lockL = lockIn(live);
+  fs.mkdirSync(lockL, { recursive: true }); fs.writeFileSync(path.join(lockL, 'pid'), String(process.pid));
+  await live.make().begin();
+  assert.ok(fs.existsSync(lockL), 'a live installer is left alone');
+  const dead = rig(t), lockD = lockIn(dead), gone = spawnSync(process.execPath, ['-e', '']).pid;
+  fs.mkdirSync(lockD, { recursive: true }); fs.writeFileSync(path.join(lockD, 'pid'), String(gone));
+  await dead.make().begin();
+  assert.ok(!fs.existsSync(lockD), 'a crashed installer\'s lock is removed');
+  const young = rig(t), lockY = lockIn(young);
+  fs.mkdirSync(lockY, { recursive: true });
+  await young.make().begin();
+  assert.ok(fs.existsSync(lockY), 'a new lock whose pid is not written yet is left alone');
+  const old = rig(t), lockO = lockIn(old);
+  fs.mkdirSync(lockO, { recursive: true });
+  const past = new Date(Date.now() - 10000); fs.utimesSync(lockO, past, past);
+  await old.make().begin();
+  assert.ok(!fs.existsSync(lockO), 'an old lock with no pid is stale');
+});
+test('start: a live installer\'s copy and rollback files are left alone when inspect fails', async (t) => {
+  const r = rig(t), lock = path.join(r.hold, 'lock'), copy = path.join(r.hold, 'ready', 'part');
+  fs.mkdirSync(lock, { recursive: true }); fs.writeFileSync(path.join(lock, 'pid'), String(process.pid));
+  fs.mkdirSync(path.dirname(copy), { recursive: true }); fs.writeFileSync(copy, 'x');
+  fs.mkdirSync(r.dir, { recursive: true }); fs.writeFileSync(path.join(r.dir, 'state.json'), JSON.stringify({ ready: '0.2.0' }));
+  const u = r.make();
+  await u.begin();
+  assert.ok(fs.existsSync(lock), 'the live lock is still there');
+  assert.ok(fs.existsSync(copy), 'the copy the installer needs is still there');
+  assert.match(u.state().message, /still open/, 'the state says an installer is still using it');
 });
 test('a changed, short or broken download is deleted and nothing is installed', async (t) => {
   for (const [o, words] of [[{ dmg: Buffer.from('jello') }, /did not match/], [{ dmg: Buffer.from('hello and more') }, /did not match/], [{ dmg: Buffer.from('hel') }, /did not finish/], [{ inside: '0.1.9' }, /did not pass/], [{ id: 'com.other.app' }, /did not pass/], [{ sealed: false }, /did not pass/], [{ freeBytes: () => 6 }, /free space/]]) {
@@ -193,6 +246,23 @@ test('installer: two waiting at once make one change, and a quit opens nothing',
   const r = swapRig(t);
   await Promise.all([0, 1, 2].map(() => new Promise((d) => spawn('/bin/sh', r.args({ reopen: false })).once('exit', d))));
   assert.equal(r.result(), 'done'); assert.equal(r.version(), '0.2.0'); assert.equal(mac.identity(r.place.previous).version, '0.1.1'); assert.equal(r.opened(), null);
+});
+test('installer: the lock holds its pid while it swaps, and is cleaned up after', unix, async (t) => {
+  const r = swapRig(t), release = path.join(r.root, 'go'), started = path.join(r.root, 'swap');
+  r.tool('mv', 'touch "' + started + '"; while [ ! -f "' + release + '" ]; do sleep 0.05; done; exec /bin/mv "$@"');
+  const inst = spawn('/bin/sh', r.args({ args: [] }));
+  let pidText = '';
+  try {
+    for (let i = 0; i < 200 && !fs.existsSync(started); i++) await new Promise((d) => setTimeout(d, 20));
+    if (fs.existsSync(started)) pidText = fs.readFileSync(path.join(r.hold, 'lock', 'pid'), 'utf8');
+  } finally {
+    fs.writeFileSync(release, '');
+    if (inst.exitCode === null) await new Promise((d) => inst.once('exit', d));
+  }
+  assert.match(pidText.trim(), /^\d+$/, 'the lock carries the live installer\'s pid');
+  assert.equal(Number(pidText), inst.pid);
+  assert.equal(r.result(), 'done'); assert.equal(r.version(), '0.2.0');
+  assert.ok(!fs.existsSync(path.join(r.hold, 'lock')), 'the lock and its pid are gone after the swap');
 });
 
 // Everything with macOS's own tools, on a tiny app in a scratch folder. Only GitHub is played. It opens nothing.
