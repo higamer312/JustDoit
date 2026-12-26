@@ -2262,6 +2262,7 @@ function stopEverything(why) {
   quietly('tutor', () => { if (tutor) tutor.stop(escBusy && ['button', 'esc', 'voice', 'menu', 'dashboard'].includes(why)); });
   quietly('assignment', () => { if (assignment && (assignment.isOn() || assignment.showing())) assignmentOff(true); });
   quietly('guide', () => { if (guide && guide.active()) guide.dismiss(why); guideDismiss(why); });
+  quietly('lookup note', () => { if (lookupLine) send('guide:hint', { clear: lookupLine }); lookupLine = ''; });
   quietly('capture', () => setCapturing(false));
   if (tour && tour.perms) send('tour:update', { stopHearing: true });   // the microphone test
   if (!tour) restoreKnotState();
@@ -2834,6 +2835,10 @@ function registerIpc() {
       if (p.about && fileContext) { answerFile(p.text); return; }
       if (refusedByGuard(p.text, p.source || 'typed', Date.now())) return;
       if (!(agent && agent.active()) && routeProjectAsk(p.text, p.source || 'typed', Date.now())) return;
+      // Typed while a walkthrough is up, the same as said: "I can't find it" looks for another way, and a whole
+      // new question takes over. Both were ignored when typed (Mac test 2026-12-26).
+      if (guidePointing() && stuckWords(p.text) && guide.stuck(p.text)) { routeLog('-> guide, another way: "' + p.text.slice(0, 60) + '"'); return; }
+      if (guide && guide.active() && (howTo(p.text) || p.text.trim().split(/\s+/).length >= 4)) { routeLog('a new question takes over from the walkthrough'); guide.dismiss('new ask'); }
       // Say "working" before the first await: the assignment router is a Jev
       // round trip, and until it returns the Knot used to sit silent.
       const wasActive = !!(guide && guide.active());
@@ -4114,12 +4119,14 @@ function companionGuideContext(llm) {
     const notes = notesFor(said || (guide && guide.session && guide.session.task) || '');
     if (notes && turns.length) turns[turns.length - 1] = { ...turns[turns.length - 1], text: notes + '\n\n' + turns[turns.length - 1].text };
     const { lookup, ...asked } = { ...params, turns, system: guideSystemPrompt(params.system) };
-    if (!lookup || !(await lookupsOn())) return llm.complete(asked);
+    // With the person's own files or notes in the prompt nothing is searched: their words could end up in the search.
+    if (!lookup || reference || !(await lookupsOn())) return llm.complete(asked);
     return completeWithLookup({ complete: llm.complete, params: asked, lookup: (q, signal) => hooks.desktopLookup(q, { signal }), stopped: llm.stopped, privateWords: lookupPrivateWords(),
       // The words that leave this computer are on the screen while they do.
-      onLookup: (q) => flash('Looking up: ' + q, 20000), log: (m) => console.log('[lookup] ' + m) });
+      onLookup: (q) => { lookupLine = 'Looking up: ' + q; flash(lookupLine, 20000); }, log: (m) => console.log('[lookup] ' + m) });
   } };
 }
+let lookupLine = '';   // the note on the screen while a search is out, so Stop can take it away
 // Looking things up online (src/lookup.js): only for a question the person asked, never for Hands,
 // which can act, and only on a plan that has a search-only mode.
 async function lookupsOn() {
@@ -5987,10 +5994,13 @@ function macPermsAfterUpdate() {
 }
 // macOS tells a running app the screen answer it had at launch, so a switch turned on after that looks
 // off until a restart, and the card kept saying Open Settings (first run on a Mac, 2026-12-25). A
-// fresh helper process gets today's answer. Asked only while the card is up, after an Allow or as part
-// of one (`now`).
+// fresh helper process gets today's answer (it only reads, macOS shows nothing). Asked only while the card
+// is up: each second after an Allow or as part of one (`now`), and every few seconds before that, for a
+// person who went to System Settings first.
 async function macScreenLook(T, now = false) {
-  if (T.screenLooking || T.screenOn || !(now || T.permsAsked.screen || T.permsBefore.screen) || macPermStatus().screen === 'granted') return;
+  if (T.screenLooking || T.screenOn || macPermStatus().screen === 'granted') return;
+  if (!(now || T.permsAsked.screen || T.permsBefore.screen) && Date.now() - (T.screenLookedAt || 0) < 5000) return;
+  T.screenLookedAt = Date.now();
   const bin = Eyes.eyesPath({ resourcesPath: process.resourcesPath, appRoot: path.join(__dirname, '..') });
   if (!bin) return;
   T.screenLooking = true;
@@ -6000,9 +6010,10 @@ async function macScreenLook(T, now = false) {
   T.screenOn = word === 'on';
 }
 function tourPermStatus(T) { const st = macPermStatus(); if (T.screenOn) st.screen = 'granted'; return st; }
+const PERMS_IDLE_MS = 20000;   // the card left alone this long: it says why a switch turned on by hand may not count
 function tourPermsView(T) {
   const st = tourPermStatus(T), at = T.permsAtStart || {};
-  return Tour.permsCard({ status: st, asked: T.permsAsked, last: T.permsLast, askedBefore: T.permsBefore || {}, grantedNow: { screen: at.screen !== 'granted' && st.screen === 'granted' }, works: T.permsWork || {}, updated: !!T.permsUpdated, alone: !!T.permsOnly });
+  return Tour.permsCard({ status: st, asked: T.permsAsked, last: T.permsLast, askedBefore: T.permsBefore || {}, grantedNow: { screen: at.screen !== 'granted' && st.screen === 'granted' }, works: T.permsWork || {}, idle: Date.now() - (T.permsUpAt || Date.now()) > PERMS_IDLE_MS, updated: !!T.permsUpdated, alone: !!T.permsOnly });
 }
 // A switch that is on is not yet proof (an older build's looks the same), so each one is tried: one small
 // picture of the screen, thrown away, and one question to the helper that clicks and types. The microphone is
@@ -6045,6 +6056,7 @@ function tourPermsCard(same) {
   T.permsShown = true; T.perms = true; T.permsSame = !!same; T.hear = null;
   T.permsAsked = T.permsAsked || {};
   T.permsAtStart = T.permsAtStart || macPermStatus();
+  T.permsUpAt = T.permsUpAt || Date.now();
   // An Allow pressed before a restart (Quit & Reopen, or a quit by hand) is remembered: the screen row says
   // it is still off instead of starting over at Allow. Once the screen is on, that is forgotten.
   if (!T.permsBefore) {
@@ -6456,6 +6468,9 @@ function tourAction(action, text) {
   if (action === 'tour-start') { tourStart('knot'); return; }
   if (!tour) return;
   const S = Tour.STEP;
+  // Each button pressed on the permissions card is in the log, by its name only: a card nobody pressed and a
+  // button that did nothing looked the same there (2026-12-26).
+  if (tour.perms && /^tour-(perm-(screen|microphone|accessibility|hear|restart)|next|skip|finish)$/.test(action)) routeLog('tour: permissions card: pressed ' + action.slice(5));
   // The permissions card (Mac): Allow, Restart, and its close button when it was opened from the tray.
   if (action === 'tour-perm-screen' && tour.perms) { tourPermAsk('screen').catch((e) => routeLog('tour: ' + e.message)); return; }
   if (action === 'tour-perm-microphone' && tour.perms) { tourPermAsk('microphone').catch((e) => routeLog('tour: ' + e.message)); return; }

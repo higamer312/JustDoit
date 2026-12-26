@@ -34,3 +34,12 @@ test('the milestone waits while an answer is up, and comes once it is gone', asy
   await h.run();
   assert.equal(h.shown.length, 1, 'said once');
 });
+
+test('typed words during a walkthrough do what said ones do, and Stop takes the lookup note away (Mac test 2026-12-26)', () => {
+  const ask = src.slice(src.indexOf("companionIpc.on('companion:guide:ask'"), src.indexOf("const wasActive = !!(guide && guide.active());"));
+  assert.match(ask, /guidePointing\(\) && stuckWords\(p\.text\) && guide\.stuck\(p\.text\)/);
+  assert.match(ask, /howTo\(p\.text\)[^\n]+guide\.dismiss\('new ask'\)/);
+  const stop = src.slice(src.indexOf('function stopEverything('), src.indexOf('function pttCancel('));
+  assert.match(stop, /send\('guide:hint', \{ clear: lookupLine \}\)/);
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'renderer', 'renderer.js'), 'utf8'), /p\.clear\) \{ if \(isShown\(knotHint\) && knotHint\.textContent === p\.clear\) hideHint\(\)/);
+});

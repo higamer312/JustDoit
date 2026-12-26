@@ -16,6 +16,7 @@ const MIN_CONF_BBOX_UNVERIFIED = 0.5;    // no probe to check against
 const CONF_SURE = 0.6;                   // below this the bubble says "best guess"
 const MAX_BBOX_AREA = 0.25;              // a "target" this big is the model pointing at the window
 const BBOX_SLACK = 0.05;                 // trim, do not reject, a box this far past the screen edge
+const POINT_BOX = 0.03;       // the box around a bare point, as a fraction of the screen
 const MAX_INSTRUCTION = 140;
 
 // The reply is spoken aloud as it streams, so it is prose first, tags last
@@ -167,6 +168,18 @@ function validatePoint(reply, elements, opts = {}) {
       // ("[POINT:1117,148,0.06,0.025]" for MDN's Theme button, publik-fast
       // 2026-11-15, 5 of 168 replies). Convert the corner only.
       x /= img.width; y /= img.height; pixels = true;
+    }
+    // A place with no size ("x":673,"y":77,"w":0,"h":0,"label":"Export List", Mac test 2026-12-26): the
+    // control of that name when the list holds exactly one, else a small box around the point, which the
+    // probe then settles like any other box.
+    if (w === 0 && h === 0 && x >= 0 && y >= 0 && x <= 1 && y <= 1) {
+      const named = clip(t.label, 80).toLowerCase();
+      const same = named ? (elements || []).filter((e) => e && String(e.name || '').trim().toLowerCase() === named) : [];
+      if (same.length === 1 && out.confidence >= MIN_CONF_ELEMENT) {
+        out.target = { kind: 'element', id: Number(same[0].id), name: same[0].name || '', type: same[0].type || '' };
+        return { ok: true, reason: 'element by its name', reply: out };
+      }
+      w = h = POINT_BOX; x = Math.min(1 - w, Math.max(0, x - w / 2)); y = Math.min(1 - h, Math.max(0, y - h / 2));
     }
     // A box that pokes a hair past the screen edge (a taskbar button, a menu
     // at the very top) is the model rounding, not a miss: trim it to the edge.
