@@ -154,6 +154,15 @@ test('chemistry that still does not hold is never presented as sure', async () =
   assert.match(JSON.stringify(s.t.view()), /could not confirm/);
 });
 
+test('a second look that finds a part it cannot read says so, and gets the same pictures', async () => {
+  const r = rig([wrongHand(), { ...lesson(), unread: 'which bond is the wedge', answer: '', steps: [], nudge: {} }]);
+  r.t.d.capture = async () => ({ dataUrl: 'data:image/png;base64,AA', closeUp: 'data:image/png;base64,BB', reading: 'READING LINES' });
+  await r.t.help();
+  assert.deepEqual(r.calls.map((c) => c.closeUp), ['data:image/png;base64,BB', 'data:image/png;base64,BB']);
+  assert.match(r.calls[1].text, /READING LINES/);
+  assert.match(JSON.stringify(r.t.view()), /which bond is the wedge/);
+});
+
 test('a problem without molecules never loads any of this', async () => {
   const r = rig([lesson({ chem: null, problem: 'Solve 2x + 5 = 23', answer: 'x = 9' })]);
   let looked = 0;

@@ -161,13 +161,16 @@ func opOcr(_ req: [String: Any]) -> [String: Any] {
     if (req["words"] as? Bool) != true { return ["ok": true, "text": read.lines.map { $0.string }.joined(separator: "\n")] }
     let w = CGFloat(read.width), h = CGFloat(read.height)
     var rows = ""
+    // How sure Vision is of each line, 0 to 1, in the same order as the lines.
+    var sure: [Double] = []
     for (i, line) in read.lines.enumerated() {
       for (word, r) in wordsOf(line, read.boxes[i]) {
         rows += fixed(r.minX * w) + " " + fixed((1 - r.maxY) * h) + " " + fixed(r.width * w) + " " + fixed(r.height * h) + " " + word + "\n"
       }
+      sure.append(Double(line.confidence))
       rows += "\n"
     }
-    return ["ok": true, "width": read.width, "height": read.height, "words": rows]
+    return ["ok": true, "sure": sure, "width": read.width, "height": read.height, "words": rows]
   } catch let e as EyesError {
     return ["error": e.message]
   } catch {

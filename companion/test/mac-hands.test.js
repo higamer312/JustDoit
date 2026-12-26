@@ -97,7 +97,14 @@ test('the Swift helper keeps the Windows safety rules', () => {
   assert.match(text, /if bool\(req\["enter"\]\) && stopped == nil && how != "none"/);
   // A text field's own words are never read back.
   assert.match(swiftFunc('describe'), /role == "AXStaticText" \|\| role == "AXButton"/);
-  assert.ok(!/AXSelectedText|kAXValueAttribute/.test(SWIFT));
+  // The page's words are read by ax.words alone, which never opens a password and never acts.
+  const words = swiftFunc('opWords'), picked = swiftFunc('selectionIn');
+  assert.ok(!/AXSelectedText|kAXValueAttribute|AXStringForRange/.test(SWIFT.replace(words, '').replace(picked, '')));
+  assert.equal(SWIFT.split('selectionIn(').length - 1, 1 + words.split('selectionIn(').length - 1, 'only ax.words asks what is selected');
+  assert.match(words, /guard trusted\(\) else \{ return notTrusted\(\) \}/);
+  assert.match(words, /if s\.subrole == "AXSecureTextField" \|\| s\.role == "AXSecureTextField" \{ continue \}/);
+  assert.match(words, /!isSecure\(f\)/);
+  assert.ok(!/"AXTextField"[^\n]*selectionIn|postEvent|\.post\(|AXUIElementSetAttributeValue|AXUIElementPerformAction/.test(words), 'it reads and does nothing else');
   // Caps lock (held while on) and fn never count as the person typing; Esc does.
   assert.match(SWIFT, /let IGNORED_HELD: Set<Int> = \[0x39, 0x3F\]/);
   // Same limits as Windows: 1 to 4 keys, scrolls of 20 steps, 1500 characters unless asked.

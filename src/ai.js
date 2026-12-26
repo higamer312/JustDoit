@@ -200,6 +200,7 @@ async function warm(opts = {}) {
 // opts.effort:  a reasoning effort for this one call.
 // opts.system:  a system prompt, kept stable so it caches.
 // opts.image:   a data URL screenshot.
+// opts.closeUp: a second one, the part of it that matters, drawn large.
 // opts.onDelta: streamed text, when the caller can use it.
 // opts.signal:  the caller's own stop; stopAll() stops it too.
 // opts.plan:    ask this plan instead of the chosen one (Test it, in Settings).

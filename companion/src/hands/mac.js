@@ -109,7 +109,7 @@ function axToElement(el) {
 // sidecar: createProbe({ exe }) started on the helper. Ops keep their Windows names; mouse
 // coordinates go out in points and frames come back in screen pixels.
 const POINT_OPS = new Set(['mouse.click', 'mouse.move', 'mouse.scroll', 'ax.frompoint']);
-const MAC_OPS = new Set(['ping', 'fg', 'win.activate', 'mouse.click', 'mouse.move', 'mouse.scroll', 'mouse.drag', 'keys.press', 'keys.text', 'ax.focused', 'ax.frompoint', 'ax.list', 'mouse.count', 'keys.media', 'win.snap']);
+const MAC_OPS = new Set(['ping', 'fg', 'win.activate', 'mouse.click', 'mouse.move', 'mouse.scroll', 'mouse.drag', 'keys.press', 'keys.text', 'ax.focused', 'ax.frompoint', 'ax.list', 'ax.words', 'mouse.count', 'keys.media', 'win.snap']);
 function outbound(points, op, params) {
   const q = Object.assign({}, params || {});
   if (POINT_OPS.has(op) && q.x != null && q.y != null) Object.assign(q, pointToMac(points, q.x, q.y));
@@ -130,6 +130,9 @@ function inbound(points, op, r) {
   if (out.under && out.under.rect) out.under = Object.assign({}, out.under, { rect: rectToScreen(points, out.under.rect) });
   if (out.element && out.element.rect) out.element = Object.assign({}, out.element, { rect: rectToScreen(points, out.element.rect) });
   for (const key of ['elements', 'containers']) if (Array.isArray(out[key])) out[key] = out[key].filter((e) => e && e.rect).map((e) => Object.assign({}, e, { rect: rectToScreen(points, e.rect) }));
+  if (Array.isArray(out.words)) out.words = out.words.filter((w) => w && w.rect).map((w) => Object.assign({}, w, { rect: rectToScreen(points, w.rect) }));
+  if (out.typing) out.typing = rectToScreen(points, out.typing);
+  if (out.selection && out.selection.rect) out.selection = Object.assign({}, out.selection, { rect: rectToScreen(points, out.selection.rect) });
   // An app with no window on screen (TextEdit on its file sheet a moment before it draws) still
   // counts as the front app: its pid stands in for a window number.
   if (op === 'fg' && !out.hwnd && out.ok && out.pid) out.hwnd = 'pid:' + out.pid;
@@ -186,6 +189,7 @@ function createMacProbe(hands, { selfPid = -1 } = {}) {
       if (op === 'uia.focused') return hands.request('ax.focused', {}, ms).then((r) => ({ element: axToElement(r && r.element) }));
       if (op === 'uia.frompoint') return hands.request('ax.frompoint', Object.assign({ x: params && params.x, y: params && params.y }, selfPid > 0 ? { ignorePid: selfPid } : {}), ms).then((r) => ({ element: axToElement(r && r.element) }));
       if (op === 'uia.list') return list(params, ms);
+      if (op === 'words') return hands.request('ax.words', { pid: params && params.pid, selfPid, budgetMs: (params && params.budgetMs) || 700 }, ms || 2500);
       if (op === 'uia.find') { const r = await list(params, ms); return findByName(r.elements, params && params.name, params && params.type); }
       throw new Error(op + ' is not on a Mac yet');
     },
