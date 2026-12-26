@@ -126,7 +126,7 @@
     row.hidden = off; row.style.display = off ? 'none' : '';
     box.checked = !!(d && d.on);
     const talkKeys = talk && window.NusTalkKey ? window.NusTalkKey.words(talk, MAC_KEYS) : '';
-    if (!off) $('#dictation-note').textContent = 'Pip types exactly what you say, like a keyboard for your voice. Click into any text box, hold ' + d.keys + ', speak, and let go. It works offline and does not use your AI plan.' + (talkKeys ? ' To ask Pip a question instead, hold ' + talkKeys + '.' : '');
+    if (!off) $('#dictation-note').textContent = 'Pip types what you say, like a keyboard for your voice, and leaves out “um” and “uh”. Click into any text box, hold ' + d.keys + ', speak, and let go. It works offline and does not use your AI plan.' + (talkKeys ? ' To ask Pip a question instead, hold ' + talkKeys + '.' : '');
     const text = off ? '' : d.problem === 'access' ? 'One more step: Pip may not type in other apps yet. Click Pip in the menu bar, choose Mac permissions, and press Allow beside Accessibility.'
       : d.problem === 'keys' ? 'Another app is already using the Dictation keys, so they do nothing here. Close that app, then turn this off and on.' : '';
     problem.textContent = text; problem.hidden = !text;
