@@ -68,7 +68,7 @@ test('still off after a restart: the card says so and Try again starts it fresh,
 
 test('the screen needs a restart only once it is seen on while running (the person chose Later)', () => {
   const now = T.permsCard({ status: { screen: 'granted', microphone: 'granted' }, grantedNow: { screen: true } });
-  assert.deepEqual(words(now), ['screen:Allowed. Restart me to use it [tour-perm-restart]', 'microphone:Allowed']);
+  assert.deepEqual(words(now), ['screen:On. One restart to go [tour-perm-restart]', 'microphone:Allowed']);
   assert.equal(now.status, 'One restart and I can see your screen.');
   assert.deepEqual(now.actions, [{ id: 'tour-next', label: 'Continue', primary: false }], 'the restart is the main button');
   const done = T.permsCard({ status: { screen: 'granted', microphone: 'granted' } });
@@ -118,7 +118,7 @@ test('main: Allow asks macOS, or opens the right pane of System Settings; the ca
 test('main: a screen switch turned on while Just Click runs is seen, so the card offers the restart', async () => {
   const main = read('companion/index.js'), { screenAccess } = require('../src/eyes/mac');
   const look = main.slice(main.indexOf('async function macScreenLook(T, now = false)'), main.indexOf('function tourPermsView(T)'));
-  assert.match(look, /!\(now \|\| T\.permsAsked\.screen \|\| T\.permsBefore\.screen\)/, 'only after an Allow, or as part of one');
+  assert.match(look, /!\(now \|\| T\.permsAsked\.screen \|\| T\.permsBefore\.screen\)/, 'each second only after an Allow, or as part of one');
   assert.match(look, /if \(T\.screenOn\) st\.screen = 'granted'/);
   assert.match(main, /const st = tourPermStatus\(T\), at = T\.permsAtStart/, 'the card and its Restart button read it');
   assert.match(main, /if \(tour !== T \|\| !T\.perms\) \{ clearInterval\(T\.permsTimer\); return; \}\s*macScreenLook\(T\)/, 'while the card is up');
@@ -267,7 +267,7 @@ test('renderer: the rows drawn as text, and kept up to date', () => {
 
 test('the review\'s tour fixes: reopened from Home, Not now, the tray card, a late answer (2026-12-01)', () => {
   const main = read('companion/index.js');
-  assert.match(main, /function tourStart\(from\) \{\s*\/\/[^\n]*\n\s*if \(tour && tour\.permsOnly\) tourPermsClose\(\);\s*\/\/[^\n]*\n\s*if \(tour && tour\.perms\) \{ tourPermsCard\(tour\.permsSame\); return; \}/, 'Home\'s Show the tour with the card up: the card again, with its timer and flags');
+  assert.match(main, /function tourStart\(from\) \{[\s\S]{0,700}?\n\s*if \(tour && tour\.permsOnly\) tourPermsClose\(\);\s*\/\/[^\n]*\n\s*if \(tour && tour\.perms\) \{ tourPermsCard\(tour\.permsSame\); return; \}/, 'Home\'s Show the tour with the card up: the card again, with its timer and flags');
   assert.match(main, /function tourLater\(\) \{\s*if \(!tour\) return;\s*tourPermsStop\(\);/, 'Not now leaves no timer and no tour picked up at the next launch');
   assert.match(main, /const real = !!tour && !tour\.permsOnly;[^\n]*[\s\S]{0,300}running: real,/, 'the tray card is not a running tour');
   assert.match(main, /if \(tour !== T \|\| !T\.perms\) return;[^\n]*\n\s*if \(tourPermStatus\(T\)\[which\] !== 'granted'\) shell\.openExternal/, 'a late answer from macOS never lands on the next card');
@@ -293,7 +293,7 @@ test('main: a setup picked up after a restart goes on when the screen and microp
     const out = [], prefs = { tour_resume: true, tour_step: 3 };
     const Tour = { STEP: { hello: 0 }, QUESTIONS: [], firstStep: () => 2, order: () => [2, 3, 4], hearFor: () => null };
     const run = new Function('Tour', 'hooks', 'IS_MAC', 'macPermStatus', 'tourPermsCard', 'tourCardOut', 'tourCaps', 'firstName', 'routeLog', 'handsAppList', 'tourAskAi',
-      'let tour = null;\n' + needed + '\n' + start + "\ntourStart('resume'); return tour;");
+      'let tour = null; const tourInviteDue = () => false;\n' + needed + '\n' + start + "\ntourStart('resume'); return tour;");
     const tour = run(Tour, { tourPrefs: { get: () => ({ ...prefs }), set: (k, v) => { prefs[k] = v; } } }, true, () => status,
       () => out.push('permissions'), () => out.push('tour'), () => ({ voice: {} }), () => '', () => {}, () => {}, () => {});
     return { out, step: tour.step, resume: prefs.tour_resume };
@@ -303,4 +303,52 @@ test('main: a setup picked up after a restart goes on when the screen and microp
   assert.deepEqual(opens({ ...on, accessibility: 'granted' }).out, ['tour']);
   assert.deepEqual(opens({ ...on, microphone: 'not-determined', accessibility: 'denied' }).out, ['permissions']);
   assert.deepEqual(opens({ ...on, screen: 'denied', accessibility: 'granted' }).out, ['permissions']);
+});
+
+test('Quit & Reopen is announced before macOS shows its box, and named again while the box is up', () => {
+  const off = { screen: 'denied', microphone: 'not-determined', accessibility: 'denied' };
+  for (const info of [{}, { updated: true, alone: true }, { askedBefore: { screen: true } }]) {
+    const c = T.permsCard({ status: off, ...info });
+    assert.deepEqual(c.rows.map((r) => r.box), [T.PERMS_BOX_SOON, '', ''], 'before Allow is pressed');
+  }
+  const asked = T.permsCard({ status: off, asked: { screen: true }, last: 'screen' }).rows[0];
+  assert.equal(asked.box, '');
+  assert.match(asked.steps[1], /box\. Press Quit & Reopen/);
+  // Back to the heads-up when another row's steps are showing.
+  assert.equal(T.permsCard({ status: off, asked: { screen: true, microphone: true }, last: 'microphone' }).rows[0].box, T.PERMS_BOX_SOON);
+  assert.equal(T.permsCard({ status: { ...off, screen: 'granted' }, grantedNow: { screen: true } }).rows[0].box, T.PERMS_BOX_NOW, 'switch on, box up');
+  assert.equal(T.permsCard({ status: { ...off, screen: 'granted' } }).rows[0].box, '', 'after the restart');
+  for (const s of [T.PERMS_BOX_SOON, T.PERMS_BOX_NOW, T.PERMS_RESTARTING]) assert.match(s, /Press Quit & Reopen/);
+  assert.match(T.PERMS_BOX_SPOKEN, /press Quit and Reopen/);
+  const main = read('companion/index.js');
+  const ask = main.slice(main.indexOf('async function tourPermAsk(which)'), main.indexOf('function tourPermsRestart()'));
+  assert.ok(ask.indexOf('tourSay(Tour.PERMS_BOX_SPOKEN)') > 0 && ask.indexOf('tourSay(Tour.PERMS_BOX_SPOKEN)') < ask.indexOf('desktopCapturer.getSources'), 'said before macOS is asked');
+  assert.match(main, /const PERMS_RESTART_MS = 10000;/, 'time to press it before the restart comes by itself');
+  assert.match(read('companion/renderer/renderer.js'), /box\.className = 'tr-perm-box'; box\.textContent = r\.box;/);
+});
+
+test('a switch turned on by hand in System Settings: the card says to press its button, looks by itself, and logs each press', async () => {
+  const off = { screen: 'denied', microphone: 'not-determined', accessibility: 'denied' };
+  const hints = (info) => T.permsCard({ status: off, ...info }).rows.map((r) => r.hint);
+  assert.deepEqual(hints({ updated: true }), [T.PERMS_BY_HAND, '', ''], 'after an update, from the start');
+  assert.deepEqual(hints({ idle: true }), [T.PERMS_BY_HAND, '', ''], 'on any card left alone for a while');
+  assert.deepEqual(hints({}), ['', '', ''], 'not on a first card just shown');
+  assert.deepEqual(hints({ updated: true, asked: { screen: true }, last: 'screen' }), ['', '', ''], 'the steps are there after Allow');
+  assert.deepEqual(hints({ updated: true, status: { ...off, screen: 'granted' } }), ['', T.PERMS_BY_HAND, '']);
+  const main = read('companion/index.js');
+  // The real look: every 5 s before an Allow, each time after one, never once the screen works.
+  const src = main.slice(main.indexOf('async function macScreenLook('), main.indexOf('\n}\n', main.indexOf('async function macScreenLook(')) + 2);
+  let at = 100000, asks = 0, screen = 'denied';
+  const look = new Function('macPermStatus', 'Eyes', 'MacHands', 'process', 'path', '__dirname', 'app', 'routeLog', 'Date', src + '\nreturn macScreenLook;')(
+    () => ({ screen }), { eyesPath: () => 'eyes', screenAccess: async () => { asks += 1; return 'off'; } }, { runnableHelper: (b) => b }, { resourcesPath: '' }, path, '', { getPath: () => '' }, () => {}, { now: () => at });
+  const card = { permsAsked: {}, permsBefore: {} };
+  await look(card); at += 1000; await look(card); assert.equal(asks, 1);
+  at += 4000; await look(card); assert.equal(asks, 2);
+  card.permsAsked.screen = true; at += 1000; await look(card); assert.equal(asks, 3);
+  screen = 'granted'; at += 9000; await look(card); assert.equal(asks, 3);
+  const act = main.slice(main.indexOf('function tourAction(action, text)'), main.indexOf('function tourAction(action, text)') + 1200);
+  const pressed = new RegExp(act.match(/if \(tour\.perms && \/(.+?)\/\.test\(action\)\)/)[1]);
+  for (const a of ['tour-perm-screen', 'tour-perm-microphone', 'tour-perm-accessibility', 'tour-perm-restart', 'tour-next', 'tour-skip']) assert.match(a, pressed);
+  assert.doesNotMatch('tour-perm-heard', pressed, 'the test\'s own answer is not a press');
+  assert.ok(act.indexOf('pressed ') < act.indexOf("tourPermAsk('screen')"));
 });

@@ -33,7 +33,7 @@ The card also tries each one and says **Works** when it does. For the microphone
 
 After an update, macOS treats Just Click as a new app. The switches in System Settings can look on and still belong to the old version. The card comes up by itself: press **Allow** on each one. That clears the old switch and asks again.
 
-After you turn on the screen permission, macOS offers **Quit & Reopen**. Choose it. If you chose Later, press **Restart Just Click** on the setup card.
+When you turn on the screen permission, your Mac shows a box. Press **Quit & Reopen**. Just Click closes for a moment and comes back to the same card. If you chose Later, press **Restart Just Click** on the setup card.
 
 ## 4. Pick what Pip runs on
 
@@ -52,7 +52,7 @@ Pip asks for this next. You can also open **Settings**, **What Pip runs on**, at
 
 ## 5. Try it
 
-Hold **Option+Shift+Space**, ask something about what is on your screen, and let go. Or click Pip and type.
+Hold **Control+Shift+Space**, ask something about what is on your screen, and let go. Or click Pip and type.
 To use other keys, open **Settings**, **Talking with Pip**, press **Change**, and press the new keys.
 
 To ask about one thing, press **Control+Shift+T** and draw a circle around it, or just click it. Then type your question,

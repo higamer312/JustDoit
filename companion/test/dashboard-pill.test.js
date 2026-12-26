@@ -453,7 +453,7 @@ test('the page: the live view first, and four sections in the rail', () => {
   assert.match(html, /<h1><img class="wordmark" src="wordmark\.png" alt="Just Click" \/><\/h1>/);
   assert.match(html, /<link rel="stylesheet" href="now\.css" \/>/);
   assert.match(home, /await setView\('start'\);\}\);/, 'every window opens on it');
-  assert.match(home, /\$\('#tour-card'\)\.hidden=!\(st&&\(st\.show\|\|st\.running\)\)/, 'the tour is one line until it is done');
+  assert.match(home, /\$\('#tour-card'\)\.hidden=!\(st&&\(st\.show\|\|st\.running\)\)/, 'the introduction shows until it is done');
 });
 
 test('the dashboard\'s task door takes only a card\'s actions', () => {

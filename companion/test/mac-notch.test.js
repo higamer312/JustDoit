@@ -90,7 +90,7 @@ test('nothing black beside the notch at rest; the words hang below it, as wide a
   assert.match(r, /const NOTCH = KSPEC\.character\.notch;/);
   assert.match(r, /function notchKnotX\(width\) \{ return Math\.round\(notchGeo\.cx \+ width \/ 2\) - ISLAND\.pad - ISLAND\.h \/ 2; \}/, 'Pip sits just right of the notch, centred on it');
   assert.match(r, /if \(notchGeo\) return \{ x: notchKnotX\(width\), y: Math\.round\(notchGeo\.y \+ notchGeo\.h \/ 2\) \};/, 'on the menu bar, level with the notch');
-  assert.match(r, /function dockKnot\(opts = \{\}\) \{\s*if \(notchLoose\) return;[^\n]*\n\s*applyKnotPos\(islandDock\(islWidth\), \{ dock: true, silent: !!opts\.silent \}\);/, 'out showing something, it is not pulled back');
+  assert.match(r, /function dockKnot\(opts = \{\}\) \{\s*if \(notchLoose\) return;[^\n]*\n\s*const at = islandDock\(islWidth\), off = [^\n]*\n\s*applyKnotPos\(\{ x: at\.x \+ off\.x, y: at\.y \+ off\.y \}, \{ dock: true, silent: !!opts\.silent \}\);/, 'out showing something, it is not pulled back');
   assert.match(r, /if \(notchGeo && islandOn\) return islandEl\.classList\.contains\('live'\) \? notchLiveW\(\) : notchRestW\(\);/, 'a fixed width: the words wrap below instead of pushing sideways');
   assert.match(r, /function notchRestW\(\) \{ return notchGeo\.rest === 'none' \? Math\.round\(notchGeo\.w\) : notchLiveW\(\); \}/, 'nothing at rest: Pip waits behind the hardware');
   assert.match(r, /const dock = islandDock\(notchGeo \? notchRestW\(\) : ISLAND\.idle\);/, 'the tour flies Pip to the right dock');
@@ -207,3 +207,19 @@ test('the docked Pip takes clicks only where it is drawn, never beside the notch
   assert.match(r, /let fired = false;\s*const done = \(\) => \{ if \(fired\) return; fired = true; notchLooseEnd\(\); if \(after\) after\(\); \};/, 'home once, even when travelTo both calls onDone and returns false');
 });
 
+
+test('the words get out of the way of what Pip shows, and go back after (a MacBook, 2026-12-25)', () => {
+  const { stepAside } = require(path.join(root, 'companion/renderer/pill.js'));
+  const words = { x: 715, y: 33, w: 281, h: 40 }, view = { w: 1710, h: 1000 };
+  const hits = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  const keep = { x: 650, y: 36, w: 336, h: 124 };   // the button at 672-798 by 61-107, its ring, and Pip on its right
+  const off = stepAside(words, keep, view, 10);
+  assert.deepEqual(off, { x: 281, y: 0 }, 'along the menu bar, to the nearer clear side');
+  assert.ok(!hits({ x: words.x + off.x, y: words.y + off.y, w: words.w, h: words.h }, keep));
+  assert.deepEqual(stepAside(words, { x: 300, y: 400, w: 90, h: 40 }, view, 10), { x: 0, y: 0 }, 'not in the way: it stays');
+  assert.deepEqual(stepAside(words, { x: 40, y: 40, w: 1630, h: 60 }, view, 10), { x: 0, y: 77 }, 'no room at either side: below');
+  assert.deepEqual(stepAside(words, { x: 0, y: 0, w: 1710, h: 1000 }, view, 10), { x: 0, y: 0 }, 'nowhere to go');
+  const r = read('companion/renderer/renderer.js');
+  assert.match(r, /setIslandClear\(rect, clampPos\(spotBeside\(rect\)\)\);\n\s+notchFly\(/, 'Pip and the arrow count too');
+  assert.match(r, /function notchHome\(after\) \{\n\s+setIslandClear\(null\);/, 'back when the guide ends');
+});

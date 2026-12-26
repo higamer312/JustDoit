@@ -1,6 +1,8 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const Rules = require('../src/tutor/rules');
 const { buildLessonRequest, buildAskRequest, parseLesson, parseSoFar, readLesson } = require('../src/tutor/request');
 const { withoutAnswer, leaks } = require('../src/tutor/leak');
@@ -277,12 +279,25 @@ test('requests: level sets the tone, their words and the class rule go along, th
   assert.match(buildAskRequest({ question: 'why', lesson: readLesson(SET[0]), ruleId: 'explain' }).system, /different example/);
 });
 
+test('a check of an answer they said: it is judged as their work, and a wrong one opens with Not quite', async () => {
+  const text = buildLessonRequest({ kind: 'check', question: 'check my answer: I got 6x - 4', previous: { label: 'Problem 1', problem: 'Differentiate', wrong: '' } });
+  assert.match(text.text, /wants their work checked\.\nTheir words: "check my answer: I got 6x - 4"/);
+  assert.match(text.system, /it is their work too, even when it is not on the screen/);
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8'), /t\.check\(w\.text \|\| ''\)/);
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'src', 'tutor', 'session.js'), 'utf8'), /'Not quite\. Line ' \+ at/);
+});
+
 test('words: what is for the tutor, and what is not', () => {
   const up = { showing: true };
   for (const [text, act] of [['check my work', 'check'], ['Can you check my homework please?', 'check'], ['where did I go wrong', 'check'], ['help me with this problem', 'help'], ['solve question 4', 'help'], ['walk me through this proof', 'help'], ['give me a hint', 'help'], ['I\'m stuck', 'help']]) assert.equal((tutorWords(text) || {}).act, act, text);
   for (const [text, act] of [['next step', 'next'], ['I fixed it', 'check'], ['I don\'t get it', 'simpler'], ['show me the full working', 'full'], ['next problem', 'nextproblem'], ['why do we use u here?', 'ask'], ['help me with problem 7', 'help'], ['close it', 'close']]) assert.equal((tutorWords(text, up) || {}).act, act, text);
   for (const text of ['next step', 'open Notion', 'where is the submit button', 'check my email', 'what is the weather', 'remind me about the problem set tomorrow', 'play some music']) assert.equal(tutorWords(text), null, text);
   for (const text of ['where is the submit button', 'what is the weather', 'open my calendar']) assert.equal(tutorWords(text, up), null, text);
+  // Their answer said along with it goes to the check, card up or not (Mac test 2026-12-25: it went to help).
+  for (const text of ['Just check my answer for problem 1: I got 6x - 4', 'check my answer for problem 1', 'check my work on question 2b', 'check my answer, I got 12', 'is my answer to number 3 right', 'is my answer 6x - 4 correct?']) for (const o of [{}, up]) assert.deepEqual(tutorWords(text, o), { act: 'check', text }, text);
+  for (const text of ['I got 6x - 4', 'is 6x - 4 right?', 'is it 12 right?', 'for problem 2, I got x = 5']) { assert.deepEqual(tutorWords(text, up), { act: 'check', text }, text); assert.equal(tutorWords(text), null, text); }
+  for (const text of ['check my work email', 'check my answer on the quiz app settings', 'I got 3 emails', 'is it 5 pm already']) assert.equal(tutorWords(text), null, text);
+  for (const text of ['I got 3 wrong', 'why is it 6x', 'is step 2 right?']) assert.notEqual((tutorWords(text, up) || {}).act, 'check', text);
   assert.ok(wantsAnswer('just give me the answer') && !wantsAnswer('is my answer right'));
 });
 

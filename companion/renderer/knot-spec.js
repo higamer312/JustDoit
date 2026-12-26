@@ -289,6 +289,8 @@
     // Close: under idle at 150 ms, a small bounce at 250, settled by 480.
     island: {
       top: 8, h: 40, pad: 4, idle: 48, scale: .41, drop: 10,
+      // Stepped below a control it would cover: this far under, so Pip's arrow up to it has room.
+      asideDrop: 64,
       // Unfolded into the task list (O6), as wide as the render.
       panel: 460,
       open: { over: 1.07, snap: .017, settle: .07 },

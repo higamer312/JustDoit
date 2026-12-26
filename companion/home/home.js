@@ -134,6 +134,7 @@
   async function setView(next) {
     if(next==='map'){savedMode('map');next='saved';}
     view = next;
+    if(next!=='start')tourInvite(false);
     const section=SECTION[next]||next;
     $$('.view').forEach(el => el.classList.toggle('active',el.id==='view-'+next));
     $$('nav button').forEach(el => { el.classList.toggle('active',el.dataset.view===section); if(el.dataset.view===section)el.setAttribute('aria-current','page'); else el.removeAttribute('aria-current'); });
@@ -228,7 +229,7 @@
     $('#protection-state').textContent=status.captureForcedOff?'Forced off for this launch by the environment.':status.contentProtection?'On. Pip says "hidden from shares".':'Off. Pip says "visible in shares".';
     $('#speak-replies-home').checked=!!s.speakReplies;$('#sounds').checked=s.sounds!==false;if($('#draw-on-screen'))$('#draw-on-screen').checked=s.drawOnScreen!==false;$('#exam-shutoff').checked=s.examShutoff!==false;$('#update-checks').checked=s.updateChecks!==false;$('#web-lookups').checked=s.webLookups!==false;$('#start-with-windows').checked=s.startWithWindows===true;$('#morning-greeting').checked=s.morningGreeting!==false;$('#greeting-spoken').checked=s.greetingSpoken!==false;$('#greeting-delay').value=String([120,180].includes(Number(s.greetingDelay))?Number(s.greetingDelay):0);
     $('#focus-guard').checked=s.focusGuard===true;$('#hands').checked=s.hands===true;paintDictation(s._dictation,status.ptt.accelerator);$('#tasks').checked=s.tasks===true;$('#knot-island').checked=s.knotIsland===true;if(document.activeElement!==$('#focus-feeds'))$('#focus-feeds').value=(Array.isArray(s.focusGuardFeeds)?s.focusGuardFeeds:[]).join(', ');
-    const keys=[['Talk',status.ptt.accelerator],...(s._dictation&&s._dictation.on&&s._dictation.accelerator?[['Dictate',s._dictation.accelerator]]:[]),[/mac/i.test(navigator.platform)?'Circle and ask':'Select and ask','Ctrl+Shift+T'],['Show or hide','Ctrl+Shift+Space'],['Hide now','Ctrl+Shift+X']];
+    const keys=[['Talk',status.ptt.accelerator],...(s._dictation&&s._dictation.on&&s._dictation.accelerator?[['Dictate',s._dictation.accelerator]]:[]),[/mac/i.test(navigator.platform)?'Circle and ask':'Select and ask','Ctrl+Shift+T'],['Show or hide',MAC_KEYS?'Ctrl+Shift+P':'Ctrl+Shift+Space'],['Hide now','Ctrl+Shift+X']];
     $('#hotkeys').innerHTML=keys.map(([label,key])=>'<dt>'+esc(label)+'</dt><dd>'+esc(chord(key))+'</dd>').join('');
     $('#intent-list').innerHTML=Object.entries(intents).filter(([key])=>key!=='none').map(([key,label])=>'<dt>'+esc(key.replaceAll('_',' '))+'</dt><dd>'+esc(label)+'</dd>').join('');
     await renderMemory();
@@ -452,13 +453,15 @@
   $('#capture-toggle').onclick=e=>run(async()=>paintStatus(await api.control('capture')),e.currentTarget);
   // -------- Get started: the tour (companion/src/tour.js, run by the Knot) --------
   // One card. The tour itself runs on the overlay, over the person's screen.
-  function paintStartNav(st){$('#tour-card').hidden=!(st&&(st.show||st.running));}
-  function paintTour(st){paintStartNav(st);$('#tour-state').textContent=st.running?'The tour is running on your screen'+(st.step?', step '+st.step+' of '+st.of:'')+'.':st.done?'Tour done. Quick tour in the corner starts it again.':'';$('#tour-start').textContent=st.running?'Show the tour':st.done?'Take it again':'Start the tour';$('#tour-skip').hidden=!!(st.done||st.running);}
+  function paintStartNav(st){$('#tour-card').hidden=!(st&&(st.show||st.running));const card=$('#tour-card');$('#tour-title').textContent=st&&st.running?'Meet Pip':'Start here: meet Pip';card.classList.toggle('running',!!(st&&st.running));if(card.hidden||st.running)tourInvite(false);}
+  // Straight after the permissions: the rest of the window steps back until the introduction is answered.
+  function tourInvite(on){document.body.classList.toggle('tour-invite',on);if(on){$('.d-scroll').scrollTop=0;$('#tour-start').focus();}}
+  function paintTour(st){paintStartNav(st);$('#tour-state').textContent=st.running?'The introduction is running on your screen'+(st.step?', step '+st.step+' of '+st.of:'')+'.':st.done?'Introduction done. Quick tour in the corner starts it again.':'';$('#tour-start').textContent=st.running?'Show it':st.done?'Take it again':'Start the introduction';$('#tour-skip').hidden=!!(st.done||st.running);}
   async function renderStart(){paintTour(await api.tourState());}
   $('#tour-start').onclick=e=>run(async()=>{paintTour(await api.tourStart());},e.currentTarget);
   $('#tour-skip').onclick=e=>run(async()=>{paintTour(await api.tourSkip());await setView('start');},e.currentTarget);
   api.on('home:tour',st=>{paintTour(st);});
-  api.on('home:view',p=>run(async()=>{await setView(p&&(p.view==='settings'||p.view==='mynus')?p.view:view);const target=p&&(p.section==='plan'||p.section==='keys')?$('#plan-card'):p&&p.section==='schoolwork'?$('#schoolwork-card'):p&&p.section==='updates'?$('#updates-card'):null;if(target)target.scrollIntoView({block:'start',behavior:'smooth'});}));
+  api.on('home:view',p=>run(async()=>{await setView(p&&(p.view==='settings'||p.view==='mynus'||p.view==='start')?p.view:view);if(p&&p.invite&&!$('#tour-card').hidden)tourInvite(true);const target=p&&(p.section==='plan'||p.section==='keys')?$('#plan-card'):p&&p.section==='schoolwork'?$('#schoolwork-card'):p&&p.section==='updates'?$('#updates-card'):null;if(target)target.scrollIntoView({block:'start',behavior:'smooth'});}));
   // The keys that call Pip: press Change, then the new keys. talk-key.js reads and checks them; main
   // checks again and says no if another app holds them.
   const PTT_NOTE='Hold them in any app, talk, and let go to send.';

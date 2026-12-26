@@ -1510,6 +1510,8 @@
         if (r.word) { const state = document.createElement('span'); state.className = 'tr-perm-state'; state.textContent = r.word; words.appendChild(state); }
         row.appendChild(words);
         if (r.action) row.appendChild(tourButton(r.action));
+        if (r.hint) { const hint = document.createElement('p'); hint.className = 'tr-perm-hint'; hint.textContent = r.hint; row.appendChild(hint); }
+        if (r.box) { const box = document.createElement('p'); box.className = 'tr-perm-box'; box.textContent = r.box; row.appendChild(box); }
         if (r.steps && r.steps.length) { const ol = document.createElement('ol'); ol.className = 'tr-perm-steps'; for (const t of r.steps) { const li = document.createElement('li'); li.textContent = t; ol.appendChild(li); } row.appendChild(ol); }
         list.appendChild(row);
       }
@@ -2464,6 +2466,7 @@
     clearCircle(); lastTargetRect = null;
     // Out of the notch to show something: it flies home to the notch.
     if (notchLoose) { notchHome(after); return; }
+    setIslandClear(null);
     if (skateHome) { const home = skateHome; skateHome = null; moveKnotTo(home, { persist: false, retarget: true, onDone: () => { if (after) after(); } }); }
     else if (after) after();
   }
@@ -2542,6 +2545,9 @@
       let dx = tip.x - cx, dy = tip.y - cy;
       const d = Math.hypot(dx, dy) || 1; dx /= d; dy /= d;
       placeAt(bubble, tip.x + dx * 16, tip.y + dy * 16, dx, dy);
+      // It would lie over the pill's words, or over the arrow up from a pill that stepped below: under both instead.
+      const b = islandShown(), left = parseFloat(bubble.style.left), top = parseFloat(bubble.style.top);
+      if (b && (islOff.y > 0 || (left < b.x + b.w && left + bubble.offsetWidth > b.x && top < b.y + b.h && top + bubble.offsetHeight > b.y))) bubble.style.top = Math.max(b.y + b.h, target.y + target.h + RING_ROOM) + ISLAND.drop + 'px';
     } else if (bubbleAnchor === 'tip' && tip) {
       // Perched on a window corner: the bubble sits just inside it.
       const dx = window.innerWidth / 2 > tip.x ? 1 : -1;
@@ -2556,14 +2562,18 @@
     const W = window.innerWidth, H = window.innerHeight, bw = el.offsetWidth, bh = el.offsetHeight, m = 8, pad = 22;
     const pos = knotPos || { x: 0, y: 0 }, knotR = 64, cx = target.x + target.w / 2, cy = target.y + target.h / 2;
     const away = pos.x <= cx ? 1 : -1;
+    const isl = islandShown();
     const spots = [
       { x: away > 0 ? target.x + target.w + pad : target.x - pad - bw, y: cy - bh / 2 },
       { x: cx - bw / 2, y: target.y + target.h + pad },
       { x: cx - bw / 2, y: target.y - pad - bh },
       { x: away > 0 ? target.x - pad - bw : target.x + target.w + pad, y: cy - bh / 2 },
+      // A control as wide as the screen: under it, beside Pip.
+      { x: pos.x + knotR + m, y: target.y + target.h + pad }, { x: pos.x - knotR - m - bw, y: target.y + target.h + pad },
     ];
     const clearOf = (s, x0, y0, x1, y1) => s.x >= x1 || s.x + bw <= x0 || s.y >= y1 || s.y + bh <= y0;
-    const fits = (s) => s.x >= m && s.y >= m && s.x + bw <= W - m && s.y + bh <= H - m && clearOf(s, pos.x - knotR, pos.y - knotR, pos.x + knotR, pos.y + knotR);
+    const fits = (s) => s.x >= m && s.y >= m && s.x + bw <= W - m && s.y + bh <= H - m && clearOf(s, pos.x - knotR, pos.y - knotR, pos.x + knotR, pos.y + knotR)
+      && (!isl || clearOf(s, isl.x - m, isl.y - m, isl.x + isl.w + m, isl.y + isl.h + m));
     const best = spots.find(fits) || spots[0];
     el.style.left = Math.max(m, Math.min(W - bw - m, best.x)) + 'px';
     el.style.top = Math.max(m, Math.min(H - bh - m, best.y)) + 'px';
@@ -2899,6 +2909,8 @@
   const knotHint = $('#knot-hint');
   let hintTimer = null;
   function showHint(p) {
+    // A note that is over ("Looking up: ..." once stopped) goes, and only that one.
+    if (p && p.clear) { if (isShown(knotHint) && knotHint.textContent === p.clear) hideHint(); if (islandOn && islLine.textContent === p.clear) islandLine('', 1); return; }
     if (!p || !p.text) return;
     // A tour card is up: the live "You: ..." words and any hint go on the
     // card's status line, never in a box under the sheet (live 2026-11-03).
@@ -2999,6 +3011,7 @@
   // The width the pill is committed at (it always rides an explicit width), and
   // the move it is making, if any.
   let islWidth = ISLAND.idle, islAnim = null, islTimeScale = 1;   // timeScale > 1 only for captures
+  let islOff = { x: 0, y: 0 }, islClear = null;   // how far it has stepped aside, and from what
   function islandBox() {
     const r = islandEl.getBoundingClientRect();
     if (r.width) return r;
@@ -3027,7 +3040,43 @@
   }
   function dockKnot(opts = {}) {
     if (notchLoose) return;   // out showing something: it docks again when the guide ends
-    applyKnotPos(islandDock(islWidth), { dock: true, silent: !!opts.silent });
+    const at = islandDock(islWidth), off = notchGeo ? { x: 0, y: 0 } : islOff;   // in the plain pill Pip goes where it has stepped to
+    applyKnotPos({ x: at.x + off.x, y: at.y + off.y }, { dock: true, silent: !!opts.silent });
+  }
+  // Out of the way (2026-12-25). While Pip shows something, what has to be seen (the control, the ring
+  // and the arrow, and Pip when out of the notch) stays clear of the pill: it steps sideways, or below
+  // (pill.js stepAside), and goes back when the guide ends. In the plain pill Pip rides along.
+  function islandGoal() {
+    const w = islAnim ? islAnim.to : islWidth, h = Math.max(ISLAND.h, islandEl.offsetHeight);
+    const cx = notchGeo ? notchGeo.cx : window.innerWidth / 2, top = notchGeo ? notchGeo.y + notchGeo.h : ISLAND.top;
+    return { x: cx - w / 2, y: top, w, h };
+  }
+  // Where the pill is, or is on its way to. Null when none is showing.
+  function islandShown() {
+    if (!islandOn || !islandEl.offsetWidth) return null;
+    const g = islandGoal();
+    return { x: g.x + islOff.x, y: g.y + islOff.y, w: g.w, h: g.h };
+  }
+  const RING_ROOM = KSPEC.character.lasso.gap + KSPEC.character.lasso.thrown + 6, PIP_ROOM = 62;
+  function setIslandClear(rect, pip) {
+    if (!rect) islClear = null;
+    else {
+      let l = rect.x - RING_ROOM, t = rect.y - RING_ROOM, r = rect.x + rect.w + RING_ROOM, b = rect.y + rect.h + RING_ROOM;
+      if (pip) { const k = PIP_ROOM * (KNOT_SCALES[lastKnotSize] || 1); l = Math.min(l, pip.x - k); t = Math.min(t, pip.y - k); r = Math.max(r, pip.x + k); b = Math.max(b, pip.y + k); }
+      islClear = { x: l, y: t, w: r - l, h: b - t };
+    }
+    syncIslandAside();
+  }
+  function syncIslandAside() {
+    const live = islandOn && islClear && (!notchGeo || islandEl.classList.contains('live'));
+    const to = live ? pill.stepAside(islandGoal(), islClear, { w: window.innerWidth, h: window.innerHeight }, notchGeo ? ISLAND.drop : ISLAND.asideDrop) : { x: 0, y: 0 };
+    if (to.x === islOff.x && to.y === islOff.y) return;
+    islOff = to;
+    islandEl.style.setProperty('--isl-dx', to.x + 'px'); islandEl.style.setProperty('--isl-dy', to.y + 'px');
+    islandEl.classList.toggle('low', to.y > 0);
+    // The pill's own move docks Pip when it ends.
+    if (islandOn && !notchLoose && !islAnim) dockKnot();
+    setTimeout(() => { reportIslandRect(); if (isShown(bubble)) positionBubble(); }, 260);
   }
   // What the pill would be with its words laid out, idle at the least.
   function islandNaturalWidth() {
@@ -3159,9 +3208,10 @@
     const W = window.innerWidth, H = window.innerHeight, w = stopNow.offsetWidth, h = stopNow.offsetHeight;
     const r = islandOn ? islandBox() : orbEl.getBoundingClientRect();
     const mx = r.left + (r.right - r.left) / 2, my = r.top + (r.bottom - r.top) / 2;
-    const spots = islandOn ? [[r.right + STOP_GAP, my - h / 2], [r.left - STOP_GAP - w, my - h / 2]]
+    const spots = islandOn ? [[r.right + STOP_GAP, my - h / 2], [r.left - STOP_GAP - w, my - h / 2], [mx - w / 2, r.bottom + STOP_GAP]]
       : [[mx - w / 2, r.bottom + 14], [mx - w / 2, r.top - h - 14], [r.left - STOP_GAP - w, my - h / 2], [r.right + STOP_GAP, my - h / 2]];
     const cards = [bubble, quickAsk, knotHint, keepChip, tourEl, $('#lesson-card')].filter((el) => isShown(el)).map((el) => el.getBoundingClientRect());
+    if (islandOn && islClear) cards.push({ left: islClear.x, top: islClear.y, right: islClear.x + islClear.w, bottom: islClear.y + islClear.h });
     const fits = ([x, y]) => x >= 4 && y >= 4 && x + w <= W - 4 && y + h <= H - 4 && !cards.some((c) => x < c.right && x + w > c.left && y < c.bottom && y + h > c.top);
     const [x, y] = spots.find(fits) || spots[0];
     stopNow.style.left = Math.round(Math.max(4, Math.min(W - w - 4, x))) + 'px';
@@ -3223,6 +3273,7 @@
     islandEl.classList.toggle('live', text || !!islCount.textContent || !!(taskPanel && taskPanel.open));
     syncFreePill();
     if (islandOn || pillFree) islandGrowTo(taskPanel && taskPanel.open ? ISLAND.panel : heldWidth(islandNaturalWidth()));
+    syncIslandAside();
     if (notchGeo) notchThreadSync(false);
   }
   // ---- the pill during a task (pill.js) ------------------------------------
@@ -3378,6 +3429,7 @@
     if (on) { hideHint(); dockKnot(); }
     else {
       islLine.textContent = ''; islWord.textContent = '';
+      setIslandClear(null);
       islAnim = null; islWidth = ISLAND.idle; islandEl.style.width = ISLAND.idle + 'px'; orbEl.style.transform = '';
       appEl.style.translate = '';
       reportedIslandRect = ''; if (nus.assignmentPainted) nus.assignmentPainted({ hint: null });
@@ -3427,7 +3479,7 @@
   document.body.appendChild(notchPanelEl);
   const npAsk = notchPanelEl.querySelector('.np-ask'), npRows = notchPanelEl.querySelector('.np-rows');
   const npTasks = notchPanelEl.querySelector('.np-tasks'), npFoot = notchPanelEl.querySelector('.np-foot');
-  let notchPanelOpen = false, notchList = null, notchKey = 'Alt+Shift+Space';
+  let notchPanelOpen = false, notchList = null, notchKey = 'Control+Shift+Space';
   if (nus.settingsGet) nus.settingsGet().then((s) => { if (s && s._ptt) notchKey = s._ptt; }).catch(() => {});
   nus.on('settings:changed', (s) => { if (s && s._ptt) notchKey = s._ptt; });
   function npLine(cls, text) { const n = document.createElement('div'); n.className = cls; n.textContent = text; return n; }
@@ -3581,6 +3633,7 @@
     notchThreadSync(true);
   }
   function notchHome(after) {
+    setIslandClear(null);
     let fired = false;
     const done = () => { if (fired) return; fired = true; notchLooseEnd(); if (after) after(); };
     if (!notchGeo || !islandOn) { done(); return; }
@@ -3884,6 +3937,7 @@
     // the guide ends (2026-12-01). The plain pill keeps the thread, as below.
     if (!silent && islandOn && notchGeo && !dragging && knotPos && knot3d && !perchWorthy(rect, frame)) {
       stepsThisGuide = wasOut ? stepsThisGuide + 1 : 1;
+      setIslandClear(rect, clampPos(spotBeside(rect)));
       notchFly(spotBeside(rect), { lasso: rect, region });
       return;
     }
@@ -3895,6 +3949,7 @@
       moveKnotTo(spotBeside(rect), { persist: false, keepGuide: true, lasso: rect, region });
       return;
     }
+    setIslandClear(perchWorthy(rect, frame) ? null : rect);
     const point = () => {
       // Inside one walkthrough the reach motif can be kept to the first step.
       stepsThisGuide = wasOut ? stepsThisGuide + 1 : 1;
@@ -3934,6 +3989,7 @@
     hideBubble();
     pendingBubble = null;
     if (strand && strand.getState() !== 'idle') { retractOnly = true; cues.play('rewind'); strand.rewind(); }
+    if (!notchLoose) setIslandClear(null);
   });
   nus.on('guide:bubble', onGuideBubble);
   function onGuideBubble(p) {
