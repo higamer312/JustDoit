@@ -204,7 +204,28 @@ test('installer: waits for the app and its helpers, swaps, keeps the old copy, o
 test('installer: an app that never closes is left alone', unix, (t) => {
   const r = swapRig(t);
   assert.equal(spawnSync('/bin/sh', r.args({ pid: process.pid, limit: 2 })).status, 1);
-  assert.equal(r.result(), 'busy'); assert.equal(r.version(), '0.1.1'); assert.ok(fs.existsSync(r.place.ready)); assert.equal(r.opened(), null);
+  assert.equal(r.result(), 'busy'); assert.equal(r.version(), '0.1.1'); assert.ok(fs.existsSync(r.place.ready));   assert.equal(r.opened(), null);
+});
+test('installer: busy timeout opens the app only when no old copy or other installer is working', unix, (t) => {
+  const stale = swapRig(t), lock = path.join(stale.hold, 'lock');
+  fs.mkdirSync(lock);
+  const old = (Date.now() - 2 * 60000) / 1000; fs.utimesSync(lock, old, old);
+  const a = spawnSync('/bin/sh', stale.args({ pid: 2 ** 30, limit: 2, args: ['--data-dir=/a b'] }));
+  assert.equal(a.status, 1); assert.equal(stale.result(), 'busy'); assert.equal(stale.version(), '0.1.1');
+  assert.deepEqual(stale.opened(), ['-n', stale.place.bundle, '--args', '--data-dir=/a b']);
+  assert.ok(!fs.existsSync(lock), 'the stale lock is gone');
+  const fresh = swapRig(t), freshLock = path.join(fresh.hold, 'lock'); fs.mkdirSync(freshLock);
+  spawnSync('/bin/sh', fresh.args({ pid: 2 ** 30, limit: 2 }));
+  assert.equal(fresh.result(), 'busy'); assert.equal(fresh.opened(), null); assert.ok(fs.existsSync(freshLock));
+  const busy = swapRig(t), busyLock = path.join(busy.hold, 'lock'); fs.mkdirSync(busyLock);
+  const busyTime = (Date.now() - 2 * 60000) / 1000; fs.utimesSync(busyLock, busyTime, busyTime);
+  fs.writeFileSync(path.join(busy.root, 'ps'), '7000 /bin/sh -c just-click-update 1 2 3\n');
+  spawnSync('/bin/sh', busy.args({ pid: 2 ** 30, limit: 2 }));
+  assert.equal(busy.result(), 'busy'); assert.equal(busy.opened(), null); assert.ok(fs.existsSync(busyLock));
+  const helper = swapRig(t);
+  fs.writeFileSync(path.join(helper.root, 'ps'), helper.place.bundle + '/Contents/Frameworks/Helper\n');
+  spawnSync('/bin/sh', helper.args({ pid: 2 ** 30, limit: 2 }));
+  assert.equal(helper.result(), 'busy'); assert.equal(helper.opened(), null);
 });
 test('installer: a change macOS refuses puts the old version back and opens it', unix, (t) => {
   const first = swapRig(t); first.tool('mv', 'exit 1');
