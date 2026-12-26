@@ -148,8 +148,9 @@ test('a Mac is never offered start-at-login, which only works on Windows', () =>
 
 test('the Mac tour says hold and let go, with Mac key names', () => {
   const T = require('../src/tour');
-  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'tour.js'), 'utf8');
-  assert.doesNotMatch(src, /press them again|again to send/);
+  // Only somebody who chose to press once reads that (caps.once, intro.test.js).
+  const caps = { mac: true, whisper: true, source: true, ptt: 'Control+Shift+Space' };
+  for (const s of T.order(caps)) assert.doesNotMatch(JSON.stringify(T.card(s, { caps })), /press (?:them )?again|again to send/i);
   assert.deepEqual(T.keycaps('Control+Alt+Space', true), ['Control', 'Option', 'Space']);
   assert.deepEqual(T.keycaps('Control+Alt', false), ['Ctrl', 'Alt'], 'Windows unchanged');
 });

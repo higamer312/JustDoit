@@ -1,5 +1,6 @@
 'use strict';
 const { PLANS } = require('../../src/plans/catalog');
+const TalkKey = require('../renderer/talk-key');
 // Said once, here, on the card and never out loud. Not beside answers (2026-12-25).
 const SETUP_NOTICE = 'AI can be wrong, so check anything that matters.';
 // The first-run tour: eleven cards on the Knot's own sheet over the person's
@@ -139,8 +140,8 @@ function nameFrom(text) {
 
 // 'Control+Alt' -> ['Ctrl', 'Alt']
 function keycaps(accelerator, mac = false) {
-  return String(accelerator || 'Control+Alt').split('+').map((k) => k.trim()).filter(Boolean).map((k) => (/^(control|ctrl)$/i.test(k) ? (mac ? 'Control' : 'Ctrl') : !mac && /^commandorcontrol$/i.test(k) ? 'Ctrl'
-    : mac && /^commandorcontrol$/i.test(k) ? 'Command' : mac && /^alt$/i.test(k) ? 'Option' : /^return$/i.test(k) ? 'Enter' : k));
+  if (mac) return TalkKey.names(accelerator || 'Control+Shift+Space', true);
+  return String(accelerator || 'Control+Alt').split('+').map((k) => k.trim()).filter(Boolean).map((k) => (/^(control|ctrl)$/i.test(k) ? 'Ctrl' : /^commandorcontrol$/i.test(k) ? 'Ctrl' : /^return$/i.test(k) ? 'Enter' : k));
 }
 // A card this computer's way leaves out. A Mac has no microphone card (the permissions card asks) and
 // no Hands card: Hands needs Accessibility, asked for only when the person turns Hands on.
@@ -149,7 +150,7 @@ function skipStep(step, caps = {}) { return !!caps.mac && step !== STEP.hello &&
 function keyActions(caps, disabled) { return (caps && caps.mac && !caps.macTyped ? [{ id: 'tour-key-change', label: 'Use other keys' }] : []).concat(continueActions(disabled)); }
 // While the next keys pressed become the talk key. picked: the keys now shown; problem: why the last try was not taken.
 function keyRecordCard(caps = {}, problem = '') {
-  return { recording: true, body: 'Press the keys you want, all together. Two of Control, Option, Shift and Command, plus a letter or Space.', keys: keycaps(caps.ptt, caps.mac),
+  return { recording: true, body: 'Press the keys you want, all together. Like Option and an arrow, two of Control, Option and Shift with Space, or a function key alone.', keys: keycaps(caps.ptt, caps.mac),
     status: problem || 'Press your keys now. Esc keeps the ones above.', actions: [{ id: 'tour-key-default', label: 'Use the usual keys' }, { id: 'tour-key-keep', label: 'Keep these' }] };
 }
 // Stopping Pip: practised on the card, then the ways that last longer.
@@ -161,7 +162,7 @@ const STOP_WAYS = [
   { label: 'Menu bar', text: 'Click my icon to pause me for an hour or turn me off.' },
 ];
 function doneWays(caps) {
-  return (caps.macTyped ? [] : [{ keys: keycaps(caps.ptt, true), text: 'Hold and talk, let go to send.' }]).concat([{ label: 'Click me', text: 'Type instead.' }, { keys: ['Esc'], text: 'Stop me.' }]);
+  return (caps.macTyped ? [] : [{ keys: keycaps(caps.ptt, true), text: caps.once ? 'Press and talk, press again to send.' : 'Hold and talk, let go to send.' }]).concat([{ label: 'Click me', text: 'Type instead.' }, { keys: ['Esc'], text: 'Stop me.' }]);
 }
 const continueActions = (disabled) => [{ id: 'tour-next', label: 'Continue', primary: true, disabled: !!disabled }];
 // A waiting Continue lights by itself after this long, so no card can hold the tour hostage (friend
@@ -219,8 +220,8 @@ function card(step, info = {}) {
   if (step === STEP.key) {
     const typed = caps.whisper === false;
     return Object.assign(base, { kind: 'key', title: 'This is how you talk to me', keys: keycaps(caps.ptt, caps.mac),
-      body: typed ? 'I cannot hear words on this computer yet, so type your name instead.' : caps.mac ? 'Hold the keys, say your name, let go. The first time, your Mac asks to let Just Click use the microphone.' : 'Hold the keys, say your name, let go. I listen the whole time you hold them.',
-      spoken: typed ? 'Type your name and I will remember it.' : caps.mac ? 'Hold the keys, say your name, and let go.' : 'Hold the keys, say your name, and let go.',
+      body: typed ? 'I cannot hear words on this computer yet, so type your name instead.' : caps.mac ? (caps.once ? 'Press the keys, say your name, press again.' : 'Hold the keys, say your name, let go.') + ' The first time, your Mac asks to let Just Click use the microphone.' : 'Hold the keys, say your name, let go. I listen the whole time you hold them.',
+      spoken: typed ? 'Type your name and I will remember it.' : caps.once ? 'Press the keys, say your name, and press them again.' : caps.mac ? 'Hold the keys, say your name, and let go.' : 'Hold the keys, say your name, and let go.',
       chip: typed ? '' : 'My name is ...', status: typed ? '' : 'Waiting for you',
       // Typing is always offered (Pranav, 2026-11-11: "even if someone's mic works, give them the
       // option to type their name just in case it doesn't pick it up correctly"). A typed name
@@ -230,8 +231,8 @@ function card(step, info = {}) {
   }
   if (step === STEP.questions) {
     const typed = caps.whisper === false;
-    return Object.assign(base, { kind: 'questions', title: 'Three quick questions', body: typed ? 'So what comes next is about you. Type to answer.' : caps.mac ? 'So what comes next is about you. Hold the keys to answer, and let go to send.' : 'So what comes next is about you. Hold the keys to answer.', spoken: 'Three quick questions.',
-      qa: qaRows(info.qa || QUESTIONS.map((q) => ({ q: q.q, a: '' })), 0), status: typed ? 'Type your answer.' : 'Hold the keys to answer.',
+    return Object.assign(base, { kind: 'questions', title: 'Three quick questions', body: typed ? 'So what comes next is about you. Type to answer.' : caps.once ? 'So what comes next is about you. Press the keys to answer, and again to send.' : caps.mac ? 'So what comes next is about you. Hold the keys to answer, and let go to send.' : 'So what comes next is about you. Hold the keys to answer.', spoken: 'Three quick questions.',
+      qa: qaRows(info.qa || QUESTIONS.map((q) => ({ q: q.q, a: '' })), 0), status: typed ? 'Type your answer.' : caps.once ? 'Press the keys to answer.' : 'Hold the keys to answer.',
       input: { action: 'tour-answer', placeholder: typed ? 'Your answer' : 'Or type your answer', label: 'Send' },
       actions: [{ id: 'tour-skip-questions', label: 'Skip these' }].concat(continueActions(true)) });
   }
@@ -256,7 +257,7 @@ function card(step, info = {}) {
   }
   if (step === STEP.guide) {
     if (caps.source && caps.macTyped) return Object.assign(base, { kind: 'guide', title: 'I see what you see', body: 'Click me and type a question about the window behind this card.', spoken: 'Click me and type a question about the window behind this card.', chip: GUIDE_CHIP_ANY, status: '', actions: continueActions(true) });
-    if (caps.source && caps.mac) return Object.assign(base, { kind: 'guide', title: 'I see what you see', body: 'Hold the keys, ask me about the window behind this card, and let go. Or click me and type.', spoken: 'Hold the keys and ask me about the window behind this card.', keys: keycaps(caps.ptt, caps.mac), chip: GUIDE_CHIP_ANY, status: '', actions: continueActions(true) });
+    if (caps.source && caps.mac) return Object.assign(base, { kind: 'guide', title: 'I see what you see', body: caps.once ? 'Press the keys, ask me about the window behind this card, and press them again. Or click me and type.' : 'Hold the keys, ask me about the window behind this card, and let go. Or click me and type.', spoken: caps.once ? 'Press the keys and ask me about the window behind this card.' : 'Hold the keys and ask me about the window behind this card.', keys: keycaps(caps.ptt, caps.mac), chip: GUIDE_CHIP_ANY, status: '', actions: continueActions(true) });
     if (caps.source) return Object.assign(base, { kind: 'guide', title: 'I see what you see', body: 'Hold the keys and ask me about the window behind this card.', spoken: 'Hold the keys and ask me about the window behind this card.', keys: keycaps(caps.ptt, caps.mac), chip: GUIDE_CHIP_ANY, status: '', actions: continueActions(true) });
     return Object.assign(base, { kind: 'guide', title: 'I see what you see', body: 'I need a plan to answer with. I will show you on the dashboard.', spoken: 'I need a plan to answer with. I will show you on the dashboard.', status: '', actions: [{ id: 'tour-show', label: 'Show me', primary: true }] });
   }
@@ -272,7 +273,7 @@ function card(step, info = {}) {
   const tries = firstWins(caps).map((w, i) => ({ id: 'tour-try-' + w.struggle, label: w.label, primary: i === 0 }));
   const actions = (caps.desktopApp ? [{ id: 'tour-desktop', label: 'Tour the desktop app' }] : []).concat(tries, [{ id: 'tour-finish', label: 'Just explore' }]);
   if (caps.macTyped) return Object.assign(base, { kind: 'done', title, ways: doneWays(caps), body: 'Click me any time, in any app, and type a question. Or pick one and I will do it right now.', spoken: title + ' Click me any time and ask. Or pick one, and I will do it now.', status: '', actions });
-  if (caps.mac) return Object.assign(base, { kind: 'done', title, ways: doneWays(caps), body: 'Hold the keys, ask, and let go, in any app. Or pick one and I will do it right now.', spoken: title + ' Hold these keys any time and ask. Or pick one, and I will do it now.', status: '', actions });
+  if (caps.mac) return Object.assign(base, { kind: 'done', title, ways: doneWays(caps), body: caps.once ? 'Press the keys, ask, and press them again, in any app. Or pick one and I will do it right now.' : 'Hold the keys, ask, and let go, in any app. Or pick one and I will do it right now.', spoken: title + (caps.once ? ' Press' : ' Hold') + ' these keys any time and ask. Or pick one, and I will do it now.', status: '', actions });
   return Object.assign(base, { kind: 'done', title, body: 'Hold these keys any time, in any app, and ask. Or pick one and I will do it right now.', spoken: title + ' Hold these keys any time and ask. Or pick one, and I will do it now.', keys: keycaps(caps.ptt, caps.mac), status: '', actions });
 }
 

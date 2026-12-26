@@ -29,7 +29,7 @@
   // On a Mac the keys say Command, Control and Option (renderer/mac-words.js loads first).
   const MAC_KEYS = !!(window.NusMacWords && window.NusMacWords.mac);
   const chord = s => MAC_KEYS
-    ? String(s || 'Unavailable').replace(/CommandOrControl/g,'Command').replace(/\bCtrl\b/g,'Control').replace(/\bAlt\b/g,'Option')
+    ? (s ? window.NusTalkKey.names(String(s).replace(/\bCtrl\b/g,'Control'),true).join('+') : 'Unavailable')
     : String(s || 'Unavailable').replace(/CommandOrControl|Control/g,'Ctrl').replace(/Return/g,'Enter');
   function paintStatus(s) {
     currentStatus = s;
@@ -217,7 +217,7 @@
     paintStatus(status);
     paintPlan(status);
     $('#voice-status').textContent=status.voice.whisper&&status.voice.model?'Pip can hear you. The speech model came with the app and runs on this computer.':'Pip cannot hear you: the speech model is missing from this copy of Just Click. You can still click Pip and type.';
-    $('#ptt-live').textContent=chord(status.ptt.accelerator);
+    paintTalkKey();
     $('#open-mic').checked=!!s.openMic;
     fillMics(s);
     $('#persist-transcripts-home').checked=s.persistTranscripts!==false;
@@ -281,7 +281,7 @@
     if(seq!==searchSeq)return;
     // Empty: say what actually starts a conversation (Apple review fix 5), with the live talk key.
     const talk=chord(currentStatus&&currentStatus.ptt&&currentStatus.ptt.accelerator);
-    $('#history-sessions').innerHTML=sessions.length?sessions.map(s=>'<button class="history-session'+(selectedSession===s.id?' active':'')+'" data-session="'+s.id+'"><strong>'+esc((s.title||s.first_line||'Session').slice(0,80))+'</strong><small>'+esc(new Date(s.started_at).toLocaleString())+' · '+s.message_count+' lines</small></button>').join(''):(q?'<p class="empty">No matching sessions.</p>':'<div class="empty"><p>Hold '+esc(talk)+' and ask Pip something. Conversations show up here.</p><button data-show-knot class="quiet">Show Pip</button></div>');
+    $('#history-sessions').innerHTML=sessions.length?sessions.map(s=>'<button class="history-session'+(selectedSession===s.id?' active':'')+'" data-session="'+s.id+'"><strong>'+esc((s.title||s.first_line||'Session').slice(0,80))+'</strong><small>'+esc(new Date(s.started_at).toLocaleString())+' · '+s.message_count+' lines</small></button>').join(''):(q?'<p class="empty">No matching sessions.</p>':'<div class="empty"><p>'+(currentStatus&&currentStatus.ptt&&currentStatus.ptt.once?'Press ':'Hold ')+esc(talk)+' and ask Pip something. Conversations show up here.</p><button data-show-knot class="quiet">Show Pip</button></div>');
   }
   async function detail(id) {
     selectedSession=Number(id);await history();
@@ -464,16 +464,28 @@
   api.on('home:view',p=>run(async()=>{await setView(p&&(p.view==='settings'||p.view==='mynus'||p.view==='start')?p.view:view);if(p&&p.invite&&!$('#tour-card').hidden)tourInvite(true);const target=p&&(p.section==='plan'||p.section==='keys')?$('#plan-card'):p&&p.section==='schoolwork'?$('#schoolwork-card'):p&&p.section==='updates'?$('#updates-card'):null;if(target)target.scrollIntoView({block:'start',behavior:'smooth'});}));
   // The keys that call Pip: press Change, then the new keys. talk-key.js reads and checks them; main
   // checks again and says no if another app holds them.
-  const PTT_NOTE='Hold them in any app, talk, and let go to send.';
+  const pttNote=()=>currentStatus&&currentStatus.ptt&&currentStatus.ptt.once?'Press in any app, talk, and press again to send.':'Hold them in any app, talk, and let go to send.';
+  // Hold, or press once and again (Mac). One key alone is always press once: main cannot see it let go.
+  function paintTalkKey(){
+    const p=currentStatus&&currentStatus.ptt;if(!p)return;
+    $('#ptt-live').textContent=chord(p.accelerator);
+    if(!pttRecording&&!pttSaid)$('#ptt-note').textContent=pttNote();
+    $('#ptt-once-row').hidden=!MAC_KEYS;
+    if(!MAC_KEYS)return;
+    $('#ptt-once').checked=!!p.once;$('#ptt-once').disabled=!!p.alone||!!p.openMic;
+    $('#ptt-once-note').textContent=p.openMic?'Open mic already works this way.':p.alone?'One key alone always works this way. To hold instead, choose keys with Control, Option, Shift or Command.':'Press to start, and again to send. Off, you hold the keys while you talk.';
+  }
+  let pttSaid=false;   // the row is telling them how the change went
   let pttRecording=false;
-  const pttRecord=on=>{pttRecording=on;api.recordPtt(on);$('#ptt-recording').hidden=!on;$('#ptt-change').hidden=on;$('#ptt-live').classList.toggle('recording',on);$('#ptt-note').textContent=on?(MAC_KEYS?'Press the new keys now, all together: two of Control, Option, Shift and Command, plus a letter or Space.':'Press the new keys now, all together.'):PTT_NOTE;};
+  const pttRecord=on=>{pttRecording=on;pttSaid=false;api.recordPtt(on);$('#ptt-recording').hidden=!on;$('#ptt-change').hidden=on;$('#ptt-live').classList.toggle('recording',on);$('#ptt-note').textContent=on?(MAC_KEYS?'Press the new keys now, all together. Like Option and an arrow, or a function key alone.':'Press the new keys now, all together.'):pttNote();};
   const pttTake=accel=>run(async()=>{
     const before=currentStatus&&currentStatus.ptt&&currentStatus.ptt.accelerator;
     const r=await api.setPtt(accel);
     if(!r.ok){$('#ptt-note').textContent=r.error||'Those keys could not be used. Try others.';return;}
     if(r.fallback&&before&&before!==accel){await api.setPtt(before);$('#ptt-note').textContent='Another app already has those keys. Try others.';return;}
-    pttRecord(false);await settings();$('#ptt-note').textContent=r.warn||'Saved. '+PTT_NOTE;
+    pttRecord(false);await settings();pttSaid=true;$('#ptt-note').textContent=r.warn?'Saved. '+r.warn:'Saved. '+pttNote();
   });
+  $('#ptt-once').addEventListener('change',()=>{pttSaid=false;});
   $('#ptt-change').onclick=()=>pttRecord(true);
   $('#ptt-cancel').onclick=()=>pttRecord(false);
   $('#ptt-usual').onclick=()=>pttTake(currentStatus.ptt.usual);
@@ -519,7 +531,7 @@
     }catch(err){$('#mic-note').textContent=NM.failLine(err&&err.name);}
   };
   if(navigator.mediaDevices&&navigator.mediaDevices.addEventListener)navigator.mediaDevices.addEventListener('devicechange',()=>{setTimeout(()=>fillMics(),400);});
-  const fields={'open-mic':['openMic',e=>e.checked],'speak-replies-home':['speakReplies',e=>e.checked],'sounds':['sounds',e=>e.checked],'draw-on-screen':['drawOnScreen',e=>e.checked],'exam-shutoff':['examShutoff',e=>e.checked],'web-lookups':['webLookups',e=>e.checked],'update-checks':['updateChecks',e=>e.checked],'start-with-windows':['startWithWindows',e=>e.checked],'morning-greeting':['morningGreeting',e=>e.checked],'greeting-spoken':['greetingSpoken',e=>e.checked],'greeting-delay':['greetingDelay',e=>Number(e.value)],'focus-guard':['focusGuard',e=>e.checked],'hands':['hands',e=>e.checked],'dictation':['dictation',e=>e.checked],'tasks':['tasks',e=>e.checked],'knot-island':['knotIsland',e=>e.checked],'focus-feeds':['focusGuardFeeds',e=>e.value.split(',').map(x=>x.trim()).filter(Boolean)],'hide-from-capture':['hideFromCapture',e=>e.checked],'persist-transcripts-home':['persistTranscripts',e=>e.checked],'save-audio-home':['saveAudio',e=>e.checked],'retention-days':['audioRetentionDays',e=>Number(e.value)],'knot-display':['knotDisplayId',e=>e.value?Number(e.value):null]};
+  const fields={'ptt-once':['pttOnce',e=>e.checked],'open-mic':['openMic',e=>e.checked],'speak-replies-home':['speakReplies',e=>e.checked],'sounds':['sounds',e=>e.checked],'draw-on-screen':['drawOnScreen',e=>e.checked],'exam-shutoff':['examShutoff',e=>e.checked],'web-lookups':['webLookups',e=>e.checked],'update-checks':['updateChecks',e=>e.checked],'start-with-windows':['startWithWindows',e=>e.checked],'morning-greeting':['morningGreeting',e=>e.checked],'greeting-spoken':['greetingSpoken',e=>e.checked],'greeting-delay':['greetingDelay',e=>Number(e.value)],'focus-guard':['focusGuard',e=>e.checked],'hands':['hands',e=>e.checked],'dictation':['dictation',e=>e.checked],'tasks':['tasks',e=>e.checked],'knot-island':['knotIsland',e=>e.checked],'focus-feeds':['focusGuardFeeds',e=>e.value.split(',').map(x=>x.trim()).filter(Boolean)],'hide-from-capture':['hideFromCapture',e=>e.checked],'persist-transcripts-home':['persistTranscripts',e=>e.checked],'save-audio-home':['saveAudio',e=>e.checked],'retention-days':['audioRetentionDays',e=>Number(e.value)],'knot-display':['knotDisplayId',e=>e.value?Number(e.value):null]};
   for(const [id,[key,value]] of Object.entries(fields))$('#'+id).onchange=e=>run(async()=>{await api.settingsSet({[key]:value(e.target)});notice('Saved.');},e.target);
   $('#knot-move').onchange=e=>run(async()=>{const corner=e.target.value;e.target.value='';if(corner){await api.control('move-'+corner);notice('Pip is on its way.');}});
   let searchTimer;$('#history-search').oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>run(history),220);};
@@ -669,7 +681,7 @@
   $('#folder-list').onchange=e=>{const b=e.target.closest('[data-folder-toggle]');if(b)run(async()=>{await api.toggleFolder(b.dataset.folderToggle,b.checked);await renderFolders();});};
   api.on('home:indexing',s=>{$('#indexing-status').textContent=s.message;$('#add-folder').disabled=!s.done;});
   api.on('home:save-state',s=>{if(s.ok===false)notice(s.message||'Your latest changes could not be saved.',true);});
-  api.on('home:state',s=>{paintStatus(s);homeView.onStatus(s);if(view==='settings'&&s.ptt)$('#ptt-live').textContent=chord(s.ptt.accelerator);});
+  api.on('home:state',s=>{paintStatus(s);homeView.onStatus(s);if(view==='settings'&&s.ptt)paintTalkKey();});
   // The live home view (now.js): the same state as the pill, and the mirror's way in.
   const homeView=window.NusDashHome.create({doc:document,api,panel:window.NusTaskPanel,options:window.NusQuickOptions,
     knot:()=>{if(window.NusKnotEngine)window.NusKnotEngine.mount({body:$('#d-knot'),thread:null,pip:'../renderer/pip/',pauseWhenHidden:true});},

@@ -22,6 +22,7 @@
   let settings = null;
   let standalone = false;
   let busy = false;
+  let pttAgain = false;   // this press ends with another press, not by letting go
   let guideState = null;  // main-owned guide session state, null outside a session
   let quickOpen = false;  // the one-line quick ask by the Knot
   let aiEl = null;       // current streaming <div class="ai-text">
@@ -257,7 +258,7 @@
     const acking = Date.now() < ackUntil;
     const state = guideState ? (guideState === 'winding' && tourCard ? 'ready' : GUIDE_KNOT[guideState] || 'ready') : (busy || acking) ? 'thinking' : listening ? 'listening' : (panelOpen || quickOpen || tourCard) ? 'ready' : 'idle';
     const copy = (guideState && {
-      listening: ['Pip listening', 'Release to send'],
+      listening: ['Pip listening', pttAgain ? 'Press again to send' : 'Release to send'],
       transcribing: ['Pip working', 'Got it, one moment'],
       reading: ['Pip reading your screen', 'Blue means looking'],
       unwinding: ['Pip unwinding', 'Following the thread'],
@@ -1006,8 +1007,8 @@
   // next press hears from the first frame; after that it closes.
   const MIC_WARM_MS = 45000;
   let micIdleTimer = null;
-  nus.on('ptt:state', ({ held }) => {
-    pttHeld = !!held;
+  nus.on('ptt:state', ({ held, once }) => {
+    pttHeld = !!held; if (held) pttAgain = !!once;
     if (pttHeld && play && play.active) stopPlay('task');
     tourPtt(pttHeld);
     if (islandOn) syncKnotUi(); else syncIsland(lastIslandState);
@@ -1799,7 +1800,7 @@
   // The held key shows on the sheet while a card waits for words.
   function tourPtt(held) {
     if (!tourCard || tourCard.recording || !isShown(tourEl) || (tourCard.kind !== 'key' && tourCard.kind !== 'questions' && tourCard.kind !== 'guide')) return;
-    trStatus.textContent = held ? 'Listening, release to send' : 'Thinking';
+    trStatus.textContent = held ? (pttAgain ? 'Listening, press again to send' : 'Listening, release to send') : 'Thinking';
   }
   // "Use other keys" on the talk key card: the next keys pressed are the new ones (talk-key.js).
   window.addEventListener('keydown', (e) => {
@@ -3381,7 +3382,8 @@
     // Answered in the list or by voice: the Knot's copy of the card goes too.
     if (p && p.type === 'answered' && isShown(bubble) && bubble.dataset.task === 'hands') hideBubble();
   });
-  if (nus.settingsGet) nus.settingsGet().then((s) => { if (taskPanel && s && s._ptt) taskPanel.setKey(s._ptt); if (knotPanel && s && s._ptt) knotPanel.setKey(s._ptt); }).catch(() => {});
+  if (nus.settingsGet) nus.settingsGet().then((s) => { if (taskPanel && s && s._ptt) taskPanel.setKey(s._ptt, s._pttOnce); if (knotPanel && s && s._ptt) knotPanel.setKey(s._ptt, s._pttOnce); }).catch(() => {});
+  nus.on('settings:changed', (s) => { if (s && s._ptt) for (const p of [taskPanel, knotPanel]) if (p) p.setKey(s._ptt, s._pttOnce); });
   // An open list folds once the pointer has left it. The Knot riding the pill counts as with it.
   const listPresence = taskPanel && window.NusTaskPanel.presence({
     leaveMs: window.NusTaskPanel.FOLD_AFTER_MS,
@@ -3476,9 +3478,9 @@
   document.body.appendChild(notchPanelEl);
   const npAsk = notchPanelEl.querySelector('.np-ask'), npRows = notchPanelEl.querySelector('.np-rows');
   const npTasks = notchPanelEl.querySelector('.np-tasks'), npFoot = notchPanelEl.querySelector('.np-foot');
-  let notchPanelOpen = false, notchList = null, notchKey = 'Control+Shift+Space';
-  if (nus.settingsGet) nus.settingsGet().then((s) => { if (s && s._ptt) notchKey = s._ptt; }).catch(() => {});
-  nus.on('settings:changed', (s) => { if (s && s._ptt) notchKey = s._ptt; });
+  let notchPanelOpen = false, notchList = null, notchKey = 'Control+Shift+Space', notchOnce = false;
+  if (nus.settingsGet) nus.settingsGet().then((s) => { if (s && s._ptt) { notchKey = s._ptt; notchOnce = !!s._pttOnce; } }).catch(() => {});
+  nus.on('settings:changed', (s) => { if (s && s._ptt) { notchKey = s._ptt; notchOnce = !!s._pttOnce; } });
   function npLine(cls, text) { const n = document.createElement('div'); n.className = cls; n.textContent = text; return n; }
   // Everything from the list goes in as text, never as markup: a task is in the person's own words.
   function renderNotchPanel() {
@@ -3495,7 +3497,7 @@
     const listed = taskPanel ? window.NusTaskPanel.listed(taskPanel.tasks) : [];
     npTasks.hidden = !listed.length;
     if (listed.length) npTasks.textContent = 'Tasks: ' + window.NusTaskPanel.countLine(listed);
-    npFoot.textContent = 'Or hold ' + window.NusTaskPanel.keyLabel(notchKey) + ' and say it';
+    npFoot.textContent = (notchOnce ? 'Or press ' : 'Or hold ') + window.NusTaskPanel.keyLabel(notchKey) + ' and say it';
     reportNotchPanelRect();
   }
   nus.on('notch:list', (p) => { notchList = p || { rows: [] }; if (notchPanelOpen) renderNotchPanel(); });

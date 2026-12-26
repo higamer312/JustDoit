@@ -236,9 +236,9 @@ const PLAN_GUIDE = 'Answers come through the plan picked in Settings under "What
 // come from here, never from squinting at a screenshot.
 function appGuide() {
   const raw = ptt.accelerator || DEFAULT_PTT_SHORTCUT;
-  const chord = IS_MAC ? raw.replace(/\bCommandOrControl\b/, 'Command').replace(/\bAlt\b/, 'Option') : raw;
+  const chord = IS_MAC ? TalkKey.names(raw, true).join('+') : raw;
   const guide = 'APP GUIDE: Just Click is a standalone voice command assistant. ' +
-    (IS_MAC ? 'This is the Mac version: hold ' + chord + ', talk, and let go to send (a quick tap starts listening until the next press), or click Pip and type. Quick commands work as on Windows ("type hello", "open Safari", "new tab", "close tab", "turn it up", "snap this left") once Just Click is switched on in System Settings, Privacy & Security, Accessibility. Hands (longer tasks, clicking and typing in apps) is a switch in Settings and needs the same permission. Ctrl+Shift+T lets them draw a circle round one thing on the screen, or click it, and then ask about it by typing or talking; Esc clears the circle. '
+    (IS_MAC ? 'This is the Mac version: ' + (pttOnce() ? 'press ' + chord + ' to start talking and press it again to send' : 'hold ' + chord + ', talk, and let go to send (a quick tap starts listening until the next press)') + ', or click Pip and type. The keys, and whether to hold them or press once, are changed in Settings, Talking with Pip. Quick commands work as on Windows ("type hello", "open Safari", "new tab", "close tab", "turn it up", "snap this left") once Just Click is switched on in System Settings, Privacy & Security, Accessibility. Hands (longer tasks, clicking and typing in apps) is a switch in Settings and needs the same permission. Ctrl+Shift+T lets them draw a circle round one thing on the screen, or click it, and then ask about it by typing or talking; Esc clears the circle. '
       : 'Hold ' + chord + ' to talk, or press it to toggle when open mic is on. Ctrl+Shift+T selects what is under the cursor to ask about. ') +
     'Ctrl+Shift+Space shows or hides Pip, and Ctrl+Shift+X hides it at once. ' +
     'The dashboard has Home, Saved, Files, and Settings. Home shows what Pip is doing and opens My week. Saved holds kept walkthroughs, routines, and notes, as a list or a map. Files holds the folders Pip reads. ' +
@@ -1425,7 +1425,7 @@ async function pickUp(l) {
   const step = l.launch || appStepFor(l.app);
   if (step) { try { await getReflex().runRoutine({ name: 'pick up', steps: [step] }, {}); } catch (e) { console.log('[pickup] ' + e.message); } }
   const asks = (l.asks || []).slice(-3);
-  const text = (asks.length ? 'Last time you asked:\n' + asks.map((a) => '· ' + a).join('\n') : l.line) + '\nHold the talk key and carry on.';
+  const text = (asks.length ? 'Last time you asked:\n' + asks.map((a) => '· ' + a).join('\n') : l.line) + '\n' + (pttOnce() ? 'Press' : 'Hold') + ' the talk key and carry on.';
   send('guide:bubble', { text, anchor: 'knot', task: 'ask', style: 'recall', kicker: 'where you left off', actions: [{ id: 'dismiss', label: 'OK' }], sessionId: null });
   noteAsk(); noteWin('recall');
 }
@@ -2311,7 +2311,7 @@ function companionStatus() {
     guide: guide ? guide.status() : { state: 'idle' },
     walkthroughs: walkthroughs ? walkthroughs.list().length : 0,
     nudge: activeNudge ? activeNudge.key : null,
-    ptt: { accelerator: ptt.accelerator, held: ptt.held, fallbacks: PTT_FALLBACKS, usual: IS_MAC ? MAC_PTT_SHORTCUT : DEFAULT_PTT_SHORTCUT },
+    ptt: { accelerator: ptt.accelerator, once: pttOnce(), alone: IS_MAC && TalkKey.alone(ptt.accelerator), openMic: OPEN_MIC, held: ptt.held, fallbacks: PTT_FALLBACKS, usual: IS_MAC ? MAC_PTT_SHORTCUT : DEFAULT_PTT_SHORTCUT },
     reflex: { started: reflexStarted },
     voice: { whisper: !!findWhisper(app.getPath('userData')).exe, model: !!findWhisper(app.getPath('userData')).model, providers: createSTT(store.getSettings()).providers },
   };
@@ -2575,8 +2575,9 @@ function applySettingsPatch(patch) {
   // The dictation switch: the probe starts or stops watching the Win keys at once.
   if (patch && Object.prototype.hasOwnProperty.call(patch, 'dictation')) { applyProbeBase(); macDictationSwitched(); routeLog('dictation ' + (dictationOn() ? 'on' : 'off') + ' (' + dictWhy() + ')'); }
   if (STANDALONE) {
+    const touchedOnce = patch && Object.prototype.hasOwnProperty.call(patch, 'pttOnce');
     const nextOpenMic = s.openMic ?? (process.env.NUS_REFLEX_OPENMIC === '1');
-    if (nextOpenMic !== OPEN_MIC && ptt.held) pttStop('settings');
+    if ((nextOpenMic !== OPEN_MIC || touchedOnce) && ptt.held) pttStop('settings');
     OPEN_MIC = nextOpenMic;
     if (patch.knotCorner) send('knot:corner', { corner: s.knotCorner });
     if (Object.prototype.hasOwnProperty.call(patch, 'knotDisplayId')) reboundOverlay();
@@ -2594,7 +2595,7 @@ function applySettingsPatch(patch) {
   // Hands on a Mac: the Accessibility card when it is turned on (never at first start), the helper stopped when it is turned off.
   if (IS_MAC && patch && Object.prototype.hasOwnProperty.call(patch, 'hands')) macHandsSwitched(patch.hands === true);
   if (probeReady() && !reflexStarted) getReflex();
-  if (STANDALONE) send('settings:changed', { ...s, _standalone: true, _founderTools: FOUNDER, _ptt: ptt.accelerator });
+  if (STANDALONE) send('settings:changed', { ...s, _standalone: true, _founderTools: FOUNDER, _ptt: ptt.accelerator, _pttOnce: pttOnce() });
   // The other half of the mirror: the dashboard hears every change, from any door.
   if (hooks.onSettingsChanged) hooks.onSettingsChanged();
   notifyDesktopState();
@@ -2607,7 +2608,8 @@ function setPttShortcut(accelerator) {
   const checked = TalkKey.check(next, IS_MAC);
   if (!checked.ok) return checked;
   const mods = Boolean(modifierChord(next));
-  if (!mods && (!/^(?:(?:CommandOrControl|Control|Alt|Shift)\+)+(?:Space|[A-Z0-9]|F(?:[1-9]|1[0-9]|2[0-4]))$/i.test(next) || next.length > 80)) return { ok: false, error: IS_MAC ? 'Use modifiers with a letter, number, Space, or function key, like Control+Shift+Space.' : 'Use two modifiers on their own (Ctrl+Alt), or modifiers with a letter, number, Space, or function key.' };
+  // A Mac also takes arrows, other keys and one key alone: TalkKey.check above has said yes to them.
+  if (!IS_MAC && !mods && (!/^(?:(?:CommandOrControl|Control|Alt|Shift)\+)+(?:Space|[A-Z0-9]|F(?:[1-9]|1[0-9]|2[0-4]))$/i.test(next) || next.length > 80)) return { ok: false, error: 'Use two modifiers on their own (Ctrl+Alt), or modifiers with a letter, number, Space, or function key.' };
   if (mods && !probeReady()) return { ok: false, error: IS_MAC ? 'On a Mac the talk key needs a letter or Space with the modifiers, like Control+Shift+Space.' : 'Holding modifiers on their own needs the Windows probe, which is not running. Pick a key with a letter or Space.' };
   if (RESERVED_SHORTCUTS.has(next.toLowerCase()) && next.toLowerCase() !== LEGACY_PTT_SHORTCUT.toLowerCase() || next.toLowerCase() === String(registeredAssistShortcut).toLowerCase()) return { ok: false, error: 'That shortcut is reserved.' };
   if (dict.accelerator && next.toLowerCase() === dict.accelerator.toLowerCase()) return { ok: false, error: 'Those are the Dictation keys. Try others.' };
@@ -2618,7 +2620,7 @@ function setPttShortcut(accelerator) {
   // The usual keys are not a choice: they move if the usual keys ever do.
   store.setSettings({ shortcuts: { ptt: next, pttChosen: !(IS_MAC && next === MAC_PTT_SHORTCUT) } });
   registerPttShortcut();
-  if (STANDALONE) send('settings:changed', { ...store.getSettings(), _standalone: true, _founderTools: FOUNDER, _ptt: ptt.accelerator });
+  if (STANDALONE) send('settings:changed', { ...store.getSettings(), _standalone: true, _founderTools: FOUNDER, _ptt: ptt.accelerator, _pttOnce: pttOnce() });
   notifyDesktopState();
   return { ok: !!ptt.accelerator, accelerator: ptt.accelerator, requested: next, fallback: ptt.accelerator !== next, warn: checked.warn || '' };
 }
@@ -2630,7 +2632,7 @@ function registerIpc() {
     handle: (channel, fn) => ipcMain.handle(channel, (event, ...args) => { if (!trusted(event)) throw new Error('Untrusted Companion caller.'); return fn(event, ...args); }),
     on: (channel, fn) => ipcMain.on(channel, (event, ...args) => { if (trusted(event)) fn(event, ...args); }),
   };
-  companionIpc.handle('companion:settings:get', () => ({ ...store.getSettings(), _migrationNote: store.migrationNote(), _founderTools: FOUNDER, _standalone: STANDALONE, _ptt: ptt.accelerator, _knotPos: knotPosPayload() }));
+  companionIpc.handle('companion:settings:get', () => ({ ...store.getSettings(), _migrationNote: store.migrationNote(), _founderTools: FOUNDER, _standalone: STANDALONE, _ptt: ptt.accelerator, _pttOnce: pttOnce(), _knotPos: knotPosPayload() }));
   // The overlay may change only what its own surfaces offer; anything else in
   // a patch is dropped before it reaches the store.
   companionIpc.handle('companion:settings:set', (_e, patch) => applySettingsPatch(overlayPatch(patch)));
@@ -5030,6 +5032,10 @@ const PTT_MIN_BYTES = Math.floor(16000 * 2 * 0.35);
 const VK_SPACE = 32;
 const ptt = { held: false, chunks: [], startedAt: 0, timer: null, accelerator: null, vk: VK_SPACE, chord: null, streaming: false, finals: 0, press: 0, lastPressAt: 0 };
 // Open mic for the reflex layer: one press starts listening, the next ends it.
+// Press once to start, again to send, instead of holding (Settings, Mac only). Open mic works that way
+// too, and so does one key alone: the release is read from the modifiers, and it has none.
+const PTT_ONCE_MAX_MS = 60000;
+function pttOnce() { return IS_MAC && (OPEN_MIC || store.getSettings().pttOnce === true || TalkKey.alone(ptt.accelerator)); }
 let OPEN_MIC = process.env.NUS_REFLEX_OPENMIC === '1';
 const OPEN_MIC_MAX_MS = 180000;
 
@@ -5172,9 +5178,9 @@ function restoreKnotState() {
 // talk key says so in one plain line, the microphone is never opened, and typing still works.
 const MAC_NO_SPEECH = 'Talking is not set up on this Mac. Click me and type your question.';
 const MAC_MIC_OFF = 'I cannot hear you: the microphone is off for Just Click. In the menu bar, click my icon, choose Mac permissions, and press Allow beside Microphone. You can still click me and type.';
-const macMicOn = () => 'Thanks. Now hold ' + TalkKey.words(ptt.accelerator, true) + ', say your question, and let go to send.';
+const macMicOn = () => 'Thanks. Now ' + (pttOnce() ? 'press ' : 'hold ') + TalkKey.words(ptt.accelerator, true) + ', say your question, and ' + (pttOnce() ? 'press again to send.' : 'let go to send.');
 const MAC_STT_FAILED = 'I could not turn that into words on this Mac. Click me and type your question.';
-const PTT_MISSED = IS_MAC ? 'I did not catch that. Hold the keys, speak, then let go.' : 'I did not catch that. Hold the key and speak.';
+const pttMissed = () => pttOnce() ? 'I did not catch that. Press the talk key, speak, then press it again.' : IS_MAC ? 'I did not catch that. Hold the keys, speak, then let go.' : 'I did not catch that. Hold the key and speak.';
 function macSpeechReady() {
   try { return createSTT(store.getSettings()).available || getListener().available; } catch (_) { return false; }
 }
@@ -5197,7 +5203,7 @@ async function macMicAllowed(okLine = macMicOn) {
   flash(MAC_MIC_OFF, 10000);
   return false;
 }
-// The talk key on a Mac goes through here first (registerPttShortcut). Hold it, speak, let go to
+// The talk key on a Mac goes through here first (registerPttShortcut). Unless pttOnce(): hold it, speak, let go to
 // send; a quick tap instead (let go within MAC_TAP_MS) keeps listening until the next press.
 // The release comes from src/voice/mac-release.js (the modifier state, no permission needed).
 const MAC_TAP_MS = 450;
@@ -5206,7 +5212,7 @@ function stopMacReleaseWatch() {
 }
 function startMacReleaseWatch() {
   stopMacReleaseWatch();
-  if (!IS_MAC || OPEN_MIC || probeReady()) return;
+  if (!IS_MAC || pttOnce() || probeReady()) return;
   const mods = macChordMods(ptt.accelerator);
   if (!mods.length) return;
   const press = ptt.press;
@@ -5250,7 +5256,7 @@ function pttStart() {
   // repeat used to count as a fresh press, so holding the keys opened and
   // closed the mic every 700 ms and chopped speech into fragments (live
   // 2026-09-21). One press is one run of callbacks with no 400 ms gap in it.
-  if (OPEN_MIC) {
+  if (OPEN_MIC || pttOnce()) {
     const now = Date.now();
     const repeat = now - (ptt.lastCallAt || 0) < 400;
     ptt.lastCallAt = now;
@@ -5258,7 +5264,7 @@ function pttStart() {
   }
   if (ptt.held) {
     // Key repeat while held (probe) or a second press to end (no probe).
-    if ((OPEN_MIC || !probeReady()) && Date.now() - ptt.startedAt > 700) pttStop('toggle');
+    if ((OPEN_MIC || pttOnce() || !probeReady()) && Date.now() - ptt.startedAt > 700) pttStop('toggle');
     return;
   }
   if (state.capturing) { flash('Listening to a meeting right now. Stop that first to talk to me.', 3500); return; }
@@ -5292,13 +5298,13 @@ function pttStart() {
     ptt.lastPressAt = at;
   } catch (_) { /* whisper answers */ }
   if (ptt.streaming) getListener().reset();
-  send('ptt:state', { held: true });
+  send('ptt:state', { held: true, once: pttOnce() });
   send('guide:state', { state: 'listening', task: 'guide' });
   if (probeReady() && !OPEN_MIC && !ptt.chord) {
     if (guidePointing()) guide.startWatch([ptt.vk]);
     else probe.watch({ keys: [ptt.vk], click: false, fg: false }).catch(() => {});
   }
-  ptt.timer = setTimeout(() => pttStop('timeout'), OPEN_MIC ? OPEN_MIC_MAX_MS : PTT_MAX_MS);
+  ptt.timer = setTimeout(() => pttStop('timeout'), OPEN_MIC ? OPEN_MIC_MAX_MS : pttOnce() ? PTT_ONCE_MAX_MS : PTT_MAX_MS);
   startMacReleaseWatch();
 }
 
@@ -5360,11 +5366,11 @@ async function pttStop(reason) {
     await hearWholePress(pcm, press);
     if (seq !== stopSeq) return;
     routeHeldOnRelease();
-    if (!ptt.finals) { flash(PTT_MISSED, 3000); restoreKnotState(); }
+    if (!ptt.finals) { flash(pttMissed(), 3000); restoreKnotState(); }
     else if (!(guide && guide.active())) restoreKnotState();
     return;
   }
-  if (pcm.length < PTT_MIN_BYTES || rms16(pcm) < RMS_GATE) { flash(PTT_MISSED, 3000); restoreKnotState(); return; }
+  if (pcm.length < PTT_MIN_BYTES || rms16(pcm) < RMS_GATE) { flash(pttMissed(), 3000); restoreKnotState(); return; }
   const settings = store.getSettings();
   const stt = createSTT(settings);
   if (!stt.available) { flash(NO_SPEECH_COPY, 5000); restoreKnotState(); return; }
@@ -5795,7 +5801,7 @@ function tourCaps() {
   // mac: the Mac beta's cards (tour.js): no microphone card, no Hands card, typed asks.
   const mac = IS_MAC, macTyped = IS_MAC && !macSpeechReady();
   if (macTyped) whisper = false;
-  return { mac, macTyped, freeSetup: mac && process.arch === 'arm64' && !!hooks.freeOption && hooks.freeOption(), whisper, source: false, cli: false, hands: probeReady(), english: Tour.englishLocale(app.getLocale()), ptt: ptt.accelerator || store.getSettings().shortcuts.ptt, device: '', desktopApp: !STANDALONE,
+  return { mac, macTyped, freeSetup: mac && process.arch === 'arm64' && !!hooks.freeOption && hooks.freeOption(), whisper, source: false, cli: false, hands: probeReady(), english: Tour.englishLocale(app.getLocale()), ptt: ptt.accelerator || store.getSettings().shortcuts.ptt, once: pttOnce(), device: '', desktopApp: !STANDALONE,
     island: islandOn(), hideFromCapture: captureHidden(), captureForcedOff: Boolean(process.env.JARVIS_NO_PROTECT || process.env.NUS_NO_PROTECT), voice: tourVoiceInfo() };
 }
 // Is there a plan to answer with (Claude Code on this computer)? Asked once at
@@ -5856,6 +5862,8 @@ function tourCardOut(extra) {
   tour.stopPractice = tour.step === Tour.STEP.stop;
   if (tour.stopPractice) armEsc(); else releaseEsc();
   tour.caps.voice = tourVoiceInfo();
+  // Settings may have changed the talk key since the last card.
+  tour.caps.ptt = ptt.accelerator || tour.caps.ptt; tour.caps.once = pttOnce();
   const card = Object.assign(Tour.card(tour.step, { name: tour.name, caps: tour.caps, qa: tour.qa }), extra || {}, process.env.NUS_TOUR_TRACE === '1' ? { trace: true } : {});
   send('tour:card', card);
   tour.said = tourSay(card.spoken);
@@ -6248,7 +6256,7 @@ function tourHeard(text, source) {
     const typed = source === 'typed';
     const name = typed ? Tour.typedName(t) : Tour.nameFrom(t);
     // Not a name: say so, and Continue still works (a person is never held on this card).
-    if (!name) { send('tour:update', { status: typed ? 'Just your first name is fine. Or press Continue.' : 'I heard "' + t.slice(0, 60) + '". Hold the keys and say your name.', actions: Tour.keyActions(tour.caps, false) }); restoreKnotState(); return; }
+    if (!name) { send('tour:update', { status: typed ? 'Just your first name is fine. Or press Continue.' : 'I heard "' + t.slice(0, 60) + '". ' + (pttOnce() ? 'Press' : 'Hold') + ' the keys and say your name.', actions: Tour.keyActions(tour.caps, false) }); restoreKnotState(); return; }
     // The card keeps listening until Continue: a second try ("it's P-R-A-N-A-V")
     // replaces the name instead of going to the reflex layer, which typed it
     // into the window behind (live 2026-11-03).
@@ -6302,9 +6310,10 @@ function tourKeyDone(accelerator) {
       tourKeyProblem(r.error || 'Another app already has those keys. Try others.');
       return;
     }
-    status = 'Those are my keys now. Try them: hold, say your name, let go.' + (r.warn ? ' ' + r.warn : '');
+    status = (pttOnce() ? 'That works now. Try it: press, say your name, press again.' : 'Those are my keys now. Try them: hold, say your name, let go.') + (r.warn ? ' ' + r.warn : '');
   }
   tour.caps.ptt = ptt.accelerator || tour.caps.ptt;
+  tour.caps.once = pttOnce();
   if (win && !win.isDestroyed()) win.blur();   // the keyboard goes back to the app behind
   tourCardOut(Object.assign({ spoken: '' }, status ? { status } : {}, tour.name ? { actions: Tour.keyActions(tour.caps, false) } : {}));
 }
@@ -6385,7 +6394,7 @@ function tourFirstWin(struggle) {
       if (item) { noteWin('reminder'); setTimeout(() => flash('25 minutes, feeds closed. I will check in ' + whenLabel(item.at) + '.', 5000), 4500); }
     } else if (struggle === 'find_in_apps') routeUtterance('What is this window for, and where is the most useful button on it?', 'typed');
     else if (struggle === 'remember' && IS_MAC && !macSpeechReady()) flash('Click me and type "remember that" and anything. Like: remember that my exam is Friday.', 8000);
-    else if (struggle === 'remember' && IS_MAC) flash('Hold ' + TalkKey.words(ptt.accelerator, true) + ', say "remember that" and anything, and let go. Like: remember that my exam is Friday.', 8000);
+    else if (struggle === 'remember' && IS_MAC) flash((pttOnce() ? 'Press ' : 'Hold ') + TalkKey.words(ptt.accelerator, true) + ', say "remember that" and anything, and ' + (pttOnce() ? 'press again.' : 'let go.') + ' Like: remember that my exam is Friday.', 8000);
     else if (struggle === 'remember') flash('Hold ' + String(keys).replace(/\+/g, ' and ') + ' and say "remember that" and anything. Like: remember that my exam is Friday.', 8000);
   }, 700);
 }
@@ -6725,7 +6734,7 @@ async function routeUtterance(text, source, heard, uttId, assignmentAlreadyCheck
       // blocked command): say so instead of silence (live 2026-11-04 06:42:03Z,
       // "reflex: fired 0" and no message at all). Words held for what comes
       // next, an answer to an offer, and the open room mic stay quiet.
-      if (!out.fired && !out.down && !out.held && !out.offer && !openMicSource(source)) flash(NOT_CAUGHT_LINE, 3500);
+      if (!out.fired && !out.down && !out.held && !out.offer && !openMicSource(source)) flash(pttOnce() ? 'I did not catch that. Press the talk key and say it again?' : NOT_CAUGHT_LINE, 3500);
       restoreKnotState();
       return;
     }
