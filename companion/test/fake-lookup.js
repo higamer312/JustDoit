@@ -12,6 +12,8 @@ if (args[0] === 'exec') {
   let body = '';
   process.stdin.on('data', (d) => { body += d; }).on('end', () => {
     log({ asked: body });
+    // A plan that no longer takes this model says so before anything else.
+    if ((how.refuses || []).includes(args[args.indexOf('-m') + 1])) { say({ type: 'turn.failed', error: { message: "The 'x' model is not supported when using Codex with a ChatGPT account." } }); return; }
     for (const item of how.steps || []) say({ type: 'item.completed', item });
     if (!how.hang) say({ type: 'turn.completed' });
   });

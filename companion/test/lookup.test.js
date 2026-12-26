@@ -11,7 +11,7 @@ const { spawn } = require('node:child_process');
 const { createClaudePlan } = require('../../src/plans/claude');
 const { createCodexPlan } = require('../../src/plans/codex');
 const { createOpenCodePlan } = require('../../src/plans/opencode');
-const { createGate, readReport, siteOf, codexArgs, claudeArgs, codexVersionOk } = require('../../src/plans/lookup');
+const { createGate, readReport, siteOf, codexArgs, claudeArgs, codexVersionOk, writeCatalog, CODEX_MODELS } = require('../../src/plans/lookup');
 const { completeWithLookup, cleanQuery, holder, plain } = require('../src/lookup');
 const { ReplyStream } = require('../src/guide/reply-stream');
 const { LOCKED_ARGS } = require('../../src/claude-pool');
@@ -67,9 +67,25 @@ test('codex: a search answers; a try at anything else, an unchecked version, or 
     [{ steps: [words] }, 'lookup_failed'], [{ version: '0.181.0', steps: [search, words] }, 'lookup_unchecked']]) {
     assert.equal((await rig(createCodexPlan, fake).plan.lookup('moon')).error, error);
   }
-  const a = codexArgs('/x').join(' ');
-  for (const part of ['--ignore-user-config', '--ephemeral', '-s read-only', 'approval_policy="never"', 'web_search="cached"', '--disable shell_tool', '--disable unified_exec', '--disable apps', '--disable multi_agent', '-m gpt-5.5']) assert.ok(a.includes(part), part);
+  const a = codexArgs('/x', { catalog: '/m.json' }).join(' ');
+  for (const part of ['--ignore-user-config', '--ephemeral', '-s read-only', 'approval_policy="never"', 'web_search="cached"', '--disable shell_tool', '--disable unified_exec', '--disable apps', '--disable multi_agent', '-m ' + CODEX_MODELS[0], 'model_catalog_json="/m.json"']) assert.ok(a.includes(part), part);
   assert.equal(codexVersionOk('codex-cli 0.180.7'), true); assert.equal(codexVersionOk('codex-cli 0.18.0'), false); assert.equal(codexVersionOk(null), false);
+});
+
+test('codex: a model the plan refuses gives way to the next, each described without tools, and no file stays', { skip: SKIP }, async () => {
+  const steps = [{ type: 'web_search', query: 'moon' }, { type: 'agent_message', text: 'It is 42.' }];
+  const model = (l) => l.args[l.args.indexOf('-m') + 1], ran = (r) => r.log().filter((l) => l.args && l.args[0] === 'exec');
+  const some = rig(createCodexPlan, { steps, refuses: CODEX_MODELS.slice(0, 1) });
+  assert.equal((await some.plan.lookup('moon')).notes, 'It is 42.');
+  assert.deepEqual(ran(some).map(model), CODEX_MODELS.slice(0, 2));
+  const none = rig(createCodexPlan, { steps, refuses: CODEX_MODELS });
+  assert.equal((await none.plan.lookup('moon')).error, 'lookup_failed');
+  assert.deepEqual(ran(none).map(model), CODEX_MODELS);
+  for (const l of ran(none)) assert.equal(fs.existsSync(JSON.parse(l.args.find((x) => x.startsWith('model_catalog_json=')).split('=')[1])), false, 'the file is gone');
+  const c = writeCatalog('m'), said = JSON.parse(fs.readFileSync(c.file, 'utf8')).models[0];
+  c.remove();
+  for (const k of ['apply_patch_tool_type', 'tool_mode', 'multi_agent_version']) assert.equal(said[k], null, k);
+  assert.equal(said.shell_type, 'disabled'); assert.deepEqual(said.experimental_supported_tools, []);
 });
 
 test('Stop ends a lookup at once and leaves nothing running', { skip: SKIP }, async () => {
