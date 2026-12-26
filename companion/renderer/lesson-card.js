@@ -264,7 +264,7 @@
       place();
       // The newest step is what they asked for: it is in view, however many are above it.
       const now = body.querySelector('.lc-say');
-      if (!again || !now) body.scrollTop = 0;
+      if (!again || !now || v.steps) body.scrollTop = 0;   // a worked step starts with its drawing
       else { body.scrollTop = top; if (body.scrollHeight > body.clientHeight) body.scrollTop = Math.max(0, now.offsetTop - 56); }
       const back = held && body.querySelector('[data-id="' + held + '"]:not(:disabled)');
       if (back) back.focus(); else if (inBody) { const first = body.querySelector('button:not(:disabled)'); if (first) first.focus(); }

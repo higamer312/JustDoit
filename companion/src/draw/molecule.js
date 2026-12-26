@@ -25,14 +25,18 @@ const turn = (piece, ang) => { const c = Math.cos(ang), s = Math.sin(ang); retur
 const extent = (piece) => { const v = [...piece.pos.values()], xs = v.map((p) => p[0]), ys = v.map((p) => p[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
 
 // ---- what is written at an atom ------------------------------------------------------
-function writer(mol, set) {
+// Skeletal drawings: carbons are corners. When everything in the picture is small, every CH3
+// is written out, as a textbook would, and the same way on both sides of the arrow.
+const SMALL = 5;
+const heaviest = (mol) => Math.max(...pieces(mol).map((p) => p.atoms.filter((i) => mol.atoms[i].el !== 'H').length));
+function writer(mol, set, spelt) {
+  // CH3O- and CH3MgBr keep their CH3 even beside a big molecule: a bare line would say too little.
+  const tiny = set.atoms.filter((i) => mol.atoms[i].el !== 'H').length <= 3;
   const near = mol.atoms.map(() => []);
   mol.bonds.forEach((b, i) => { near[b.a].push([b.b, i]); near[b.b].push([b.a, i]); });
-  const heavy = set.atoms.filter((i) => mol.atoms[i].el !== 'H').length;
   return { near, label(i, pos) {
     const a = mol.atoms[i], n = near[i];
-    // Skeletal: carbons are corners. A small molecule keeps its CH3 written out, as a textbook would.
-    const plain = a.el === 'C' && !a.charge && !a.radical && !a.isotope && n.length > 0 && !(n.length === 1 && heavy <= 4);
+    const plain = a.el === 'C' && !a.charge && !a.radical && !a.isotope && n.length > 0 && !(n.length === 1 && (spelt || (tiny && a.h === 3)));
     if (plain) return null;
     const dir = n.reduce((s, [j]) => add(s, unit(sub(pos.get(j), pos.get(i)))), [0, 0]);
     const h = a.h ? [{ t: 'H' }].concat(a.h > 1 ? [{ t: String(a.h), k: 'sub' }] : []) : [];
@@ -70,7 +74,7 @@ function ringCentres(mol, pos) {
 
 // One set of pieces in place -> ink. Returns where everything ended up, for the arrows.
 function ink(s, mol, set, o = {}) {
-  const pos = set.pos, W = writer(mol, set), labels = new Map(), rings = ringCentres(mol, pos);
+  const pos = set.pos, W = writer(mol, set, o.spelt), labels = new Map(), rings = ringCentres(mol, pos);
   for (const i of set.atoms) { const l = W.label(i, pos); if (l) labels.set(i, l); }
   // A bond stops short of the letters at its end.
   const stop = (i, toward) => {
@@ -185,7 +189,7 @@ const quad = (a, c, b, t) => [(1 - t) * (1 - t) * a[0] + 2 * t * (1 - t) * c[0] 
 // ---- a row of molecules -------------------------------------------------------------------
 // arrows decide the order and the turn: what gives electrons stands beside what takes them,
 // facing it, with the leaving group on the far side.
-function row(mol, { arrows = [], marks = [], like = null, stereo = false, dots = null, ringed = null } = {}) {
+function row(mol, { arrows = [], marks = [], like = null, stereo = false, dots = null, ringed = null, spelt = heaviest(mol) <= SMALL } = {}) {
   const byMap = new Map(); mol.atoms.forEach((a, i) => { if (a.map) byMap.set(a.map, i); });
   let sets = pieces(mol);
   const of = (m) => sets.findIndex((p) => p.atoms.includes(byMap.get(m)));
@@ -231,7 +235,7 @@ function row(mol, { arrows = [], marks = [], like = null, stereo = false, dots =
   const all = new Scene(), merged = { labels: new Map(), lone: new Map(), pos: new Map() }, halo = new Set(marks.map((m) => byMap.get(m.atom)));
   let x = 0;
   drawn.forEach((d, i) => {
-    d.at = ink(d.s, mol, d.set, { halo, dots });
+    d.at = ink(d.s, mol, d.set, { halo, dots, spelt });
     const b = d.s.bounds();
     const link = i ? links.find(([, , f, t]) => (merged.pos.has(f) && d.set.pos.has(t)) || (merged.pos.has(t) && d.set.pos.has(f))) : null;
     let dy = -(b[1] + b[3]) / 2;
@@ -279,12 +283,13 @@ function reaction(spec, layout) {
   const used = new Set(arrows.flatMap((a) => [end(a.from), end(a.to)].filter(Boolean).flatMap((e) => [e.a, e.b])));
   // Halogens carry three pairs each: drawn only where they matter.
   const dots = (mol) => (arrows.length ? (i) => mol.atoms[i].el !== 'C' && (!HALOGEN.has(mol.atoms[i].el) || used.has(mol.atoms[i].map) || mol.atoms[i].charge) || used.has(mol.atoms[i].map) : null);
+  const spelt = Math.max(heaviest(from), to ? heaviest(to) : 0) <= SMALL;
   const ringed = to && new Map(to.atoms.filter((x) => x.map).map((x) => [x.map, [x.x * BOND, -x.y * BOND]]));
-  const a = row(from, { arrows, ringed, marks: spec.marks, dots: dots(from) });
+  const a = row(from, { arrows, spelt, ringed, marks: spec.marks, dots: dots(from) });
   if (!a) return null;
   if (!to) return a.s;
   const like = new Map([...a.byMap].map(([m, i]) => [m, a.pos.get(i)]));
-  const b = row(to, { like, dots: dots(to), stereo: spec.stereo });
+  const b = row(to, { like, spelt, dots: dots(to), stereo: spec.stereo });
   if (!b) return null;
   const s = new Scene(), A = a.s.bounds(), B = b.s.bounds(), h = (x) => (x[1] + x[3]) / 2, wa = A[2] - A[0], wb = B[2] - B[0];
   const over = spec.over ? new Scene().text([0, 0], reagentRuns(spec.over), { size: 14, ink: 'quiet' }) : null, under = spec.under ? new Scene().text([0, 0], reagentRuns(spec.under), { size: 14, ink: 'quiet' }) : null;

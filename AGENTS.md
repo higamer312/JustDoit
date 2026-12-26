@@ -56,3 +56,14 @@
   more, and after that the card says it is not sure. To try it with a real AI plan:
   `node companion/test/chem-problems/run.js --yes`, 12 to 24 asks on that plan.
 - Homework mode (`companion/src/guide/assignment.js`) only notices the next problem and hands it to the tutor.
+
+## Pip's drawings
+
+- The model never sends a picture. It sends a small description (`companion/src/draw/spec.js`: `drawText()` is what it is told, `readDraw()`
+  reads it back) and code draws it: `molecule.js`, `organic.js` (Newman, chair, energy), `graph.js` with its own formula reader `expr.js`,
+  `diagram.js`. They all make a scene (`scene.js`): plain lines, dots and words. `companion/renderer/drawing.js` turns that into SVG.
+- `drawIt()` in `companion/src/draw/index.js` is the one door. Chemistry is checked first (`companion/src/chem/`): a structure that cannot exist, or
+  arrows that do not give the next structure, is never drawn. Anything code can work out (R/S, axial, a point on a curve) is not taken from the model.
+- `example.js` is the tutor plus worked examples ("draw ...", "graph ...", "show me an example of ...", told apart in `words.js`). `on-card.js` swaps
+  a view's `{ type: 'drawing', draw }` for its shapes on the way to the window.
+- A new kind needs: its line in `drawText()`, its reader in `spec.js`, its drawing, a colour for any new ink, and a case in `companion/test/draw.test.js`.
