@@ -3476,7 +3476,7 @@
   document.body.appendChild(notchPanelEl);
   const npAsk = notchPanelEl.querySelector('.np-ask'), npRows = notchPanelEl.querySelector('.np-rows');
   const npTasks = notchPanelEl.querySelector('.np-tasks'), npFoot = notchPanelEl.querySelector('.np-foot');
-  let notchPanelOpen = false, notchList = null, notchKey = 'Alt+Shift+Space';
+  let notchPanelOpen = false, notchList = null, notchKey = 'Control+Shift+Space';
   if (nus.settingsGet) nus.settingsGet().then((s) => { if (s && s._ptt) notchKey = s._ptt; }).catch(() => {});
   nus.on('settings:changed', (s) => { if (s && s._ptt) notchKey = s._ptt; });
   function npLine(cls, text) { const n = document.createElement('div'); n.className = cls; n.textContent = text; return n; }

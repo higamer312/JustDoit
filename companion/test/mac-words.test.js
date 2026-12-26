@@ -98,7 +98,7 @@ test('runMacHello: a refused Automation prompt skips quietly; Esc and the time l
 const MW = require('../renderer/mac-words.js');
 test('the main process loads the same list, and its text pass knows the Mac keys and places', () => {
   const cases = [
-    ['Press Ctrl+Shift+Space to bring it back, or use the tray icon.', 'Press Control+Shift+Space to bring it back, or use the Just Click icon in the menu bar.'],
+    ['Press Ctrl+Shift+Space to bring it back, or use the tray icon.', 'Press Control+Shift+P to bring it back, or use the Just Click icon in the menu bar.'],
     ['The tray icon opens it any time.', 'The Just Click icon in the menu bar opens it any time.'],
     ['Change this from the tray or on the dashboard.', 'Change this from the Just Click icon in the menu bar or on the dashboard.'],
     ['Hold Ctrl+Alt+Space to talk.', 'Hold Control+Option+Space to talk.'],
