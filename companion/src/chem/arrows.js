@@ -110,9 +110,28 @@ function push(before, arrows) {
   return { ok: true, why: '', graph: g, turned, loose: [...new Set(loose)] };
 }
 
+// "b:4-5" to "a:6" is how people draw it, and it leaves open whether atom 4 or 5 makes the
+// bond. Every reading of such arrows, as lists that say it.
+function readings(arrows, g) {
+  let all = [[]];
+  for (const arrow of Array.isArray(arrows) ? arrows.slice(0, MAX_ARROWS) : []) {
+    const b = /^\s*b:(\d+)-(\d+)\s*$/.exec(String((arrow && arrow.from) || '')), a = /^\s*a:(\d+)\s*$/.exec(String((arrow && arrow.to) || ''));
+    const open = b && a && a[1] !== b[1] && a[1] !== b[2] && byMap(g, Number(a[1])) >= 0;
+    const ways = open ? [b[1], b[2]].map((x) => ({ ...arrow, to: 'b:' + x + '-' + a[1] })) : [arrow];
+    all = all.flatMap((list) => ways.map((w) => [...list, w])).slice(0, 16);
+  }
+  return all;
+}
+
 // Do the arrows on `from` give `to`? to may leave out what is not followed (the leaving
 // group, a counterion). -> { ok, why, gives, turned, product }
 function checkStep(kit, step) {
+  const from0 = kit.read(step && step.from), ways = from0.ok ? readings(step.arrows, from0.graph) : [step && step.arrows];
+  const tried = ways.map((arrows) => checkArrows(kit, { ...step, arrows }));
+  // None holds: the reason that says most is a wrong product, not an atom that is too full.
+  return tried.find((r) => r.ok) || tried.find((r) => r.gives) || tried[0];
+}
+function checkArrows(kit, step) {
   const from = kit.read(step && step.from), to = kit.read(step && step.to);
   if (!from.ok) return { ok: false, why: 'the starting structure is not possible: ' + from.why };
   if (!to.ok) return { ok: false, why: 'the structure after the arrows is not possible: ' + to.why };

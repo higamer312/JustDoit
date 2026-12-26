@@ -8,6 +8,7 @@ const { readChem, checkChem, showsAnswer } = require('../src/chem/check');
 const { parseLesson, systemFor } = require('../src/tutor/request');
 const { Tutor } = require('../src/tutor/session');
 const { mathParts, proseParts } = require('../renderer/lesson-card');
+const realReplies = require('./chem-problems/real-replies-1.json');
 const { mark } = require('./chem-problems/run');
 const problems = require('./chem-problems/problems');
 
@@ -93,9 +94,10 @@ test('the claims in a reply are held against the structures', async () => {
 // ---- in the tutor --------------------------------------------------------------------
 const lesson = (o = {}) => ({
   found: true, same: false, label: 'Problem 1', problem: 'Draw the major product of (R)-2-bromopentane with NaCN in DMSO', answer: '(S)-2-methylpentanenitrile', check: '',
+  confidence: 0.9,
   chem: { structures: [{ name: '(R)-2-bromopentane', role: 'given', smiles: 'C[C@@H](Br)CCC' }, { name: '(S)-2-methylpentanenitrile', role: 'answer', smiles: 'C[C@H](C#N)CCC' }], claims: [], mechanism: [{ from: '[CH3:1][C@@H:2]([Br:3])[CH2:4][CH2:5][CH3:6].[C-:7]#[N:8]', arrows: arrows('lp:7 a:2', 'b:2-3 a:3'), to: 'C[C@H](C#N)CCC.[Br-]' }] },
   lines: [], verdict: 'none', nudge: { say: 'Cyanide is a strong nucleophile and a weak base. What does that favour?', simple: '', math: [] },
-  steps: [{ title: 'Pathway', say: 'Decide which pathway a secondary carbon takes here.', math: [], work: ['SN2: CH3CH2CH2CHBrCH3 + CN^-'] }, { title: 'Shape', say: 'Think about which side the cyanide comes from. That gives (S)-2-methylpentanenitrile.', math: [], work: ['(S)-2-methylpentanenitrile'] }], confidence: 0.9, ...o,
+  steps: [{ title: 'Pathway', say: 'Decide which pathway a secondary carbon takes here.', math: [], work: ['SN2: CH3CH2CH2CHBrCH3 + CN^-'] }, { title: 'Shape', say: 'Think about which side the cyanide comes from. That gives (S)-2-methylpentanenitrile.', math: [], work: ['(S)-2-methylpentanenitrile'] }], ...o,
 });
 const wrongHand = () => { const l = lesson(); l.chem.structures[1].smiles = 'C[C@@H](C#N)CCC'; l.chem.mechanism[0].to = 'C[C@@H](C#N)CCC.[Br-]'; return l; };
 function rig(replies) {
@@ -207,4 +209,48 @@ test('the practice problems: every key is a possible structure, and the marking 
   const sn2 = problems.find((p) => p.id === 'sn2'), read = (l) => parseLesson(JSON.stringify(l)).lesson;
   assert.equal((await mark(sn2, read(lesson()))).right, true);
   assert.equal((await mark(sn2, read(wrongHand()))).right, false);
+});
+
+// Five answers from a real AI plan, 2026-12-26. It wrote good chemistry in its own way, and
+// three of the five were called unsure for the way they were written.
+test('real answers: the ways a model writes structures and arrows are understood', async () => {
+  const kit = await load();
+  for (const r of realReplies) {
+    const c = await checkChem(readChem(r.chem), { verdict: r.verdict });
+    assert.deepEqual(c.problems, [], r.id);
+    const m = await mark(problems.find((p) => p.id === r.id), { ...r, chem: readChem(r.chem) });
+    // sn2 counted one carbon too many off the picture, and retention gave no answer structure: those are its own misses.
+    assert.equal(m.right, !['sn2', 'retention'].includes(r.id), r.id + ' ' + m.why);
+  }
+  // Generous with how it is written, not with what it says.
+  assert.match(kit.read('[CH3:1][C:2]([CH3:3])([CH3:4])([CH3:5])[H:6]').why, /5 bonds/);
+  const markov = { from: '[CH3:1][CH:2]=[CH2:3].[H:4][Br:5]', arrows: arrows('b:2-3 a:4', 'b:4-5 a:5') };
+  assert.equal(checkStep(kit, { ...markov, to: 'C[CH+]C.[Br-]' }).ok, true);
+  assert.equal(checkStep(kit, { ...markov, to: 'CC(Br)C' }).ok, false);
+  const flat = { name: 'P', role: 'answer', smiles: 'CC(O)C(Cl)C' };
+  assert.deepEqual((await checkChem(readChem({ structures: [{ ...flat, smiles: 'CC(O)CC' }], claims: [{ about: 'P', what: 'stereo', is: 'R' }] }))).answers.map((a) => names(kit, a.smiles)), ['R']);
+  assert.match((await checkChem(readChem({ structures: [flat], claims: [{ about: 'P', what: 'stereo', is: '2R,3S' }] }))).problems[0], /without its stereochemistry/, 'two compounds fit those letters');
+});
+
+const slowly = (l) => async (r) => { const s = JSON.stringify(l), at = s.indexOf('"steps"') + 60; r.onDelta(s.slice(0, at)); await new Promise((d) => setTimeout(d, 60)); r.onDelta(s.slice(at)); return s; };
+test('chemistry that holds shows its first hint while the rest is still being written', async () => {
+  const shown = async (l, how) => {
+    const r = rig([]); let during = null;
+    const answer = slowly(l);
+    r.t.d.complete = async (q) => { r.calls.push(q); const p = answer(q); setTimeout(() => { during = during || JSON.parse(JSON.stringify(r.t.view())); }, 45); return p; };
+    await how(r.t);
+    return { during, after: r.t.view(), r };
+  };
+  const help = await shown(lesson(), (t) => t.help());
+  assert.match(JSON.stringify(help.during.body), /strong nucleophile/);
+  assert.equal(help.r.calls.length, 1);
+  assert.match(JSON.stringify(help.after.body), /strong nucleophile/);
+  const mine = lesson({ verdict: 'mistake', lines: [{ text: 'my product', ok: 'no', why: 'look at the side it comes from' }] });
+  const check = await shown(mine, (t) => t.check());
+  assert.equal(check.during.phase, 'checked');
+  assert.equal(check.during.lines[0].word, 'Look here');
+  assert.equal(check.after.phase, 'checked');
+  // One that does not hold shows nothing early.
+  const bad = await shown(wrongHand(), (t) => t.help());
+  assert.equal(bad.during.phase, 'reading');
 });

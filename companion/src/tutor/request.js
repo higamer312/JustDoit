@@ -30,10 +30,10 @@ const FIELDS = [
   ' "verdict": "none" or "right" or "mistake" or "done" or "unsure",',
   ' "good": "<one short sentence about how their work stands>",',
   ' "ask": {"question": "<only when unsure: what you cannot read>", "options": ["<short reading>", "<other short reading>"]},',
+  ' "confidence": <0 to 1, that the answer and what you say about their work are right>,',
   ' "nudge": {"say": "<the nudge>", "simple": "<the same nudge in simpler words>", "math": ["<the line or formula to look at, if one helps>"]},',
   ' "example": "<only when told to teach on a different example, else empty>",',
-  ' "steps": [{"title": "<2 to 5 words>", "say": "<what to do in this step and why>", "simple": "<the same in simpler words>", "math": ["<the general formula or setup to use, if one helps>"], "work": ["<the working of this step, one line each>"]}],',
-  ' "confidence": 0 to 1}',
+  ' "steps": [{"title": "<2 to 5 words>", "say": "<what to do in this step and why>", "simple": "<the same in simpler words>", "math": ["<the general formula or setup to use, if one helps>"], "work": ["<the working of this step, one line each>"]}]}',
 ];
 
 const RULES_TEXT = [

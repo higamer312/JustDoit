@@ -101,6 +101,18 @@ function make(R) {
     return 'its atoms and bonds do not add up';
   }
 
+  // "[CH:3]([H:8])": the hydrogen written as its own atom is often counted in the CH as
+  // well. Where that is the only thing wrong, it is counted once. -> true when mended.
+  function countOnce(g) {
+    let mended = false;
+    g.atoms.forEach((a, i) => {
+      const most = { 6: 4 - Math.abs(a.chg), 7: 3 + a.chg, 8: 2 + a.chg }[a.z], over = bondSum(g, i) - most;
+      const own = neighbours(g, i).filter((k) => g.atoms[k].z === 1).length;
+      if (over > 0 && own >= over && a.h >= over) { a.h -= over; mended = true; }
+    });
+    return mended;
+  }
+
   // SMILES -> { ok, why, graph }. The bonds are the ones written, so a mechanism's arrows find them.
   function read(smiles) {
     const s = String(smiles || '').trim();
@@ -110,7 +122,7 @@ function make(R) {
     if (!written) return { ok: false, why: 'the SMILES cannot be read' };
     if (written.atoms.length !== numbers.length || written.atoms.some((a) => !a.z)) return { ok: false, why: 'the SMILES has atoms I do not know' };
     if (written.atoms.length > MAX_ATOMS) return { ok: false, why: 'it is too big to check' };
-    const clean = using(open(s, { removeHs: false }), (m) => toGraph(m, numbers));
+    const clean = using(open(s, { removeHs: false }), (m) => toGraph(m, numbers)) || (countOnce(written) ? using(open(toJson(written), { removeHs: false }), (m) => toGraph(m, numbers)) : null);
     if (!clean) return { ok: false, why: whyNot(written) };
     const seen = new Set();
     for (const a of written.atoms) if (a.map) { if (seen.has(a.map)) return { ok: false, why: 'two atoms have the number ' + a.map }; seen.add(a.map); }
@@ -142,6 +154,23 @@ function make(R) {
       const t = JSON.parse(m.get_stereo_tags());
       return (t.CIP_atoms || []).filter((x) => /\?/.test(x[1])).length + (t.CIP_bonds || []).filter((x) => /\?/.test(x[2])).length;
     }) || 0;
+  }
+
+  // A structure drawn without its stereochemistry, but called "S" or "(2R,3S)": the one
+  // compound those letters fit, or null when they fit none or more than one.
+  function named(g, want) {
+    const spots = using(open(toJson(g), { removeHs: false }), (m) => {
+      const t = JSON.parse(m.get_stereo_tags());
+      return (t.CIP_atoms || []).filter((x) => /\?/.test(x[1])).map(([i]) => i);
+    }) || [];
+    if (!spots.length || spots.length > 5) return null;
+    const key = want.slice().sort().join(), fits = new Map();
+    for (let n = 0; n < 2 ** spots.length; n++) {
+      const t = clone(g);
+      spots.forEach((i, k) => { t.atoms[i].stereo = (n >> k) & 1 ? 'cw' : 'ccw'; });
+      if (stereo(t).map((x) => x.is).sort().join() === key) fits.set(canon(t), t);
+    }
+    return fits.size === 1 ? [...fits.values()][0] : null;
   }
 
   function facts(g) {
@@ -189,7 +218,7 @@ function make(R) {
     return { ok: true, why: '', atoms, bonds };
   }
 
-  return { version: R.version(), read, canon, smilesOf, mirror, stereo, openStereo, facts, relation, layout };
+  return { version: R.version(), read, canon, smilesOf, mirror, stereo, openStereo, named, facts, relation, layout };
 }
 
 let loading = null;

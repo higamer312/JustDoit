@@ -21,6 +21,7 @@ function readChem(raw) {
   return structures.length || mechanism.length ? { structures, claims, mechanism } : null;
 }
 
+const key = (n) => n.toLowerCase().replace(/[^a-z0-9]/g, '');
 const plainFormula = (s) => String(s).replace(/[₀-₉]/g, (d) => '₀₁₂₃₄₅₆₇₈₉'.indexOf(d)).replace(/[\s_{}()^]/g, '').replace(/−/g, '-');
 // "(2R,3S)" and "R, S" -> ['R', 'S'].
 const letters = (s) => (String(s).match(/(?<![A-Za-z])\d*[a-z]?(?:[RSEZrs])(?![A-Za-z])/g) || []).map((x) => x.replace(/^\d*[a-z]?(?=[RSEZrs]$)/, '')).sort();
@@ -80,10 +81,15 @@ async function checkChem(chem, { verdict = 'none' } = {}) {
     const seen = asDrawn(r.graph, s.drawn);
     for (const w of seen.why) out.problems.push(name + ': ' + w);
     const facts = kit.facts(seen.graph);
+    // Written flat, but given its R or S in a claim or in its name: that is the structure meant.
+    if (!facts.stereo.length) {
+      const said = chem.claims.filter((c) => /stereo|r\/s|config/.test(c.what) && key(c.about) === key(s.name)).map((c) => c.is)[0] || (/^\(([^)]*)\)-/.exec(s.name) || [])[1];
+      const meant = said ? kit.named(seen.graph, letters(said)) : null;
+      if (meant) { seen.graph = meant; Object.assign(facts, kit.facts(meant)); }
+    }
     all.push({ ...s, name, graph: seen.graph, facts, open: kit.openStereo(seen.graph) });
     out.facts.push(name + ' (' + s.role + '): ' + facts.formula + ', SMILES ' + facts.smiles + ', stereo ' + sayStereo(facts.stereo) + (facts.meso ? ', meso' : '') + ', degrees of unsaturation ' + facts.unsaturation);
   }
-  const key = (n) => n.toLowerCase().replace(/[^a-z0-9]/g, '');
   const find = (n) => all.find((s) => key(s.name) === key(n)) || (all.length === 1 && !n ? all[0] : null);
   for (const c of chem.claims) { out.checked++; const no = checkClaim(kit, c, find); if (no) out.problems.push(no); }
   let last = null;
@@ -97,6 +103,8 @@ async function checkChem(chem, { verdict = 'none' } = {}) {
     last = (kit.canon(kit.read(step.to).graph, { flat: true }) || '').split('.');
   }
   // Their final structure against the answer: the check that catches "right, but drawn another way".
+  // Finished and right, with no other answer written down: theirs is the answer.
+  if (verdict === 'done' && !all.some((s) => s.role === 'answer')) { const mine = all.filter((s) => s.role === 'theirs'); if (mine.length === 1) all.push({ ...mine[0], role: 'answer' }); }
   const answers = all.filter((s) => s.role === 'answer'), theirs = all.filter((s) => s.role === 'theirs');
   if (answers.length && theirs.length) for (const t of theirs) {
     const how = answers.map((a) => kit.relation(t.graph, a.graph)), same = how.includes('the same compound');

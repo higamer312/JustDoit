@@ -18,8 +18,10 @@ async function main() {
     '<div class="mine"><p>My answer:</p>' + (p.work ? draw(p.work.smiles) : '<div style="height:90px"></div>') + '</div>';
   const out = path.join(__dirname, 'shots');
   fs.mkdirSync(out, { recursive: true });
-  const browser = await chromium.launch(), tab = await browser.newPage({ viewport: { width: 1000, height: 640 } });
-  for (const [i, p] of problems.entries()) { await tab.setContent(page(p, i + 1)); await tab.screenshot({ path: path.join(out, p.id + '.png') }); }
+  const browser = await chromium.launch(), tab = await browser.newPage({ viewport: { width: 1000, height: 640 }, deviceScaleFactor: 2 });
+  for (const [i, p] of problems.entries()) { await tab.setContent(page(p, i + 1)); await tab.screenshot({ path: path.join(out, p.id + '.png'), scale: 'css' });
+    // The app sends a second, sharp picture of the problem as well (guide/closer.js).
+    await tab.screenshot({ path: path.join(out, p.id + '-close.png'), clip: { x: 0, y: 80, width: 620, height: Math.min(560, await tab.evaluate(() => document.querySelector('.mine').getBoundingClientRect().bottom) - 60) } }); }
   await browser.close();
 }
 main().catch((e) => { console.error(e); process.exit(1); });

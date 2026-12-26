@@ -61,6 +61,8 @@ function double(g, see) {
 // that makes no sense is reported and leaves that atom as the SMILES had it.
 function asDrawn(graph, notes) {
   const g = clone(graph), why = [];
+  // No numbers in the SMILES: then the notes count its atoms from the left, as people do.
+  if (g.atoms.every((a) => !a.map)) g.atoms.forEach((a, i) => { a.map = i + 1; });
   for (const see of (Array.isArray(notes) ? notes : []).slice(0, 24)) {
     if (!see || typeof see !== 'object') continue;
     const no = see.bond ? double(g, see) : centre(g, see);

@@ -115,23 +115,26 @@ class Tutor {
       const wrong = before && before.lines.find((l) => l.ok === 'no');
       const req = buildLessonRequest({ kind, question, window: front, cursor: cap.cursor, reading: cap.reading, level: s.level, ruleId: rule.id, otherThan: ask.otherThan,
         previous: before ? { label: before.label, problem: before.problem, wrong: wrong ? wrong.text : '' } : null });
-      // The nudge is written before the steps are: it goes on the card while the rest arrives.
-      let raw = '', lookedAt = 0;
+      // What they think of the work, and the nudge, are written before the steps are: they
+      // go on the card while the rest arrives, once any chemistry in them holds.
+      let raw = '', lookedAt = 0, looking = false, over = false;
       const onDelta = (piece) => {
-        if (gen !== this.gen || kind === 'check' || kind === 'auto' || rule.id === 'explain' || ask.want) return;
+        if (gen !== this.gen || kind === 'auto' || rule.id === 'explain' || ask.want) return;
         raw += piece;
-        if (early || this.d.now() - lookedAt < EARLY_MS) return;
+        if (early || looking || this.d.now() - lookedAt < EARLY_MS) return;
         lookedAt = this.d.now();
         const so = parseSoFar(raw);
-        // Chemistry waits for its check: a nudge about a structure that cannot be is worse than a slower one.
-        if (!so || so.found !== true || so.same || so.unread || so.chem || !so.answer || !Array.isArray(so.steps)) return;
+        if (!so || so.found !== true || (so.same && kind !== 'check') || so.unread || !so.answer || !Array.isArray(so.steps)) return;
+        if (kind === 'check' && typeof so.confidence !== 'number') return;
         const lesson = readLesson(so);
-        if (!lesson || !lesson.nudge.say || lesson.verdict === 'done') return;
-        early = true;
-        this.put(lesson, 'lesson', true);
-        this.speak();
+        if (!lesson || !lesson.nudge.say || lesson.verdict === 'done' || (kind === 'check' && lesson.verdict === 'none')) return;
+        const up = () => { early = true; if (kind === 'check') this.judged(lesson, cap, true); else this.put(lesson, 'lesson', true); this.speak(); };
+        if (!lesson.chem && !lesson.nudge.draw) { up(); return; }
+        looking = true;
+        this.holds(lesson).then((ok) => { if (ok && !over && gen === this.gen) up(); }).catch((e) => this.d.log('early look: ' + e.message));
       };
       const text = await this.d.complete({ ...req, image: cap.dataUrl, closeUp: cap.closeUp, signal, onDelta });
+      over = true;
       if (gen !== this.gen) return false;
       const r = parseLesson(text);
       rec.outcome = r.ok ? 'ok' : r.reason;
@@ -150,6 +153,21 @@ class Tutor {
       if (gen === this.gen) { this.ctl = null; this.partial = false; if (this.busy) { this.busy = ''; if (this.open) this.show(); } }
       try { this.d.record(rec); } catch (_) { /* a log never breaks a lesson */ }
     }
+  }
+
+  // Fit to show before the rest has come? Chemistry that does not hold waits for its second look.
+  async holds(lesson) {
+    const found = lesson.chem ? await this.d.checkChem(lesson.chem, { verdict: lesson.verdict }) : null;
+    if (found && !found.ok) return false;
+    await this.fit(lesson, found);
+    return true;
+  }
+  // What a check found, on the card.
+  judged(lesson, cap, partial = false) {
+    if ((lesson.verdict === 'done' || lesson.verdict === 'right') && lesson.confidence < SURE) lesson.verdict = 'unsure';
+    this.put(lesson, 'checked', partial);
+    const wrong = lesson.lines.find((l) => l.ok === 'no');
+    if (wrong) Promise.resolve().then(() => this.d.mark(wrong.text, cap)).catch((e) => this.d.log('mark: ' + e.message));
   }
 
   // Chemistry is worked out again by code before anyone sees it. If it does not hold,
@@ -228,19 +246,16 @@ class Tutor {
       if (kind === 'next') { this.fail('I only see the problem we just did.', 'Go to the next one, then try again.'); return false; }
     }
     if (lesson.same && !lesson.steps.length && lesson.verdict !== 'done') { this.fail('I could not work this one out.', 'Scroll so the whole problem shows, then try again.'); return false; }
-    if (kind === 'check') {
-      const unsure = (lesson.verdict === 'done' || lesson.verdict === 'right') && lesson.confidence < SURE;
-      if (unsure) lesson.verdict = 'unsure';
-      this.put(lesson, lesson.verdict === 'none' ? 'lesson' : 'checked');
-      if (lesson.verdict === 'none') this.note = { text: 'I do not see any work of yours yet, so here is a nudge to start.' };
-      const wrong = lesson.lines.find((l) => l.ok === 'no');
-      if (wrong) Promise.resolve().then(() => this.d.mark(wrong.text, cap)).catch((e) => this.d.log('mark: ' + e.message));
-    } else if (early) {
-      // The nudge is already up, and may already be read: only the rest is added.
-      this.lesson = Object.assign(lesson, { nudge: this.lesson.nudge });
+    if (early) {
+      // It is already up, and may already be read: only the rest is added.
+      const { nudge, lines, verdict, good, ask: asks } = this.lesson;
+      this.lesson = Object.assign(lesson, { nudge }, kind === 'check' ? { lines, verdict, good, ask: asks } : {});
       this.partial = false; this.busy = '';
       this.show();
       return true;
+    }
+    if (kind === 'check') {
+      if (lesson.verdict === 'none') { this.put(lesson, 'lesson'); this.note = { text: 'I do not see any work of yours yet, so here is a nudge to start.' }; } else this.judged(lesson, cap);
     } else this.put(lesson, lesson.verdict === 'done' || !lesson.nudge.say ? 'checked' : 'lesson');
     if (ask.want === 'full' && this.phase === 'lesson') { this.action('full'); return true; }
     this.show();
