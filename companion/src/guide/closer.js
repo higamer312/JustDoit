@@ -30,7 +30,9 @@ function questionsIn(lines, front = { x: 0, y: 0, w: 1, h: 1 }) {
   const inside = lines.filter((l) => holds(front, l.box.x + l.box.w / 2, l.box.y + l.box.h / 2));
   // "(84)/9" in their working, or "2." after a gap in a line, starts nothing.
   const sum = /^\s*\(?\d{1,3}[.)]\s*(?:[/*=^×÷]|[−–+-](?!\d))/, follows = (l) => inside.some((o) => o !== l && Math.abs(o.box.y + o.box.h / 2 - l.box.y - l.box.h / 2) < l.box.h * 0.4 && o.box.x < l.box.x && l.box.x - o.box.x - o.box.w < 0.008);
-  const starts = inside.map((l) => ({ l, n: sum.test(l.text) || follows(l) ? null : problemNumber(l.text) })).filter((s) => s.n != null).map((s) => ({ n: Number(s.n), x: s.l.box.x, y: s.l.box.y, h: s.l.box.h, text: s.l.text }));
+  // "(2) on the yield" or "(2 marks)" at the start of a wrapped line continues the question above.
+  const wrapped = /^\s*\(\d{1,3}\)\s*\p{Ll}/u;
+  const starts = inside.map((l) => ({ l, n: sum.test(l.text) || follows(l) || wrapped.test(l.text) ? null : problemNumber(l.text) })).filter((s) => s.n != null).map((s) => ({ n: Number(s.n), x: s.l.box.x, y: s.l.box.y, h: s.l.box.h, text: s.l.text }));
   const columns = [];
   for (const s of starts.sort((a, b) => a.x - b.x)) {
     const c = columns.find((k) => Math.abs(k.x - s.x) < COLUMN);

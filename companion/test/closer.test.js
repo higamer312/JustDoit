@@ -96,3 +96,21 @@ test('a numbered question starting with a minus or plus is still a question; nor
   const work = [line('1. Solve 3x = 12', 0.1, 0.2), line('2. / 5 = 0.4', 0.1, 0.24), line('3. = 12 / 3', 0.1, 0.26), line('4. Factor x^2 - 9', 0.1, 0.6)];
   assert.deepEqual(C.questionsIn(work, FRONT).map((q) => q.n), [1, 4]);
 });
+
+test('a wrapped line that starts with "(2)" is not a second question 2; normal lists still work', () => {
+  const lines = [line('1. Explain how concentration changes the rate:', 0.1, 0.2), line('(2) on the yield of the reaction.', 0.1, 0.23), line('2. Name the product.', 0.1, 0.4), line('3. Draw the mechanism.', 0.1, 0.6)];
+  const qs = C.questionsIn(lines, FRONT);
+  assert.deepEqual(qs.map((q) => q.n), [1, 2, 3]);
+  assert.equal(qs[1].text, '2. Name the product.');
+  const r = look({ app: { lines }, ask: 'help me with number 2', cursor: { x: 0.2, y: 0.41 } });
+  assert.equal(r.focus.question && r.focus.question.n, 2);
+  assert.equal(r.focus.by, 'named');
+  assert.ok(r.closeUp);
+  assert.doesNotMatch(r.reading, /more than one number 2/i);
+  const cur = look({ app: { lines }, cursor: { x: 0.2, y: 0.23 } });
+  assert.equal(cur.focus.question && cur.focus.question.n, 1);
+  const list = [line('(1) Solve 2x = 8', 0.1, 0.2), line('(2) Solve 3x = 9', 0.1, 0.4)];
+  assert.deepEqual(C.questionsIn(list, FRONT).map((q) => q.n), [1, 2]);
+  const marks = [line('1. Solve 2x = 8 (2 marks)', 0.1, 0.2), line('(2 marks) Show your work.', 0.1, 0.23), line('2. Solve 3x = 9', 0.1, 0.4)];
+  assert.deepEqual(C.questionsIn(marks, FRONT).map((q) => q.n), [1, 2]);
+});
