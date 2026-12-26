@@ -36,6 +36,8 @@ const DEFAULTS = {
   // assist = "What should I do?"; ptt = hold to talk to the Knot.
   // ptt default since 2026-11-02: hold Ctrl and Alt, no third key.
   shortcuts: { assist: 'CommandOrControl+Return', ptt: 'Control+Alt' },
+  // Mac: press the talk key once to start and again to send, instead of holding it.
+  pttOnce: false,
   // Persist transcripts into the desktop app's history. On by default: the
   // transcript is the useful artifact and it is small.
   persistTranscripts: true,

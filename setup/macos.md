@@ -53,6 +53,8 @@ Pip asks for this next. You can also open **Settings**, **What Pip runs on**, at
 ## 5. Try it
 
 Hold **Control+Shift+Space**, ask something about what is on your screen, and let go. Or click Pip and type.
+
+To use other keys, open **Settings**, **Talking with Pip**, and press **Change**. Most combinations work, such as Option and Left Arrow, and so does a function key alone. If the keys already do something on a Mac, Pip tells you. **Press once to talk** lets you press to start and again to send, instead of holding.
 To use other keys, open **Settings**, **Talking with Pip**, press **Change**, and press the new keys.
 
 To ask about one thing, press **Control+Shift+T** and draw a circle around it, or just click it. Then type your question,

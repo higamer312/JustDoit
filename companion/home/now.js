@@ -144,7 +144,7 @@
         const line = mac && state.settings && state.settings.hands === true
           ? 'Press ' + panel.keyLabel(state.accel) + ' and ask for something, like "open TextEdit and write my to-do list".'
           : mac
-          ? 'Hold ' + panel.keyLabel(state.accel) + ', ask something, and let go.'
+          ? (state.once ? 'Press ' : 'Hold ') + panel.keyLabel(state.accel) + ', ask something, and ' + (state.once ? 'press again.' : 'let go.')
           : state.settings && state.settings.hands === true
           ? 'Hold ' + panel.keyLabel(state.accel) + ' and ask for something, like "open Notepad and write my to-do list".'
           : 'Hold ' + panel.keyLabel(state.accel) + ' and ask something. Turn Hands on below and it can click and type for you too.';
@@ -290,7 +290,7 @@
       state.voice = voice;
       state.knot = word;
       state.forced = !!status.captureForcedOff;
-      state.accel = status.ptt && status.ptt.accelerator;
+      state.accel = status.ptt && status.ptt.accelerator; state.once = !!(status.ptt && status.ptt.once);
       state.showKnot = !status.visible;
       state.asks = askRows(sessions, now());
       paint();
@@ -318,7 +318,7 @@
     function onSettings(s) { state.settings = s; paintQuick(); paintNow(); if (typeof s.tasks === 'boolean') refreshTasks().then(() => { paintStrip(); paintNow(); paintProjects(); }).catch(fail); }
     function onVoice(v) { state.voice = v; paintQuick(); }
     function onKnot(w) { state.knot = w; paintPill(); }
-    function onStatus(s) { if (s && s.ptt) state.accel = s.ptt.accelerator; if (s && 'visible' in s) state.showKnot = !s.visible; paintStrip(); }
+    function onStatus(s) { if (s && s.ptt) { state.accel = s.ptt.accelerator; state.once = !!s.ptt.once; } if (s && 'visible' in s) state.showKnot = !s.visible; paintStrip(); }
 
     if (knot) knot(); // the small Knot in the strip
     const pill = $('#d-pill');
