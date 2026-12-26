@@ -23,9 +23,10 @@ const PICTURE = /^data:(image\/[a-z+]+);base64,/i;
 const args = ['serve', '--hostname', '127.0.0.1', '--port', '0'];
 const events = '/api/event';
 const env = (password) => ({ OPENCODE_PASSWORD: password });
-// One company, no sharing, no self-update, and no servers of anyone's.
+// One company, no sharing, no self-update, no servers of anyone's, and no copies kept of files
+// (snapshots: it took the git project round its empty folder for its own, Mac test 2026-12-26).
 function config(provider, allowed) {
-  return { share: 'disabled', update: 'disable', model: provider + '/' + allowed[0], permissions: ASK,
+  return { share: 'disabled', update: 'disable', snapshots: false, model: provider + '/' + allowed[0], permissions: ASK,
     policies: [{ action: 'provider.use', resource: '*', effect: 'deny' }, { action: 'provider.use', resource: provider, effect: 'allow' }, { action: 'mcp.use', resource: '*', effect: 'deny' }] };
 }
 
