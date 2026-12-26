@@ -321,7 +321,7 @@ function card(step, info = {}) {
 // (2026-12-01): a Restart offered right after Allow, before the switch was on, went round in a loop.
 // While a switch is still off after Allow, its button opens System Settings again. Still off after a
 // restart, it says so and Try again starts it fresh (companion/index.js macScreenReset).
-// The third row, Accessibility, is what lets Pip click and type. It is optional: the card says so, and
+// The third row, Accessibility, is what lets Pip click and type, and read the front app's own words (ax.words). It is optional: the card says so, and
 // Continue lights without it. A build with no click helper leaves the row out.
 // Each row has the steps macOS makes a person take. They show on one row at a time: the one whose Allow
 // was pressed last and is still off.
@@ -330,7 +330,7 @@ const PERMS = [
     steps: ['In the list that opened, find Just Click and turn its switch on.', 'Your Mac then shows a box. Press Quit & Reopen, and I come right back here.'] },
   { id: 'microphone', label: 'Microphone', why: 'So you can talk instead of type. Listens only when you press the talk keys.',
     steps: ['In the list that opened, find Just Click and turn its switch on.'] },
-  { id: 'accessibility', label: 'Accessibility', why: 'Optional. So Pip can click and type when you say yes.', optional: true,
+  { id: 'accessibility', label: 'Accessibility', why: 'Optional. So Pip can read the words in the app you ask about, and click and type when you say yes.', optional: true,
     steps: ['In the list that opened, find Just Click and turn its switch on. macOS may ask for your Mac password.', 'Come back here. This card says when it works.'] },
 ];
 const PERMS_SPOKEN = 'Your Mac asks you to allow each of these. I only look when you ask me to.';

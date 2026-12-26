@@ -26,7 +26,7 @@ When Just Click first opens, Pip shows the first three on one card, with the ste
 |---|---|---|
 | Screen & System Audio Recording | Seeing what you ask about | Pip answers without seeing your screen |
 | Microphone | Hearing your question when you press the talk key | You can still type |
-| Accessibility | Clicking and typing, only when you ask Pip to do something for you | Pip still answers and points |
+| Accessibility | Reading the words in the app you ask about, and clicking and typing when you ask Pip to do something for you | Pip still answers and points, from the picture of your screen |
 | Automation (TextEdit) | The short hello on the first start | The hello is skipped |
 
 The card also tries each one and says **Works** when it does. For the microphone, press **Test it** and say something.

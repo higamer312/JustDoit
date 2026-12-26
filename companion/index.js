@@ -4156,7 +4156,7 @@ function companionGuideContext(llm) {
     const notes = notesFor(said || (guide && guide.session && guide.session.task) || '');
     if (notes && turns.length) turns[turns.length - 1] = { ...turns[turns.length - 1], text: notes + '\n\n' + turns[turns.length - 1].text };
     const { lookup, ...asked } = { ...params, turns, system: guideSystemPrompt(params.system) };
-    // With the person's own files or notes in the prompt nothing is searched: their words could end up in the search.
+    // With the person's added files or notes folder in the prompt nothing is searched: their words could end up in the search. Saved details do go with a question that may search; lookupPrivateWords() and cleanQuery guard those.
     if (!lookup || reference || !(await lookupsOn())) return llm.complete(asked);
     return completeWithLookup({ complete: llm.complete, params: asked, lookup: (q, signal) => hooks.desktopLookup(q, { signal }), stopped: llm.stopped, privateWords: lookupPrivateWords(),
       // The words that leave this computer are on the screen while they do.

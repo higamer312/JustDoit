@@ -19,7 +19,7 @@ Pip shows a card with these. Press **Allow** on each one and turn on Just Click 
 |---|---|---|
 | Screen & System Audio Recording | Seeing what you ask about | Pip answers without seeing your screen |
 | Microphone | Hearing your question while you use the talk key | You can still type |
-| Accessibility | Clicking and typing, only when you ask Pip to | Pip still answers and points |
+| Accessibility | Reading the words in the app you ask about, and clicking and typing when you ask Pip to | Pip still answers and points |
 
 ## Pick a voice
 
