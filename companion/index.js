@@ -152,8 +152,8 @@ const RESERVED_SHORTCUTS = new Set([
   'commandorcontrol+h',
   'commandorcontrol+shift+x',
   'commandorcontrol+shift+space',
-  // The same three on a Mac, where they are Control (registerShortcuts).
-  'control+shift+x', 'control+shift+space', 'control+shift+t',
+  // The same three on a Mac, where they are Control (registerShortcuts), and show or hide ends in P.
+  'control+shift+x', 'control+shift+p', 'control+shift+t',
   'commandorcontrol+shift+t',
   'commandorcontrol+alt+space'
 ]);
@@ -2476,7 +2476,7 @@ function updateTrayMenu() {
     { label: 'Restart Just Click', click: () => hooks.restartApp() },
     { label: 'Quit Just Click', click: () => app.quit() },
   ]));
-  tray.setToolTip(`Just Click, ${visible ? 'on screen' : 'hidden'}${trayStreakWords(', ', '')}, ${captureHidden() ? 'hidden from' : 'visible in'} screen shares (${HOTKEY_MOD}+Shift+Space)`);
+  tray.setToolTip(`Just Click, ${visible ? 'on screen' : 'hidden'}${trayStreakWords(', ', '')}, ${captureHidden() ? 'hidden from' : 'visible in'} screen shares (${IS_MAC ? MAC_TOGGLE_SHORTCUT : 'Ctrl+Shift+Space'})`);
 }
 // The workday streak for the tray, quietly: shown from 2 days, never a warning.
 function trayStreakWords(before, after) {
@@ -2513,7 +2513,7 @@ function registerShortcuts() {
   const chord = (accel, fn) => { let ok = false; try { ok = globalShortcut.register(accel, () => { if (keyRecording()) { tourKeyProblem('Pip already uses those for something else. Try others.'); return; } fn(); }); } catch (_) { ok = false; } if (!ok) console.log('[companion] shortcut unavailable: ' + accel); return ok; };
   // On a Mac these three are Control, not Command: Command+Shift+T reopens a closed tab in every
   // browser, and a global shortcut would take it from them. The Ctrl+Shift labels then say the truth.
-  if (IS_MAC) { chord('Control+Shift+X', panicHide); chord('Control+Shift+Space', toggleOverlay); }
+  if (IS_MAC) { chord('Control+Shift+X', panicHide); if (store.getSettings().shortcuts.ptt !== MAC_TOGGLE_SHORTCUT) chord(MAC_TOGGLE_SHORTCUT, toggleOverlay); }   // talk keys somebody chose before this stay theirs
   else {
   chord('CommandOrControl+Shift+X', panicHide);
   chord('CommandOrControl+Shift+Space', toggleOverlay);
@@ -2607,15 +2607,16 @@ function setPttShortcut(accelerator) {
   const checked = TalkKey.check(next, IS_MAC);
   if (!checked.ok) return checked;
   const mods = Boolean(modifierChord(next));
-  if (!mods && (!/^(?:(?:CommandOrControl|Control|Alt|Shift)\+)+(?:Space|[A-Z0-9]|F(?:[1-9]|1[0-9]|2[0-4]))$/i.test(next) || next.length > 80)) return { ok: false, error: IS_MAC ? 'Use modifiers with a letter, number, Space, or function key, like Option+Shift+Space.' : 'Use two modifiers on their own (Ctrl+Alt), or modifiers with a letter, number, Space, or function key.' };
-  if (mods && !probeReady()) return { ok: false, error: IS_MAC ? 'On a Mac the talk key needs a letter or Space with the modifiers, like Option+Shift+Space.' : 'Holding modifiers on their own needs the Windows probe, which is not running. Pick a key with a letter or Space.' };
+  if (!mods && (!/^(?:(?:CommandOrControl|Control|Alt|Shift)\+)+(?:Space|[A-Z0-9]|F(?:[1-9]|1[0-9]|2[0-4]))$/i.test(next) || next.length > 80)) return { ok: false, error: IS_MAC ? 'Use modifiers with a letter, number, Space, or function key, like Control+Shift+Space.' : 'Use two modifiers on their own (Ctrl+Alt), or modifiers with a letter, number, Space, or function key.' };
+  if (mods && !probeReady()) return { ok: false, error: IS_MAC ? 'On a Mac the talk key needs a letter or Space with the modifiers, like Control+Shift+Space.' : 'Holding modifiers on their own needs the Windows probe, which is not running. Pick a key with a letter or Space.' };
   if (RESERVED_SHORTCUTS.has(next.toLowerCase()) && next.toLowerCase() !== LEGACY_PTT_SHORTCUT.toLowerCase() || next.toLowerCase() === String(registeredAssistShortcut).toLowerCase()) return { ok: false, error: 'That shortcut is reserved.' };
   if (dict.accelerator && next.toLowerCase() === dict.accelerator.toLowerCase()) return { ok: false, error: 'Those are the Dictation keys. Try others.' };
   if (ptt.held) pttStop('rebind');
   const previous = ptt.chord ? null : ptt.accelerator;
   if (previous) globalShortcut.unregister(previous);
   ptt.accelerator = null;
-  store.setSettings({ shortcuts: { ptt: next, pttChosen: true } });
+  // The usual keys are not a choice: they move if the usual keys ever do.
+  store.setSettings({ shortcuts: { ptt: next, pttChosen: !(IS_MAC && next === MAC_PTT_SHORTCUT) } });
   registerPttShortcut();
   if (STANDALONE) send('settings:changed', { ...store.getSettings(), _standalone: true, _founderTools: FOUNDER, _ptt: ptt.accelerator });
   notifyDesktopState();
@@ -5008,13 +5009,18 @@ function stopProactive() {
 const SMOKE_RUN = process.argv.includes('--smoke');
 // macOS (the Mac beta): holding two modifiers on their own needs a key watcher, which on
 // Windows is the probe and on a Mac would be a native module plus the Input Monitoring
-// permission. So the Mac talk key is a normal hotkey, Option+Shift+Space: hold it, talk,
+// permission. So the Mac talk key is a normal hotkey, Control+Shift+Space: hold it, talk,
 // and let go to send; the release is read from the modifier state (src/voice/mac-release.js,
 // no permission). A quick tap toggles instead: the next press sends (the no-probe path in pttStart).
 const DEFAULT_PTT_SHORTCUT = 'Control+Alt';
 // Not Control+Option+Space, the key until 2026-12-25: that is macOS's own "next input source"
 // (support.apple.com/102650), which anyone typing in two languages uses, and VoiceOver's click.
-const MAC_PTT_SHORTCUT = 'Alt+Shift+Space';
+// Nor Option+Shift+Space, the key until 2026-12-26: Gemini's Mac app opens its full chat with it, and
+// Option+Space opens Gemini's mini chat (gemini.google/us/mac) and ChatGPT's pet (learn.chatgpt.com/docs/pets).
+const MAC_PTT_SHORTCUT = 'Control+Shift+Space';
+const MAC_OLD_PTT_SHORTCUT = 'Alt+Shift+Space';
+// Show or hide Pip. It was Control+Shift+Space until the talk key needed that.
+const MAC_TOGGLE_SHORTCUT = 'Control+Shift+P';
 const LEGACY_PTT_SHORTCUT = 'CommandOrControl+Alt+Space';
 // A hold shorter than this with nothing heard is an app shortcut on the same
 // modifiers (Ctrl+Alt+T), not an ask: it ends without a word.
@@ -7167,7 +7173,8 @@ function registerPttShortcut() {
   // A Mac cannot watch two modifiers held alone (no probe), and the stored default is the
   // Windows one ('Control+Alt'): the Mac key takes its place (the Mac lag walk saw the
   // fallback land on Command+Option+Space, which is Finder search).
-  if (IS_MAC && modifierChord(wanted)) wanted = MAC_PTT_SHORTCUT;
+  // An older Mac default nobody chose moves too; a chosen key stays.
+  if (IS_MAC && (modifierChord(wanted) || (wanted === MAC_OLD_PTT_SHORTCUT && !settings.shortcuts.pttChosen))) wanted = MAC_PTT_SHORTCUT;
   const stt = createSTT(settings);
   const sttNote = ', transcription: ' + (stt.available ? stt.providers.join(' > ') : 'none');
   if (modifierChord(wanted)) {
@@ -7191,7 +7198,7 @@ function registerPttShortcut() {
   } else applyProbeBase();
   const candidates = [wanted, ...PTT_FALLBACKS.filter((c) => c !== wanted)];
   for (const accel of candidates) {
-    if (RESERVED_SHORTCUTS.has(accel.toLowerCase()) && accel.toLowerCase() !== LEGACY_PTT_SHORTCUT.toLowerCase()) continue;
+    if (accel !== wanted && RESERVED_SHORTCUTS.has(accel.toLowerCase()) && accel.toLowerCase() !== LEGACY_PTT_SHORTCUT.toLowerCase()) continue;
     let ok = false;
     try { ok = globalShortcut.register(accel, IS_MAC ? pttPressMac : pttStart); } catch (_) { ok = false; }
     if (!ok) continue;

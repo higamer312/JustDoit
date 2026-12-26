@@ -9,12 +9,13 @@
 // On Windows it does nothing at all.
 //
 // The keys on a Mac (companion/index.js registerShortcuts and PTT_FALLBACKS): show or hide, hide
-// now, and select-and-ask are Control+Shift (Space, X, T); the talk key is Option+Shift+Space;
+// now, and select-and-ask are Control+Shift (P, X, T); the talk key is Control+Shift+Space;
 // CommandOrControl is Command. The tray is the Nūs icon in the menu bar.
 (function (root) {
   const SWAPS = [
     [/\bCtrl\+Alt\+Space\b/g, 'Control+Option+Space'],
-    [/\bCtrl\+Shift\+(Space|X|T)\b/g, 'Control+Shift+$1'],
+    [/\bCtrl\+Shift\+Space\b/g, 'Control+Shift+P'],
+    [/\bCtrl\+Shift\+(X|T)\b/g, 'Control+Shift+$1'],
     [/\bCtrl\+Alt\b/g, 'Control+Option'],
     [/Windows Settings > Privacy > Microphone/g, 'System Settings > Privacy & Security > Microphone'],
     [/Windows Settings, Privacy, Microphone/g, 'System Settings, Privacy & Security, Microphone'],

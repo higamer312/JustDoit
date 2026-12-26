@@ -7,7 +7,7 @@ const path = require('node:path');
 const T = require('../src/tour');
 const K = require('../renderer/talk-key');
 const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
-const mac = { mac: true, macTyped: false, whisper: true, source: true, cli: true, aiKnown: true, ptt: 'Alt+Shift+Space' };
+const mac = { mac: true, macTyped: false, whisper: true, source: true, cli: true, aiKnown: true, ptt: 'Control+Shift+Space' };
 const S = T.STEP;
 
 test('a Mac goes plan, keys, first question, stopping, where he sits, dashboard, done; Windows keeps its ten', () => {
@@ -40,7 +40,7 @@ test('the stop card: practised on the spot, with the ways that last longer', () 
 
 test('the last card on a Mac sums up: the live keys, clicking, Esc', () => {
   const ways = T.card(S.done, { caps: mac }).ways;
-  assert.deepEqual(ways[0].keys, ['Option', 'Shift', 'Space']);
+  assert.deepEqual(ways[0].keys, ['Control', 'Shift', 'Space']);
   assert.ok(ways.some((w) => (w.keys || [])[0] === 'Esc'));
   assert.ok(!T.card(S.done, { caps: Object.assign({}, mac, { macTyped: true }) }).ways.some((w) => /Hold/.test(w.text)), 'no keys to hold when it cannot hear');
 });
@@ -49,7 +49,7 @@ test('the talk key card offers other keys on a Mac that can hear, and only there
   const has = (caps) => T.card(S.key, { caps }).actions.some((a) => a.id === 'tour-key-change');
   assert.equal(has(mac), true); assert.equal(has({}), false); assert.equal(has(Object.assign({}, mac, { macTyped: true, whisper: false })), false);
   const r = T.keyRecordCard(mac, 'No.');
-  assert.equal(r.status, 'No.'); assert.deepEqual(r.keys, ['Option', 'Shift', 'Space']);
+  assert.equal(r.status, 'No.'); assert.deepEqual(r.keys, ['Control', 'Shift', 'Space']);
 });
 
 test('keys are read by their place, because Option changes the letter a Mac types', () => {
@@ -69,7 +69,7 @@ test('Mac names are understood, in any order', () => {
 test('keys that would take something away from every app are refused, with the reason', () => {
   for (const bad of ['Shift+A', 'CommandOrControl+C', 'Alt+E', 'Control+Space', 'K', 'Control+Alt', 'CommandOrControl+Alt+Space', 'CommandOrControl+Shift+4']) assert.equal(K.check(bad, true).ok, false, bad);
   assert.match(K.check('Command+Option+Space', true).error, /Finder search/);
-  for (const good of ['Alt+Shift+Space', 'Control+Shift+K', 'Control+F5']) assert.deepEqual(K.check(good, true), { ok: true }, good);
+  for (const good of ['Control+Shift+Space', 'Control+Shift+K', 'Control+F5']) assert.deepEqual(K.check(good, true), { ok: true }, good);
   const old = K.check('Control+Option+Space', true);
   assert.equal(old.ok, true); assert.match(old.warn, /keyboard language/);
   assert.equal(K.check('Shift+A', false).ok, true, 'Windows has its own rules');
@@ -81,6 +81,10 @@ test('main: the Mac default is clear of macOS and of Pip\'s own keys', () => {
   assert.deepEqual(K.check(usual, true), { ok: true });
   const reserved = main.slice(main.indexOf('const RESERVED_SHORTCUTS'), main.indexOf('const KNOT_CORNERS'));
   assert.ok(!reserved.includes("'" + usual.toLowerCase() + "'"));
+  assert.ok(reserved.includes("'" + /const MAC_TOGGLE_SHORTCUT = '([^']+)'/.exec(main)[1].toLowerCase() + "'"), 'nobody can pick show or hide as the talk key');
+  assert.match(read('home/home.js'), /\['Show or hide',MAC_KEYS\?'Ctrl\+Shift\+P':/, 'and Settings names it');
+  assert.doesNotMatch(usual, /^Alt\+(?:Shift\+)?Space$/, 'Gemini and the ChatGPT pet open with those');
+  assert.ok(K.check('Alt+Shift+Space', true).warn, 'still allowed, with a word about Gemini');
 });
 
 test('Esc is Stop: held only while there is something to stop', () => {
@@ -143,4 +147,22 @@ test('after the permissions the dashboard opens on Home and asks for the introdu
   assert.match(home, /if\(p&&p\.invite&&!\$\('#tour-card'\)\.hidden\)tourInvite\(true\)/);
   assert.ok(page.indexOf('id="tour-card"') < page.indexOf('class="d-grid"'), 'above everything else on Home');
   assert.ok(fs.existsSync(path.join(__dirname, '..', 'home', 'pip-greeting.png')));
+});
+
+test('main: Mac talk keys nobody chose move to the new default, and chosen ones stay', () => {
+  const main = read('index.js');
+  const at = main.indexOf('function registerPttShortcut()'), fn = main.slice(at, main.indexOf('\n}\n', at) + 3);
+  const consts = ['DEFAULT_PTT_SHORTCUT', 'MAC_PTT_SHORTCUT', 'MAC_OLD_PTT_SHORTCUT', 'LEGACY_PTT_SHORTCUT'].map((n) => new RegExp('^const ' + n + ' = .*$', 'm').exec(main)[0]).join('\n');
+  const reserved = /const RESERVED_SHORTCUTS = new Set\(\[[\s\S]*?\]\);/.exec(main)[0];
+  const falls = /const PTT_FALLBACKS = [\s\S]*?;/.exec(main)[0];
+  const run = (shortcuts, taken = []) => new Function('shortcuts', 'taken', `const IS_MAC = true, SMOKE_RUN = false, ptt = {}, probe = null, dict = {}, console = { log() {} };
+    const globalShortcut = { register: (a) => !taken.includes(a), unregister() {} }, store = { getSettings: () => ({ shortcuts }) };
+    const createSTT = () => ({ available: false }), probeReady = () => false, applyProbeBase = () => {}, vkOf = () => 32, pttPressMac = () => {}, pttStart = () => {};
+    const modifierChord = (a) => a === 'Control+Alt';
+    ${consts}\n${reserved}\n${falls}\n${fn}\nregisterPttShortcut(); return ptt.accelerator;`)(shortcuts, taken);
+  assert.equal(run({ ptt: 'Control+Alt' }), 'Control+Shift+Space', 'the stored default');
+  assert.equal(run({ ptt: 'Alt+Shift+Space' }), 'Control+Shift+Space', 'the old Mac default');
+  assert.equal(run({ ptt: 'Alt+Shift+Space', pttChosen: true }), 'Alt+Shift+Space');
+  assert.equal(run({ ptt: 'Control+Shift+P', pttChosen: true }), 'Control+Shift+P', 'chosen before show or hide moved there');
+  assert.equal(run({ ptt: 'Control+Alt' }, ['Control+Shift+Space']), 'Control+Shift+K', 'taken by another app');
 });
