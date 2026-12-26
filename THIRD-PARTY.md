@@ -51,6 +51,13 @@ The Nūs Companion's optional larger speech model is nvidia/parakeet-tdt-0.6b-v3
 
 ---
 
+RDKit
+The tutor checks chemistry and lays out molecules with RDKit's own JavaScript build (`@rdkit/rdkit`,
+https://github.com/rdkit/rdkit-js), BSD 3-Clause License. It runs on this computer and sends nothing.
+The licence text is `licenses/RDKit-BSD-3-Clause.txt` in this app and repository.
+
+---
+
 Recorded lines
 The recordings in `companion/voice-lines/hale` were made with ElevenLabs (https://elevenlabs.io), voice
 "Hale". They are not covered by this repository's Apache-2.0 licence: see `companion/voice-lines/hale/NOTICE.txt`.

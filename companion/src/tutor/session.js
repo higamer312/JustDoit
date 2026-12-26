@@ -13,12 +13,15 @@
 //   front()             -> { title } of the window in front, or null
 //   capture()           -> { dataUrl, cursor } | null
 //   complete({ system, text, image, signal, onDelta }) -> the reply text
+//   checkChem(chem, { verdict }) -> { ok, problems, facts, hidden } (chem/check.js)
 //   send(channel, payload), stopVoice(), mark(line, cap), record(rec), log(msg), now()
 'use strict';
 
 const { LEVELS, RULES, normalize, classForTitle, ruleFor } = require('./rules');
-const { buildLessonRequest, buildAskRequest, buildSimilarRequest, parseLesson, parseSoFar, readLesson, readAsk } = require('./request');
+const { buildLessonRequest, buildRedoRequest, buildAskRequest, buildSimilarRequest, parseLesson, parseSoFar, readLesson, readAsk } = require('./request');
 const { withoutAnswer, leaks, sentences } = require('./leak');
+const { readDraw } = require('../draw/spec');
+const { checkChem, showsAnswer } = require('../chem/check');
 const { plainAskError } = require('../ask-error');
 
 const PICK_MS = 2 * 60 * 60 * 1000;   // a class picked by hand holds this long for the same window
@@ -27,7 +30,7 @@ const EARLY_MS = 250;                 // how often a reply still being written i
 
 class Tutor {
   constructor(deps) {
-    this.d = Object.assign({ front: async () => null, stopVoice: () => {}, mark: () => {}, record: () => {}, log: () => {}, now: () => Date.now() }, deps);
+    this.d = Object.assign({ front: async () => null, stopVoice: () => {}, checkChem, mark: () => {}, record: () => {}, log: () => {}, now: () => Date.now() }, deps);
     this.gen = 0;            // bumps whenever what is on the card is replaced; stale replies check it
     this.ctl = null;
     this.phase = 'idle';     // idle | class | reading | lesson | checked | note
@@ -118,7 +121,8 @@ class Tutor {
         if (early || this.d.now() - lookedAt < EARLY_MS) return;
         lookedAt = this.d.now();
         const so = parseSoFar(raw);
-        if (!so || so.found !== true || so.same || !so.answer || !Array.isArray(so.steps)) return;
+        // Chemistry waits for its check: a nudge about a structure that cannot be is worse than a slower one.
+        if (!so || so.found !== true || so.same || so.chem || !so.answer || !Array.isArray(so.steps)) return;
         const lesson = readLesson(so);
         if (!lesson || !lesson.nudge.say || lesson.verdict === 'done') return;
         early = true;
@@ -130,7 +134,9 @@ class Tutor {
       const r = parseLesson(text);
       rec.outcome = r.ok ? 'ok' : r.reason;
       if (!r.ok) { if (kind !== 'auto') this.fail('I could not work this one out.', 'Scroll so the whole problem shows, then try again.'); return false; }
-      return this.took(r.lesson, ask, before, cap, early);
+      const lesson = await this.sound(r.lesson, req, cap, signal, gen, rec);
+      if (gen !== this.gen) return false;
+      return this.took(lesson, ask, before, cap, early);
     } catch (e) {
       if (gen !== this.gen) return false;
       if (e && e.name === 'AbortError') { rec.outcome = 'stopped'; this.close(); return false; }
@@ -142,6 +148,60 @@ class Tutor {
       if (gen === this.gen) { this.ctl = null; this.partial = false; if (this.busy) { this.busy = ''; if (this.open) this.show(); } }
       try { this.d.record(rec); } catch (_) { /* a log never breaks a lesson */ }
     }
+  }
+
+  // Chemistry is worked out again by code before anyone sees it. If it does not hold,
+  // the AI looks once more, told what is wrong. If it still does not, the lesson says so.
+  async sound(first, req, cap, signal, gen, rec) {
+    if (!first.found || first.same || !first.chem) return this.fit(first, null);
+    const look = async (lesson) => { try { return await this.d.checkChem(lesson.chem, { verdict: lesson.verdict }); } catch (e) { this.d.log('chemistry check: ' + e.message); return null; } };
+    let lesson = first, found = await look(first);
+    if (found && !found.ok && gen === this.gen) {
+      this.d.log('chemistry did not hold: ' + found.problems.join('; '));
+      rec.again = true;
+      if (this.open && this.busy) { this.busy = 'Checking the chemistry'; this.show(); }
+      try {
+        const r = parseLesson(await this.d.complete({ ...buildRedoRequest(req, first, found), image: cap.dataUrl, signal, careful: true }));
+        if (r.ok && r.lesson.found && !r.lesson.same) {
+          // Dropping the structures is not an answer to what was wrong with them.
+          const second = r.lesson.chem ? await look(r.lesson) : null;
+          if (second && second.problems.length <= found.problems.length) { lesson = r.lesson; found = second; }
+        }
+      } catch (e) {
+        if (e && e.name === 'AbortError') throw e;
+        this.d.log('second look failed: ' + (e && e.message));
+      }
+      if (!found.ok) { this.d.log('still does not hold: ' + found.problems.join('; ')); rec.unsound = true; }
+    }
+    return this.fit(lesson, found);
+  }
+  // What the check found, put on the lesson; and no drawing in a hint that shows the answer.
+  async fit(lesson, found) {
+    if (found) {
+      lesson.facts = found.facts;
+      lesson.also = lesson.chem.structures.filter((s) => s.role === 'answer').flatMap((s) => [s.name, s.smiles]).concat(found.hidden);
+      // Drawn from what the check confirmed, for the full working.
+      if (found.ok) {
+        lesson.arrows = lesson.chem.mechanism.map((m) => readDraw({ kind: 'mechanism', ...m })).filter(Boolean);
+        lesson.shapes = (found.answers || []).slice(0, 2).map((a) => readDraw({ kind: 'molecule', smiles: a.smiles, stereo: true })).filter(Boolean);
+      }
+      if (!found.ok) {
+        lesson.check = 'I could not confirm this structure by calculating it again, so compare it with your notes.';
+        if (['done', 'right', 'mistake'].includes(lesson.verdict)) { lesson.verdict = 'unsure'; lesson.ask = { question: 'I worked this out twice and my structures still do not add up, so I can\'t say if yours is right.', options: [] }; for (const l of lesson.lines) if (l.ok !== 'yes') { l.ok = 'unsure'; l.why = ''; } }
+      }
+    }
+    if (this.rule().id === 'explain') return lesson;
+    for (const h of [lesson.nudge, ...lesson.steps]) if (h.draw && await this.gives(h.draw, lesson, found)) h.draw = null;
+    return lesson;
+  }
+  async gives(draw, lesson, found) {
+    const words = [], walk = (x) => { if (typeof x === 'string') words.push(x); else if (x && typeof x === 'object') Object.values(x).forEach(walk); };
+    walk(draw);
+    for (const w of words) {
+      if (leaks(w, lesson.answer, lesson.problem, lesson.also)) return true;
+      if (found && w.length > 1 && await showsAnswer(w, found.hidden)) return true;
+    }
+    return false;
   }
 
   // A whole lesson came back.
@@ -169,7 +229,7 @@ class Tutor {
       this.partial = false; this.busy = '';
       this.show();
       return true;
-    } else this.put(lesson, lesson.verdict === 'done' ? 'checked' : 'lesson');
+    } else this.put(lesson, lesson.verdict === 'done' || !lesson.nudge.say ? 'checked' : 'lesson');
     if (ask.want === 'full' && this.phase === 'lesson') { this.action('full'); return true; }
     this.show();
     this.speak();
@@ -301,7 +361,8 @@ class Tutor {
     const pick = (h) => (this.simple && h.simple ? h.simple : h.say);
     const safe = (h, instead, now) => ({
       say: withoutAnswer(now ? pick(h) : h.say, L, instead),
-      math: h.math.filter((m) => !leaks(m, L.answer, L.problem)),
+      math: h.math.filter((m) => !leaks(m, L.answer, L.problem, L.also)),
+      draw: h.draw || null,
       simpler: Boolean(h.simple),
     });
     const nudge = safe(L.nudge, 'Look again at what the problem asks for, and at which method fits it.', this.steps === 0);
@@ -346,6 +407,8 @@ class Tutor {
       say(n.say);
       const lines = [L.example, ...L.steps.flatMap((st) => st.work)].filter(Boolean);
       if (lines.length) v.body.push({ type: 'math', lines });
+      // The example is not their problem, so its drawings hold nothing back.
+      for (const st of L.steps) if (st.drawWork || st.draw) v.body.push({ type: 'drawing', draw: st.drawWork || st.draw });
       if (this.note) v.body.push({ type: 'note', text: this.note.text, settings: Boolean(this.note.rule) });
       act('close', 'Got it', 'gold'); act('example', 'Another example');
       if (n.simpler) act('simpler', this.simple ? 'Say it the first way' : 'Explain simpler');
@@ -358,8 +421,11 @@ class Tutor {
       L.steps.forEach((st, i) => {
         v.body.push({ type: 'say', role: 'quiet', text: [(i + 1) + '. ' + (this.simple && st.simple ? st.simple : st.say)] });
         if (st.work.length) v.body.push({ type: 'math', lines: st.work });
+        if (st.drawWork || st.draw) v.body.push({ type: 'drawing', draw: st.drawWork || st.draw });
       });
+      for (const draw of L.arrows || []) v.body.push({ type: 'drawing', draw });
       v.body.push({ type: 'answer', text: L.answer, check: L.check });
+      for (const draw of L.shapes || []) v.body.push({ type: 'drawing', draw });
       act('similar', 'Try a similar one', 'gold'); act('nextproblem', 'Next problem');
       if (L.steps.some((st) => st.simple)) act('simpler', this.simple ? 'Say it the first way' : 'Explain simpler');
       return v;
@@ -370,6 +436,7 @@ class Tutor {
     for (const [i, h] of hints.entries()) if (i > 0 && h !== now) say(i + '. ' + h.say, 'quiet');
     v.body.push({ type: 'say', role: 'now', text: sentences(now.say), n: hints.length > 1 ? hints.length - 1 : 0 });
     if (now.math.length) v.body.push({ type: 'math', lines: now.math });
+    if (now.draw) v.body.push({ type: 'drawing', draw: now.draw });
     const stuck = !rule.full && !left && !this.partial;
     if (stuck || (this.note && this.note.rule)) v.body.push({ type: 'note', text: this.ruleLine(), settings: true });
     act('check', L.lines.some((l) => l.ok === 'no') ? 'I fixed it' : 'Check my work', 'gold');

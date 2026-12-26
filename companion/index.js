@@ -4477,15 +4477,15 @@ function getTutor() {
       if (!cap || !cap.dataUrl) cap = await guideCapture();
       return cap && cap.dataUrl ? { dataUrl: cap.dataUrl, cursor } : null;
     },
-    // careful: chemistry and maths worked out in full, for a drawing that has to be right.
-    complete: ({ system, text, image, careful, signal, onDelta }) => {
+    // worked: a drawn example, reasoned out with no picture to read. careful: a second look at something that did not check out.
+    complete: ({ system, text, image, signal, onDelta, careful, worked }) => {
       const llm = drawFakeBrain() || planLlm();
-      return llm.complete({ system, turns: [{ role: 'user', text }], imageDataUrl: image, effort: image || careful ? 'medium' : 'low', ...(image || careful ? { model: solveModelFor('checker') } : {}), signal, onDelta });
+      return llm.complete({ system, turns: [{ role: 'user', text }], imageDataUrl: image, effort: careful ? 'high' : image || worked ? 'medium' : 'low', ...(image || worked ? { model: solveModelFor('checker') } : {}), signal, onDelta });
     },
     send: (channel, payload) => { if (channel === 'tutor:view') showCard(payload); else send(channel, payload); },
     stopVoice: () => hushSpeech('tutor'),
     mark: tutorMark,
-    record: (rec) => { getLedger().record({ feature: 'solve', provider: planLlm().provider, outcome: rec.outcome, ms: rec.ms, note: 'tutor ' + rec.kind + ', ' + rec.rule }); if (rec.outcome === 'ok') noteWin('solve'); },
+    record: (rec) => { getLedger().record({ feature: 'solve', provider: planLlm().provider, outcome: rec.outcome, ms: rec.ms, note: 'tutor ' + rec.kind + ', ' + rec.rule + (rec.again ? ', second look' : '') + (rec.unsound ? ', not confirmed' : '') }); if (rec.outcome === 'ok') noteWin('solve'); },
     log: (m) => console.log('[tutor] ' + m),
   });
   return tutor;

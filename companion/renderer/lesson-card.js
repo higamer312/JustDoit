@@ -12,9 +12,9 @@
   'use strict';
 
   // ---- maths, from the plain text a model writes to something readable ----------
-  const NAMES = new Set('sin cos tan sec csc cot arcsin arccos arctan sinh cosh tanh ln log exp lim max min sup inf det gcd lcm mod deg dim ker rank tr Re Im Pr Var Cov if and or so then for all with where let when is not since from to by as of the in on at are a an'.split(' '));
+  const NAMES = new Set('sin cos tan sec csc cot arcsin arccos arctan sinh cosh tanh ln log exp lim max min sup inf det gcd lcm mod deg dim ker rank tr Re Im Pr Var Cov if and or so then for all with where let when is not since from to by as of the in on at are a an Br Cl Na Li Mg Ca Zn THF DMF DMSO'.split(' '));
   const SYMBOLS = [
-    [/<=>|<->/g, '⇔'], [/=>/g, '⇒'], [/->/g, '→'], [/<=/g, '≤'], [/>=/g, '≥'], [/!=/g, '≠'], [/\+\/?-/g, '±'],
+    [/<=>/g, '⇔'], [/<->/g, '↔'], [/=>/g, '⇒'], [/->/g, '→'], [/<=/g, '≤'], [/>=/g, '≥'], [/!=/g, '≠'], [/\+\/?-/g, '±'],
     [/\bsqrt\s*(?=\()/gi, '√'], [/\bint(?:egral)?\s*(?=[(\[_^])/g, '∫'], [/\binf(?:inity|ty)\b/gi, '∞'], [/\bpi\b/g, 'π'], [/\btheta\b/g, 'θ'],
     [/\*\*/g, '^'], [/\s*\*\s*/g, ' · '], [/(^|[\s(=,+·/≤≥≠<>√^{\d\w)])-(?=[\s\d\w(√∫π∞])/g, '$1−'],
   ];
@@ -22,6 +22,30 @@
   const PROSE = [[/<=/g, '≤'], [/>=/g, '≥'], [/!=/g, '≠'], [/->/g, '→'], [/\bsqrt\s*(?=\()/gi, '√'], [/(^|[\s(=^{])-(?=\d|[a-z]\b)/g, '$1−'], [/ - /g, ' − ']];
   const root = () => (typeof self !== 'undefined' ? self : globalThis).JcDrawing;
   const swap = (text, table) => table.reduce((t, [re, to]) => t.replace(re, to), String(text));
+
+  // Chemistry: "CH3CH2OH" stands up straight with its counts below the line. Two or more
+  // elements or groups, and a digit or a two-letter element, so "AB" and "C2" stay maths.
+  const PART = '(?:Me|Et|Pr|Bu|Ph|Ac|Ts|Ms|Tf|Bn|Ar|Li|Na|Mg|Al|Si|Cl|Ca|Cr|Mn|Fe|Co|Ni|Cu|Zn|Br|Ag|Pd|Sn|Os|Pt|Hg|Pb|[HDBCNOFPSKIRX])';
+  const FORMULA = new RegExp('(?<![A-Za-z0-9])[\\[(]*' + PART + '(?:[()\\[\\]=≡]*' + PART + '|\\d+|[()\\[\\]](?=[\\dA-Z()\\[\\]]|\\)))*\\)?\\d*(?![A-Za-z0-9])', 'g');
+  const ALONE = /^(?:[HDNOF]2|Cl2|Br2|I2|O3|OH|HF|HI|KOH|KCN|HCN|CO|CN|NH|CH)$/;
+  function isFormula(t) {
+    if (ALONE.test(t)) return true;
+    const parts = t.match(new RegExp(PART, 'g')) || [];
+    return parts.length >= 2 && (/\d/.test(t) || parts.some((p) => p.length === 2));
+  }
+  function chemical(p) {
+    if (p.k) return [p];
+    const out = [];
+    let at = 0;
+    for (const m of p.t.matchAll(FORMULA)) {
+      if (!isFormula(m[0])) continue;
+      if (m.index > at) out.push({ t: p.t.slice(at, m.index) });
+      for (const x of m[0].split(/(?<=[A-Za-z)\]])(\d+)/)) if (x) out.push(/^\d+$/.test(x) ? { t: x, k: 'sub', c: true } : { t: x, c: true });
+      at = m.index + m[0].length;
+    }
+    if (at < p.t.length) out.push({ t: p.t.slice(at) });
+    return out;
+  }
 
   // "x^(2n+1)" -> [{ t: 'x' }, { t: '2n+1', k: 'sup' }]. Anything it cannot read stays as written.
   function raised(text) {
@@ -39,19 +63,21 @@
         // A power inside a power: a line has no room for a second step up, so squares and cubes use their own characters.
         put(text.slice(i + 2, j).replace(/\^2(?!\d)/g, '²').replace(/\^3(?!\d)/g, '³'), sub ? 'sub' : 'sup'); i = j; continue;
       }
-      const m = /^(?:[−-]?(?:\d+(?:\.\d+)?|∞|π|θ)|[−-]?[A-Za-z]|[′'*])/.exec(text.slice(i + 1));
+      const m = /^(?:\d?[+−-](?![\w(])|[−-]?(?:\d+(?:\.\d+)?|∞|π|θ)|[−-]?[A-Za-z]|[′'*])/.exec(text.slice(i + 1));
       if (!m) { plain += c; continue; }
       put(m[0], sub ? 'sub' : 'sup'); i += m[0].length;
     }
     if (plain) out.push({ t: plain });
-    return out;
+    return out.flatMap(chemical).map(({ t, k, c }) => ({ t: k === 'sup' ? t.replace(/-/g, '−') : t, ...(k ? { k } : {}), ...(c ? { c } : {}) }));
   }
+  const plainParts = (parts) => parts.map(({ t, k }) => (k ? { t, k } : { t }));
   // One line of working. Single letters lean, as in a textbook; names such as sin stand up.
   function mathParts(line) {
     const text = swap(line, SYMBOLS);
-    if (prose(text)) return { prose: true, parts: raised(swap(line, PROSE)) };
+    if (prose(text)) return { prose: true, parts: plainParts(raised(swap(line, PROSE))) };
     const parts = [];
     for (const p of raised(text)) {
+      if (p.c) { parts.push({ t: p.t, ...(p.k ? { k: p.k } : {}) }); continue; }
       for (const t of p.t.split(/([A-Za-z]+)/).filter(Boolean)) {
         const word = /^[A-Za-z]+$/.test(t), italic = word && !NAMES.has(t) && t.length <= 3 || word && t === 'a';
         parts.push({ t, ...(p.k ? { k: p.k } : {}), ...(italic ? { i: true } : {}) });
@@ -60,8 +86,8 @@
     return { prose: false, parts };
   }
   // Two or more ordinary words: a sentence that happens to have maths in it.
-  function prose(text) { return (String(text).match(/\b[A-Za-z]{3,}\b/g) || []).filter((w) => !NAMES.has(w)).length >= 2; }
-  const proseParts = (text) => raised(swap(text, PROSE));
+  function prose(text) { return (String(text).replace(FORMULA, (t) => (isFormula(t) ? ' ' : t)).match(/\b[A-Za-z]{3,}\b/g) || []).filter((w) => !NAMES.has(w)).length >= 2; }
+  const proseParts = (text) => plainParts(raised(swap(text, PROSE)));
 
   // ---- the card -------------------------------------------------------------------
   const ICONS = {
@@ -226,7 +252,7 @@
       if (v.steps && !v.question) kids.push(steps(v.steps));
       if (v.levels && !v.question) kids.push(levels(v.levels));
       if (v.lines) kids.push(checked(v.lines));
-      for (const b of v.body) kids.push(BLOCKS[b.type](b));
+      for (const b of v.body) if (BLOCKS[b.type]) kids.push(BLOCKS[b.type](b));
       if (v.busy) { const b = make('p', 'lc-busy', v.busy), dots = make('span', 'lc-dots'); dots.append(make('i'), make('i'), make('i')); b.append(dots); kids.push(b); }
       if (v.actions.length) kids.push(actions(v.actions));
       body.replaceChildren(...kids);

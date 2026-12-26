@@ -87,7 +87,7 @@ class Examples extends Tutor {
         // The last step in sight may still be growing.
         if (so && Array.isArray(so.steps) && so.steps.length > 1) this.takeSteps(ex, so, so.steps.length - 1, live);
       };
-      const text2 = await this.d.complete({ system: sys, text: lines.join('\n'), image: cap ? cap.dataUrl : undefined, careful: true, signal, onDelta });
+      const text2 = await this.d.complete({ system: sys, text: lines.join('\n'), image: cap ? cap.dataUrl : undefined, worked: true, signal, onDelta });
       if (!live()) return false;
       const obj = parseSoFar(text2), all = obj && Array.isArray(obj.steps) ? obj.steps : [];
       if (!all.some((s) => s && (s.say || s.draw))) { outcome = 'not an example'; ex.failed = 'I could not work out how to draw that. Try saying it another way.'; return false; }
@@ -139,7 +139,7 @@ class Examples extends Tutor {
       'Code checked the drawings. These do not hold:', ...wrong.map(([s, i]) => '- step ' + (i + 1) + ': ' + s.why), '',
       'Work out what is wrong and send those steps again, corrected, words too if they were wrong. Reply with JSON only: {"steps": [{"step": <number>, "say": "...", "draw": {...}}]}'].join('\n');
     let obj = null;
-    try { obj = parseSoFar(await this.d.complete({ system: sys, text, careful: true, signal })); } catch (e) { if (!live() || (e && e.name === 'AbortError')) throw e; this.d.log('example repair: ' + e.message); }
+    try { obj = parseSoFar(await this.d.complete({ system: sys, text, worked: true, careful: true, signal })); } catch (e) { if (!live() || (e && e.name === 'AbortError')) throw e; this.d.log('example repair: ' + e.message); }
     if (!live()) return;
     for (const f of obj && Array.isArray(obj.steps) ? obj.steps : []) {
       const hit = wrong.find(([, i]) => i + 1 === Number(f && f.step));
@@ -168,7 +168,7 @@ class Examples extends Tutor {
       const sys = system(this.settings().level, !RULES[rule].full).replace(TEXT[2], '{"steps": [{"say": "<the answer, one to four short sentences>", "draw": {a drawing} or null}]}, with exactly one step.');
       const now = ex.steps[ex.at], req = ['The example on their card: ' + JSON.stringify({ title: ex.title, steps: ex.steps.map((s) => ({ say: s.say, draw: s.draw })) }), 'They are looking at step ' + (ex.at + 1) + ': ' + (now ? now.say : ''),
         ...ex.talk.slice(-4).flatMap((t) => ['They asked: ' + clip(t.q, 300), 'You said: ' + clip(t.a, 400)]), '', 'They ask now: "' + clip(q, 500) + '"', 'Answer that. Draw only if a new drawing helps. JSON only.'];
-      const out = await this.d.complete({ system: sys, text: req.join('\n'), careful: true, signal: this.ctl.signal });
+      const out = await this.d.complete({ system: sys, text: req.join('\n'), worked: true, signal: this.ctl.signal });
       if (!live()) return false;
       const obj = parseSoFar(out), s = readStep(obj && Array.isArray(obj.steps) ? obj.steps[0] : obj);
       if (!s.say) throw new Error('empty reply');
