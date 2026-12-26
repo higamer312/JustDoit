@@ -57,9 +57,9 @@
       $('#d-count').textContent = state.enabled ? v.count : 'Nothing running';
       const key = $('#d-key');
       clear(key);
-      key.appendChild(make('span', '', 'Hold'));
+      key.appendChild(make('span', '', state.once ? 'Press' : 'Hold'));
       panel.keyLabel(state.accel).split(' + ').forEach((k, i) => { if (i) key.appendChild(make('span', '', '+')); key.appendChild(make('kbd', '', k)); });
-      key.appendChild(make('span', '', 'to talk'));
+      key.appendChild(make('span', '', state.once ? 'to talk, press again to send' : 'to talk'));
       $('#d-show-knot').hidden = !state.showKnot;
     }
 

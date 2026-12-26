@@ -143,14 +143,14 @@
   });
   api.on('home:speech', v => paintSpeech(v));
   // Dictation: the keys it really has, and what it still needs. Hidden where it cannot work.
-  function paintDictation(d, talk) {
+  function paintDictation(d, talk, once) {
     const box = $('#dictation'), row = box && box.closest('label'), problem = $('#dictation-problem');
     if (!row) return;
     const off = !d || d.available === false;
     row.hidden = off; row.style.display = off ? 'none' : '';
     box.checked = !!(d && d.on);
     const talkKeys = talk && window.NusTalkKey ? window.NusTalkKey.words(talk, MAC_KEYS) : '';
-    if (!off) $('#dictation-note').textContent = 'Pip types what you say, like a keyboard for your voice, and leaves out “um” and “uh”. Click into any text box, hold ' + d.keys + ', speak, and let go. It works offline and does not use your AI plan.' + (talkKeys ? ' To ask Pip a question instead, hold ' + talkKeys + '.' : '');
+    if (!off) $('#dictation-note').textContent = 'Pip types what you say, like a keyboard for your voice, and leaves out “um” and “uh”. Click into any text box, hold ' + d.keys + ', speak, and let go. It works offline and does not use your AI plan.' + (talkKeys ? ' To ask Pip a question instead, ' + (once ? 'press ' : 'hold ') + talkKeys + (once ? ', then press again to send.' : '.') : '');
     const text = off ? '' : d.problem === 'access' ? 'One more step: Pip may not type in other apps yet. Click Pip in the menu bar, choose Mac permissions, and press Allow beside Accessibility.'
       : d.problem === 'keys' ? 'Another app is already using the Dictation keys, so they do nothing here. Close that app, then turn this off and on.' : '';
     problem.textContent = text; problem.hidden = !text;
@@ -252,7 +252,7 @@
     $('#hide-from-capture').checked=!!status.contentProtection;$('#hide-from-capture').disabled=!!status.captureForcedOff;
     $('#protection-state').textContent=status.captureForcedOff?'Forced off for this launch by the environment.':status.contentProtection?'On. Pip says "hidden from shares".':'Off. Pip says "visible in shares".';
     $('#speak-replies-home').checked=!!s.speakReplies;$('#sounds').checked=s.sounds!==false;if($('#draw-on-screen'))$('#draw-on-screen').checked=s.drawOnScreen!==false;$('#exam-shutoff').checked=s.examShutoff!==false;$('#update-checks').checked=s.updateChecks!==false;$('#web-lookups').checked=s.webLookups!==false;$('#start-with-windows').checked=s.startWithWindows===true;$('#morning-greeting').checked=s.morningGreeting!==false;$('#greeting-spoken').checked=s.greetingSpoken!==false;$('#greeting-delay').value=String([120,180].includes(Number(s.greetingDelay))?Number(s.greetingDelay):0);
-    $('#focus-guard').checked=s.focusGuard===true;$('#hands').checked=s.hands===true;paintDictation(s._dictation,status.ptt.accelerator);$('#tasks').checked=s.tasks===true;$('#knot-island').checked=s.knotIsland===true;if(document.activeElement!==$('#focus-feeds'))$('#focus-feeds').value=(Array.isArray(s.focusGuardFeeds)?s.focusGuardFeeds:[]).join(', ');
+    $('#focus-guard').checked=s.focusGuard===true;$('#hands').checked=s.hands===true;paintDictation(s._dictation,status.ptt.accelerator,status.ptt.once);$('#tasks').checked=s.tasks===true;$('#knot-island').checked=s.knotIsland===true;if(document.activeElement!==$('#focus-feeds'))$('#focus-feeds').value=(Array.isArray(s.focusGuardFeeds)?s.focusGuardFeeds:[]).join(', ');
     const keys=[['Talk',status.ptt.accelerator],...(s._dictation&&s._dictation.on&&s._dictation.accelerator?[['Dictate',s._dictation.accelerator]]:[]),[/mac/i.test(navigator.platform)?'Circle and ask':'Select and ask','Ctrl+Shift+T'],['Show or hide',MAC_KEYS?'Ctrl+Shift+P':'Ctrl+Shift+Space'],['Hide now','Ctrl+Shift+X']];
     $('#hotkeys').innerHTML=keys.map(([label,key])=>'<dt>'+esc(label)+'</dt><dd>'+esc(chord(key))+'</dd>').join('');
     $('#intent-list').innerHTML=Object.entries(intents).filter(([key])=>key!=='none').map(([key,label])=>'<dt>'+esc(key.replaceAll('_',' '))+'</dt><dd>'+esc(label)+'</dd>').join('');
@@ -716,7 +716,7 @@
     openSettings:section=>run(async()=>{await setView('settings');if(section==='voice'){await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));const box=$('#own-voice');if(box){box.closest('.set').scrollIntoView({block:'start'});box.focus({preventScroll:true});notice('Pip\'s voice needs one download first. Turn it on here.');}}}),
     onError:e=>notice(e.message||String(e),true)});
   // A switch flipped anywhere: the home row and the Settings page both follow.
-  function mirrorSettings(s){homeView.onSettings(s);if(view!=='settings')return;if(schoolwork)schoolwork.paint(s);if(s._dictation)paintDictation(s._dictation,currentStatus&&currentStatus.ptt&&currentStatus.ptt.accelerator);for(const [id,on] of [['open-mic',!!s.openMic],['sounds',s.sounds!==false],['draw-on-screen',s.drawOnScreen!==false],['exam-shutoff',s.examShutoff!==false],['web-lookups',s.webLookups!==false],['update-checks',s.updateChecks!==false],['start-with-windows',s.startWithWindows===true],['morning-greeting',s.morningGreeting!==false],['greeting-spoken',s.greetingSpoken!==false],['hands',s.hands===true],['tasks',s.tasks===true],['knot-island',s.knotIsland===true],['hide-from-capture',s.hideFromCapture!==false],['speak-replies-home',!!s.speakReplies]]){const box=$('#'+id);if(box&&box!==document.activeElement)box.checked=on;}}
+  function mirrorSettings(s){homeView.onSettings(s);if(view!=='settings')return;if(schoolwork)schoolwork.paint(s);if(s._dictation)paintDictation(s._dictation,currentStatus&&currentStatus.ptt&&currentStatus.ptt.accelerator,currentStatus&&currentStatus.ptt&&currentStatus.ptt.once);for(const [id,on] of [['open-mic',!!s.openMic],['sounds',s.sounds!==false],['draw-on-screen',s.drawOnScreen!==false],['exam-shutoff',s.examShutoff!==false],['web-lookups',s.webLookups!==false],['update-checks',s.updateChecks!==false],['start-with-windows',s.startWithWindows===true],['morning-greeting',s.morningGreeting!==false],['greeting-spoken',s.greetingSpoken!==false],['hands',s.hands===true],['tasks',s.tasks===true],['knot-island',s.knotIsland===true],['hide-from-capture',s.hideFromCapture!==false],['speak-replies-home',!!s.speakReplies]]){const box=$('#'+id);if(box&&box!==document.activeElement)box.checked=on;}}
   api.on('home:settings',mirrorSettings);
   api.on('home:tasks',p=>homeView.onTask(p));
   api.on('home:knot',w=>homeView.onKnot(w));
