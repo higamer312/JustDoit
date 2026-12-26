@@ -3,6 +3,7 @@
 // models (src/plans/). There are no API keys here. Stop, Pause and the off
 // switch act here too, so nothing can keep answering after the person said stop.
 const fs = require('fs');
+const { execFile } = require('child_process');
 const path = require('path');
 const { app } = require('electron');
 const { createFinder, toolEnv } = require('./plans/find');
@@ -10,6 +11,7 @@ const { createClaudePlan } = require('./plans/claude');
 const { createCodexPlan } = require('./plans/codex');
 const { createOpenCodePlan } = require('./plans/opencode');
 const managed = require('./plans/opencode-install');
+const { readVersion } = require('./plans/opencode-api');
 const { PLANS } = require('./plans/catalog');
 const { openTerminal } = require('./plans/terminal');
 const { resetLine } = require('../companion/src/ask-error');
@@ -33,18 +35,34 @@ function freeOption() { return fs.existsSync(path.join(app.getPath('userData'), 
 function openCodeTools() {
   return tools || (tools = managed.installer(path.join(app.getPath('userData'), 'companion')));
 }
+// The person's own OpenCode, when they have one: { path, version, fits }. fits: '' when this app
+// can use it, else 'old', 'newer' or 'unknown' (opencode-api.js says which versions, and why).
+// Only asked its version, in the app's own home folder, and only again after the file changes.
+const ownOpenCode = createFinder(PLANS.opencode.command);
+let ownKnown = null;
+async function own() {
+  const file = await ownOpenCode.path();
+  if (!file) return null;
+  let stamp = file;
+  try { const real = fs.realpathSync(file), s = fs.statSync(real); stamp = [real, s.size, s.mtimeMs].join(':'); } catch {}
+  if (ownKnown && ownKnown.stamp === stamp) return ownKnown;
+  const home = path.join(app.getPath('userData'), 'companion', 'opencode-home');
+  try { fs.mkdirSync(home, { recursive: true }); } catch {}
+  const said = await new Promise((resolve) => execFile(file, ['--version'], { cwd: home, env: { ...toolEnv(), HOME: home }, timeout: 15000 }, (e, out) => resolve(e ? '' : out)));
+  const v = readVersion(said);
+  return ownKnown = { stamp, path: file, version: v.version, fits: !v.version ? 'unknown' : v.old ? 'old' : v.newer ? 'newer' : '' };
+}
 function finder(id) {
   if (finders[id]) return finders[id];
-  const system = createFinder(PLANS[id].command);
-  if (id !== 'opencode' || !managed.supported) return finders[id] = system;
-  // Preserve an existing user's explicitly chosen CLI until they opt into setup.
+  if (id !== 'opencode' || !managed.supported) return finders[id] = createFinder(PLANS[id].command);
+  // Just Click's own copy when it was downloaded, else theirs, once they have picked it.
   return finders[id] = {
     async path() {
       if (process.env.NUS_DISABLE_CLI === '1') return null;
       const local = await openCodeTools().installed();
-      return local || (!setup && chosen === id ? system.path() : null);
+      return local || (chosen === id || (setup && setup.own) ? ownOpenCode.path() : null);
     },
-    forget: system.forget,
+    forget() { ownOpenCode.forget(); ownKnown = null; },
   };
 }
 function plan(id) {
@@ -76,7 +94,15 @@ async function currentPlan() {
 
 async function status() {
   const id = await currentPlan();
-  return { cli: Boolean(id && await finder(id).path()), plan: id, planName: id ? PLANS[id].name : '', enabled };
+  return { cli: Boolean(id && await finder(id).path()), plan: id, planName: id ? PLANS[id].name : '', enabled, freeCopy: await freeCopy() };
+}
+// Which OpenCode setting up would use, for what the intro says before the press:
+// 'private', 'own', 'unfit' (theirs is a version this app can't use) or '' (none here).
+async function freeCopy() {
+  if (!enabled || !managed.supported || !freeOption()) return '';
+  if (await openCodeTools().installed()) return 'private';
+  const theirs = await own();
+  return !theirs ? '' : theirs.fits ? 'unfit' : 'own';
 }
 
 // What the last answer from each plan said about it: a limit with the time it
@@ -94,15 +120,17 @@ function noteResult(id, result) {
 async function planState(id) {
   const base = { id, name: PLANS[id].name, chosen: chosen === id };
   if (id === 'opencode' && managed.supported) {
-    // private: Just Click's own copy is here. Without it, the person's own OpenCode may be the one in use.
+    // private: Just Click's own copy is here. own: the person's, used when there is no private one.
     base.managed = true;
     if (!enabled) return { ...base, state: 'off' };
     base.private = Boolean(await openCodeTools().installed());
     if (setup) return { ...base, state: 'setting_up', progress: setup.progress };
+    const theirs = await own();
+    base.own = theirs && { version: theirs.version, fits: theirs.fits };
     if (chosen !== id) {
       const error = trouble[id]?.error;
       if (error) return { ...base, state: error === 'cli_spend_limit' ? 'limit' : 'failed', error };
-      return { ...base, state: base.private ? 'installed' : 'not_installed' };
+      return { ...base, state: base.private || (theirs && !theirs.fits) ? 'installed' : 'not_installed' };
     }
   }
   if (!enabled && !(await finder(id).path())) return { ...base, state: 'not_installed' };
@@ -252,9 +280,13 @@ async function testConnection(id, signal) {
 
 // Only a deliberate choice can start setup. Do not change the saved plan until
 // the isolated CLI has answered a fixed question with no screen or file data.
+const NOT_FITTING = { old: 'Your OpenCode is too old for Just Click.', newer: 'Your OpenCode is newer than this Just Click can use.', unknown: 'I can’t tell which version your OpenCode is, so I won’t use it.' };
 function cancelOpenCode() { if (setup) setup.controller.abort(); }
-async function setupOpenCode(report, save) {
+// download: the person was told the size and pressed the button that says so. Without it their own
+// OpenCode, or a copy already here, is used; if there is neither, needsDownload asks for that press.
+async function setupOpenCode(report, save, { download = false } = {}) {
   const failed = message => ({ ok: false, message });
+  const offer = why => ({ ...failed(why + ' I can download a copy just for Just Click (' + PLANS.opencode.size + ').'), needsDownload: true });
   if (!enabled) return failed('Turn Pip on first.');
   if (!freeOption()) return failed('The free option is not available yet.');
   if (!managed.supported || process.env.NUS_DISABLE_CLI === '1') return failed('Automatic setup is unavailable on this Mac.');
@@ -265,7 +297,13 @@ async function setupOpenCode(report, save) {
   const canceled = () => failed('Setup canceled. You can try again any time.');
   let testing = false;
   try {
-    await openCodeTools().install(signal, show);
+    if (!download && !(await openCodeTools().installed(signal))) {
+      const theirs = await own();
+      if (signal.aborted) return canceled();
+      if (!theirs) return offer('OpenCode is not on this Mac.');
+      if (theirs.fits) return offer(NOT_FITTING[theirs.fits] + ' It stays as it is.');
+      job.own = true;
+    } else await openCodeTools().install(signal, show);
     signal.throwIfAborted();
     testing = true;
     // Discard a server started with a different CLI or stale model list.
@@ -274,13 +312,17 @@ async function setupOpenCode(report, save) {
     show('Connecting to a free model and checking its answer…');
     const result = await testConnection('opencode', signal);
     if (signal.aborted || !enabled) return canceled();
+    if (!result.ok && job.own && /^cli_(spawn_failed|unsupported|too_new)$/.test(result.error)) {
+      trouble.opencode = { error: result.error, resetsAt: null, detail: result.detail || '' };
+      return offer('Your OpenCode did not start. It stays as it is.');
+    }
     if (!result.ok) return result;
     setup = null;
     save('opencode');
     return { ok: true };
   } catch (e) {
     if (signal.aborted) return canceled();
-    if (e.code === 'ENOSPC') return failed('Your Mac needs more free space. Clear some space and try again.');
+    if (e.code === 'ENOSPC') return failed(e.need ? 'OpenCode needs ' + Math.ceil(e.need / 1e6) + ' MB of free space while it installs, and your Mac has ' + Math.floor(e.free / 1e6) + ' MB. Nothing was downloaded. Clear some space and try again.' : 'Your Mac needs more free space. Clear some space and try again.');
     if (e.message === 'verification') return failed('The download didn’t pass verification. Try again.');
     return failed(testing ? 'OpenCode couldn’t connect. Try again.' : 'Couldn’t install OpenCode. Check your internet connection and try again.');
   } finally {

@@ -47,7 +47,8 @@ function harness(replies, opts = {}) {
     hashCapture: () => { hashN += 1; const v = opts.sameScreen ? 1 : hashN; const h = Uint8Array.from({ length: 32 }, (_, i) => (v * 73 + i * 31) & 255); return { whole: h, crop: h }; },
     selfPid: 999,
     log: (m) => logs.push(m),
-    sleep: async () => {},
+    sleep: opts.readWords ? () => new Promise((r) => setTimeout(r, 40)) : async () => {},
+    readWords: opts.readWords,
     now: () => 1000,
     onKeep: opts.onKeep || (() => {}),
     walkthroughs: opts.walkthroughs || null,
@@ -129,6 +130,28 @@ test('the model may refuse to point: null target explains, low confidence explai
   assert.equal(b.g.status().state, 'explaining');
   assert.equal(b.sent.some(([c]) => c === 'guide:target'), false);
   b.g.dismiss('test');
+});
+
+test('a box only the model vouches for goes to its words on the screen', async () => {
+  // The free model on a Mac, 2026-12-26: the right words, 173 px too far left.
+  const word = (t, x, y, w) => ({ t, x, y, w, h: 16 }), W = 3024, H = 1964;
+  const cap = { ...CAP, width: 1568, height: 1018, pxWidth: W, pxHeight: H };
+  const export1 = { words: [word('Export', 1200, 100, 60), word('List', 1268, 100, 36)] };
+  const reply = () => [{ instruction: 'Click Export List', target: { kind: 'bbox', x: 0.304, y: 0.045, w: 0.049, h: 0.029, label: 'Export List' }, confidence: 0.8 }];
+  const at = async (lines) => {
+    const { g, sent } = harness(reply(), { probe: null, readWords: async () => { if (!lines) throw new Error('no reader'); return { width: W, height: H, lines }; } });
+    g.d.capture = async () => cap;
+    await g.start('export the list', 'typed');
+    const t = last(sent, 'guide:target');
+    return Math.round(t.bbox.x + t.bbox.w / 2);
+  };
+  const guess = Math.round((0.304 + 0.049 / 2) * W), right = 1252;
+  const near = async (lines, want, why) => { const x = await at(lines); assert.ok(Math.abs(x - want) <= 2, why + ': ' + x + ', wanted ' + want); };
+  await near([export1], right, 'there once: the words win');
+  await near([{ words: [word('Export', 1200, 100, 60)] }], guess, 'not all of it');
+  await near([{ words: [word('Export', 2800, 1800, 60), word('List', 2868, 1800, 36)] }], guess, 'too far away to be a slip');
+  await near([export1, { words: [word('Export', 2000, 400, 60), word('List', 2068, 400, 36)] }], guess, 'there twice, and neither beside the box');
+  await near(null, guess, 'nothing can read the screen');
 });
 
 test('a bbox only becomes a thread when Windows agrees; otherwise it says so', async () => {

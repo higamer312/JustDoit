@@ -57,7 +57,7 @@ const { regionFor } = require('./region');
 const { plainAskError, NO_AI_COPY } = require('../ask-error');
 const { buildScreenAnswer, answerMs } = require('./screen-answer');
 const { answerish, handsAskBack, noClickLine } = require('./screen-ask');
-const { resolveMark, sameMark, nearWords, MAX_MARKS } = require('./marks');
+const { placeLabel, resolveMark, sameMark, nearWords, MAX_MARKS } = require('./marks');
 const { difference } = require('./settle');
 const { parseRef } = require('../apps/excel');
 
@@ -79,6 +79,7 @@ const FOUND_MS = 12000;           // a thing found on the screen stays ringed th
 const FOUND_FRAME_SHARE = 0.3;    // wider than this share of the screen, it gets a frame, not a ring
 const STEP_FRAME_SHARE = 0.25;    // a walkthrough step this big a share of its window is framed, not ringed
 const CLOSER_WAIT_MS = 2500;      // how long an answer waits for the close-up of the question they are on
+const LABEL_READ_MS = 2500;       // how long a pointer waits for the screen's words when only the model says where it is
 const PAGE_WAIT_MS = 1500;        // how long a drawing answer waits for the window's own words
 const PEN_WAIT_LINE = 'Checking it line by line.';
 const MARKS_LIGHT = 0.55;        // brightness (0..1) under a mark from which the page counts as light
@@ -886,8 +887,17 @@ class GuideSession {
         }
       }
     }
+    let hit = reconcile({ target: reply.target, elements, bboxPhys, fromPoint, found, verified: !!probe });
+    // Only the model says where it is: look for its words on the screen.
+    if (hit && hit.source === 'model' && hit.name && this.d.readWords) {
+      const ocr = await Promise.race([Promise.resolve().then(() => this.d.readWords(cap)).catch((e) => { this.d.log('label: no words read (' + e.message + ')'); return null; }), this.d.sleep(LABEL_READ_MS).then(() => null)]);
+      const at = placeLabel(hit.name, bboxPhys, { ocr, cap, originPhys });
+      if (at) {
+        this.d.log('label: "' + hit.name + '" read on the screen ' + Math.round(Math.hypot(at.x + at.w / 2 - bboxPhys.x - bboxPhys.w / 2, at.y + at.h / 2 - bboxPhys.y - bboxPhys.h / 2)) + ' px from the box');
+        hit = { rect: at, name: hit.name, type: '', source: 'label-words', verified: true };
+      }
+    }
     if (s && s.T) s.T.recon = this.d.now() - tr;
-    const hit = reconcile({ target: reply.target, elements, bboxPhys, fromPoint, found, verified: !!probe });
     if (!hit) {
       this.d.log('reconcile failed for ' + JSON.stringify(reply.target));
       return { kind: 'explain', why: 'reconcile', reply, text: 'I think the next step is: ' + reply.instruction + ' But I could not find that control for sure, so I will not point at it.' };
