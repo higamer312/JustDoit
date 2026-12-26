@@ -309,3 +309,27 @@ test('maths on the card: powers go up, letters lean, sentences stay sentences', 
   assert.equal(mathParts('Assume n is even here').prose, true);
   assert.equal(proseParts('Use u-substitution').map((p) => p.t).join(''), 'Use u-substitution');
 });
+
+test('a part that cannot be read is asked about, never guessed, and no hint shows', async () => {
+  const r = rig({ replies: [reply({ unread: 'The power of x on top of the fraction.', answer: '', steps: [] })] });
+  r.t.d.circleKeys = 'Control+Shift+T';
+  await r.t.help('');
+  const card = JSON.stringify(r.view());
+  assert.match(card, /I can't read the power of x on top of the fraction, and I would rather ask than guess\./);
+  assert.match(card, /Control\+Shift\+T/);
+  assert.ok(!r.ids().includes('next'));
+});
+test('the close-up and what is known about it go to the model with the picture', async () => {
+  const r = rig({ replies: [SET[0]] });
+  let asked = null;
+  r.t.d.capture = async (o) => { asked = o; return { dataUrl: 'data:a', closeUp: 'data:b', reading: 'The problem they are on: number 3.', cursor: null }; };
+  await r.t.help('number 3');
+  assert.equal(asked.question, 'number 3');
+  assert.equal(r.calls[0].closeUp, 'data:b');
+  assert.match(r.calls[0].text, /The problem they are on: number 3\./);
+});
+test('an answer that needs a word in "unread" but means none is a normal lesson', async () => {
+  const r = rig({ replies: [reply({ unread: 'None' })] });
+  await r.t.help('');
+  assert.equal(r.view().title, 'Problem 3');
+});

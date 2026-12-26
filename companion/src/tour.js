@@ -1,5 +1,6 @@
 'use strict';
 const { PLANS } = require('../../src/plans/catalog');
+const TalkKey = require('../renderer/talk-key');
 // Said once, here, on the card and never out loud. Not beside answers (2026-12-25).
 const SETUP_NOTICE = 'AI can be wrong, so check anything that matters.';
 // The first-run tour: eleven cards on the Knot's own sheet over the person's
@@ -19,17 +20,16 @@ const SETUP_NOTICE = 'AI can be wrong, so check anything that matters.';
 // in a later release (its card 5 could not be passed with Claude Code signed out).
 // hello (0) comes before the counted cards, on a first run only: the Knot has just typed into
 // Notepad (companion/src/hello.js) and asks whether to show more. Show me starts card 1.
-// No voice card (Pranav, 2026-11-11: "can we automatically equip the Fable voice? my friend agrees
-// the added step of the voice creates more friction"). Fable downloads by itself right after sign-in
-// (companion/index.js, voiceAutoEquip) and the Knot speaks with it from the next sentence on.
+// The voice card is the Mac's first (2026-12-26): Pip's voice is a download there, so it is asked for,
+// with its size, before anything is fetched. A Windows build has the voice inside and no such card.
 const STEP = { hello: 0, mic: 1, key: 2, questions: 3, home: 4, sharing: 5, ai: 6, guide: 7, hands: 8, dashboard: 9, done: 10,
   // Stopping Pip (2026-12-25). Only on the Mac's way through, so the numbers above stay put.
-  stop: 11 };
+  stop: 11, voice: 12 };
 const OF = 10;
-// The Mac's way through the cards, after the hello and the permissions: the plan first, because
-// asking needs one; then the keys, a first question, how to stop him, and where he sits
+// The Mac's way through the cards, after the hello and the permissions: how Pip sounds, so the
+// download has the rest of the cards to finish in; the plan, because asking needs one; then the keys, a first question, how to stop him, and where he sits
 // (2026-12-25). Screen sharing is in Settings, and the three questions are left out, so it stays short.
-const MAC_ORDER = [STEP.ai, STEP.key, STEP.guide, STEP.stop, STEP.home, STEP.dashboard, STEP.done];
+const MAC_ORDER = [STEP.voice, STEP.ai, STEP.key, STEP.guide, STEP.stop, STEP.home, STEP.dashboard, STEP.done];
 const FULL_ORDER = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 function order(caps) { return caps && caps.mac ? MAC_ORDER : FULL_ORDER; }
 function firstStep(caps) { return order(caps)[0]; }
@@ -87,10 +87,34 @@ const HANDS_DONE_LINE = 'That was me on your mouse. Ask me to do something in an
 // The action could not see the words land: the card says so, never "that was me".
 const HANDS_UNSURE_LINE = 'I typed that, but I could not see it land. Have a look at the document.';
 const NOT_ENGLISH_LINE = 'Just Click speaks English for now.';
-// The voice download: the model is about 350 MB (companion/src/voice/index.js).
-const VOICE_MB = 350;
-const VOICE_LANDED_LINE = 'That is me now.';
-const VOICE_FAILED_LINE = 'My voice did not download. The Windows voice stays for now. You can try again on the dashboard, under Settings, Voice.';
+// The voice card. What the button says is what it does: only "Download" fetches anything.
+const { SAMPLE_LINE } = require('./voice/catalog');
+const VOICE_SPOKEN = 'How should I sound? Pick my own voice, or the one already on your Mac.';
+const VOICE_SAMPLE_MAC = 'This is how your Mac sounds when I use its voice.';
+const VOICE_FAILED_LINE = 'My voice did not download, so your Mac\'s voice speaks for now. Try again on Home, any time.';
+const VOICE_NO_ROOM_LINE = 'There is not enough free space for my voice. You can get it later in Settings.';
+// Room to spare once it is in, or the Mac's own voice is the one picked.
+const VOICE_SPARE_BYTES = 2e9;
+const voiceMb = (bytes) => Math.round(bytes / 1048576) + ' MB';
+const voiceFree = (bytes) => (bytes >= 1e9 ? (bytes / 1e9).toFixed(bytes >= 1e10 ? 0 : 1) + ' GB' : Math.floor(bytes / 1e6) + ' MB');
+function voiceFits(own, spare = 0) { return !own || own.installed || own.free == null || own.free >= own.need + spare; }
+// The choice the card opens with: what they chose before, else Pip's voice when there is room for it.
+function voicePick(voice) {
+  const v = voice || {};
+  return v.optedOut || (!v.downloading && !voiceFits(v.own, VOICE_SPARE_BYTES)) ? 'mac' : 'own';
+}
+function voiceView(voice, pick) {
+  const v = voice || {}, own = v.own || { installed: true }, going = !!v.downloading, mine = pick === 'own';
+  const free = own.free == null ? '' : voiceFree(own.free), size = own.installed ? '' : voiceMb(own.bytes);
+  const body = own.installed ? 'Tap one to hear it. Both are on this Mac, so there is nothing to download.'
+    : going ? 'Tap one to hear it. My own voice is downloading now.'
+    : !voiceFits(own, VOICE_SPARE_BYTES) ? 'Your Mac has only ' + free + ' free, so I picked the voice it already has. My own voice is one download of ' + size + '.'
+    : 'Tap one to hear it. My own voice is one download of ' + size + ' and works offline.' + (free ? ' Your Mac has ' + free + ' free.' : '');
+  return { body, note: 'You can change this later in Settings.',
+    choices: [{ id: 'tour-voice-own', label: 'Pip\'s voice', text: own.installed ? 'Ready to use' : going ? 'Downloading' : size + ' download', pic: 'voice-own', on: mine },
+      { id: 'tour-voice-mac', label: 'Your Mac\'s voice', text: 'Nothing to download', pic: 'voice-mac', on: !mine }],
+    actions: mine && !own.installed && !going ? [{ id: 'tour-voice-get', label: 'Download ' + size, primary: true }] : continueActions(false) };
+}
 // Card 10: the Knot's loose end walks the dashboard's rail, one line a stop.
 const DASHBOARD_STOPS = [
   { view: 'start', line: 'Home: what I am doing now, and how your week is going.' },
@@ -112,6 +136,13 @@ function aiFoundBody(id) {
   return p.name + ' is on this computer. I ' + (p.free ? 'use its free models' : 'use your plan through it') + ', so there is no key to paste.' + aiLeaves(p.company);
 }
 const AI_MISSING_BODY = 'Use the Claude or ChatGPT plan you already have. I will help you set it up.' + aiLeaves('the company you pick');
+// What setting up OpenCode will do on this Mac, said before the press (src/ai.js, freeCopy).
+// Until that is known, the most it could do: a download, with its size.
+function freeCopyLine(copy) {
+  if (copy === 'own' || copy === 'private') return 'It is already on this Mac, so there is nothing to download. If you choose it, I’ll test it.';
+  const get = 'I’ll download ' + (copy === 'unfit' ? 'a copy that does' : 'it') + ' (' + PLANS.opencode.size + ') and test it.';
+  return copy === 'unfit' ? 'Yours is a version that doesn’t work with me. If you choose it, ' + get + ' Yours stays as it is.' : 'If you choose it, ' + get;
+}
 const AI_OK_LINE = 'It works. I can answer and point now.';
 const HOME_CHANGED_LINE = 'You can change this later on the dashboard.';
 
@@ -139,8 +170,8 @@ function nameFrom(text) {
 
 // 'Control+Alt' -> ['Ctrl', 'Alt']
 function keycaps(accelerator, mac = false) {
-  return String(accelerator || 'Control+Alt').split('+').map((k) => k.trim()).filter(Boolean).map((k) => (/^(control|ctrl)$/i.test(k) ? (mac ? 'Control' : 'Ctrl') : !mac && /^commandorcontrol$/i.test(k) ? 'Ctrl'
-    : mac && /^commandorcontrol$/i.test(k) ? 'Command' : mac && /^alt$/i.test(k) ? 'Option' : /^return$/i.test(k) ? 'Enter' : k));
+  if (mac) return TalkKey.names(accelerator || 'Control+Shift+Space', true);
+  return String(accelerator || 'Control+Alt').split('+').map((k) => k.trim()).filter(Boolean).map((k) => (/^(control|ctrl)$/i.test(k) ? 'Ctrl' : /^commandorcontrol$/i.test(k) ? 'Ctrl' : /^return$/i.test(k) ? 'Enter' : k));
 }
 // A card this computer's way leaves out. A Mac has no microphone card (the permissions card asks) and
 // no Hands card: Hands needs Accessibility, asked for only when the person turns Hands on.
@@ -149,7 +180,7 @@ function skipStep(step, caps = {}) { return !!caps.mac && step !== STEP.hello &&
 function keyActions(caps, disabled) { return (caps && caps.mac && !caps.macTyped ? [{ id: 'tour-key-change', label: 'Use other keys' }] : []).concat(continueActions(disabled)); }
 // While the next keys pressed become the talk key. picked: the keys now shown; problem: why the last try was not taken.
 function keyRecordCard(caps = {}, problem = '') {
-  return { recording: true, body: 'Press the keys you want, all together. Two of Control, Option, Shift and Command, plus a letter or Space.', keys: keycaps(caps.ptt, caps.mac),
+  return { recording: true, body: 'Press the keys you want, all together. Like Option and an arrow, two of Control, Option and Shift with Space, or a function key alone.', keys: keycaps(caps.ptt, caps.mac),
     status: problem || 'Press your keys now. Esc keeps the ones above.', actions: [{ id: 'tour-key-default', label: 'Use the usual keys' }, { id: 'tour-key-keep', label: 'Keep these' }] };
 }
 // Stopping Pip: practised on the card, then the ways that last longer.
@@ -161,7 +192,7 @@ const STOP_WAYS = [
   { label: 'Menu bar', text: 'Click my icon to pause me for an hour or turn me off.' },
 ];
 function doneWays(caps) {
-  return (caps.macTyped ? [] : [{ keys: keycaps(caps.ptt, true), text: 'Hold and talk, let go to send.' }]).concat([{ label: 'Click me', text: 'Type instead.' }, { keys: ['Esc'], text: 'Stop me.' }]);
+  return (caps.macTyped ? [] : [{ keys: keycaps(caps.ptt, true), text: caps.once ? 'Press and talk, press again to send.' : 'Hold and talk, let go to send.' }]).concat([{ label: 'Click me', text: 'Type instead.' }, { keys: ['Esc'], text: 'Stop me.' }]);
 }
 const continueActions = (disabled) => [{ id: 'tour-next', label: 'Continue', primary: true, disabled: !!disabled }];
 // A waiting Continue lights by itself after this long, so no card can hold the tour hostage (friend
@@ -206,8 +237,9 @@ function progressOf(voice) {
 // captureForcedOff, voice: { installed, downloading }, desktopApp }, qa }.
 function card(step, info = {}) {
   const caps = info.caps || {}, name = String(info.name || '').trim();
-  // No progress line for the voice download on the cards: it is not the person's business on a first run.
-  const base = { step, of: OF, place: place(step, caps), skip: step !== STEP.done, note: '', progress: null };
+  // The download's line shows only to someone who asked for it on the voice card.
+  const base = { step, of: OF, place: place(step, caps), skip: step !== STEP.done, note: '', progress: caps.voiceAsked ? progressOf(caps.voice) : null };
+  if (step === STEP.voice) return Object.assign(base, { kind: 'voice', title: 'How should I sound?', spoken: VOICE_SPOKEN, status: '' }, voiceView(caps.voice, caps.voicePick || voicePick(caps.voice)));
   if (step === STEP.hello) {
     // "That was me" only once something was really typed: the card can be drawn while the hello is still
     // running (a second start of the tour), and a hello that typed nothing must not claim it (a tester, 2026-11-15).
@@ -219,8 +251,8 @@ function card(step, info = {}) {
   if (step === STEP.key) {
     const typed = caps.whisper === false;
     return Object.assign(base, { kind: 'key', title: 'This is how you talk to me', keys: keycaps(caps.ptt, caps.mac),
-      body: typed ? 'I cannot hear words on this computer yet, so type your name instead.' : caps.mac ? 'Hold the keys, say your name, let go. The first time, your Mac asks to let Just Click use the microphone.' : 'Hold the keys, say your name, let go. I listen the whole time you hold them.',
-      spoken: typed ? 'Type your name and I will remember it.' : caps.mac ? 'Hold the keys, say your name, and let go.' : 'Hold the keys, say your name, and let go.',
+      body: typed ? 'I cannot hear words on this computer yet, so type your name instead.' : caps.mac ? (caps.once ? 'Press the keys, say your name, press again.' : 'Hold the keys, say your name, let go.') + ' The first time, your Mac asks to let Just Click use the microphone.' : 'Hold the keys, say your name, let go. I listen the whole time you hold them.',
+      spoken: typed ? 'Type your name and I will remember it.' : caps.once ? 'Press the keys, say your name, and press them again.' : caps.mac ? 'Hold the keys, say your name, and let go.' : 'Hold the keys, say your name, and let go.',
       chip: typed ? '' : 'My name is ...', status: typed ? '' : 'Waiting for you',
       // Typing is always offered (Pranav, 2026-11-11: "even if someone's mic works, give them the
       // option to type their name just in case it doesn't pick it up correctly"). A typed name
@@ -230,8 +262,8 @@ function card(step, info = {}) {
   }
   if (step === STEP.questions) {
     const typed = caps.whisper === false;
-    return Object.assign(base, { kind: 'questions', title: 'Three quick questions', body: typed ? 'So what comes next is about you. Type to answer.' : caps.mac ? 'So what comes next is about you. Hold the keys to answer, and let go to send.' : 'So what comes next is about you. Hold the keys to answer.', spoken: 'Three quick questions.',
-      qa: qaRows(info.qa || QUESTIONS.map((q) => ({ q: q.q, a: '' })), 0), status: typed ? 'Type your answer.' : 'Hold the keys to answer.',
+    return Object.assign(base, { kind: 'questions', title: 'Three quick questions', body: typed ? 'So what comes next is about you. Type to answer.' : caps.once ? 'So what comes next is about you. Press the keys to answer, and again to send.' : caps.mac ? 'So what comes next is about you. Hold the keys to answer, and let go to send.' : 'So what comes next is about you. Hold the keys to answer.', spoken: 'Three quick questions.',
+      qa: qaRows(info.qa || QUESTIONS.map((q) => ({ q: q.q, a: '' })), 0), status: typed ? 'Type your answer.' : caps.once ? 'Press the keys to answer.' : 'Hold the keys to answer.',
       input: { action: 'tour-answer', placeholder: typed ? 'Your answer' : 'Or type your answer', label: 'Send' },
       actions: [{ id: 'tour-skip-questions', label: 'Skip these' }].concat(continueActions(true)) });
   }
@@ -241,7 +273,7 @@ function card(step, info = {}) {
     if (caps.freeSetup && (!caps.cli || caps.plan !== 'opencode')) return Object.assign(base, {
       kind: 'ai', title: 'Choose how I answer',
       body: (caps.cli ? PLANS[caps.plan].name + ' is available. ' : 'Use Claude Code or ChatGPT Codex with your plan. ') +
-        'Want a free option with no account? I recommend OpenCode. If you choose it, I’ll download it (114 MB) and test it. Free models change and have limits. Your questions and screenshots go to the provider you choose. ' + SETUP_NOTICE,
+        'Want a free option with no account? I recommend OpenCode. ' + freeCopyLine(caps.freeCopy) + ' Free models change and have limits. Your questions and screenshots go to the provider you choose. ' + SETUP_NOTICE,
       spoken: 'I answer with your own AI plan. There is no key to paste.', status: '',
       actions: [
         ...(caps.cli ? [{ id: 'tour-test-ai', label: 'Test it' }] : []),
@@ -256,7 +288,7 @@ function card(step, info = {}) {
   }
   if (step === STEP.guide) {
     if (caps.source && caps.macTyped) return Object.assign(base, { kind: 'guide', title: 'I see what you see', body: 'Click me and type a question about the window behind this card.', spoken: 'Click me and type a question about the window behind this card.', chip: GUIDE_CHIP_ANY, status: '', actions: continueActions(true) });
-    if (caps.source && caps.mac) return Object.assign(base, { kind: 'guide', title: 'I see what you see', body: 'Hold the keys, ask me about the window behind this card, and let go. Or click me and type.', spoken: 'Hold the keys and ask me about the window behind this card.', keys: keycaps(caps.ptt, caps.mac), chip: GUIDE_CHIP_ANY, status: '', actions: continueActions(true) });
+    if (caps.source && caps.mac) return Object.assign(base, { kind: 'guide', title: 'I see what you see', body: caps.once ? 'Press the keys, ask me about the window behind this card, and press them again. Or click me and type.' : 'Hold the keys, ask me about the window behind this card, and let go. Or click me and type.', spoken: caps.once ? 'Press the keys and ask me about the window behind this card.' : 'Hold the keys and ask me about the window behind this card.', keys: keycaps(caps.ptt, caps.mac), chip: GUIDE_CHIP_ANY, status: '', actions: continueActions(true) });
     if (caps.source) return Object.assign(base, { kind: 'guide', title: 'I see what you see', body: 'Hold the keys and ask me about the window behind this card.', spoken: 'Hold the keys and ask me about the window behind this card.', keys: keycaps(caps.ptt, caps.mac), chip: GUIDE_CHIP_ANY, status: '', actions: continueActions(true) });
     return Object.assign(base, { kind: 'guide', title: 'I see what you see', body: 'I need a plan to answer with. I will show you on the dashboard.', spoken: 'I need a plan to answer with. I will show you on the dashboard.', status: '', actions: [{ id: 'tour-show', label: 'Show me', primary: true }] });
   }
@@ -272,7 +304,7 @@ function card(step, info = {}) {
   const tries = firstWins(caps).map((w, i) => ({ id: 'tour-try-' + w.struggle, label: w.label, primary: i === 0 }));
   const actions = (caps.desktopApp ? [{ id: 'tour-desktop', label: 'Tour the desktop app' }] : []).concat(tries, [{ id: 'tour-finish', label: 'Just explore' }]);
   if (caps.macTyped) return Object.assign(base, { kind: 'done', title, ways: doneWays(caps), body: 'Click me any time, in any app, and type a question. Or pick one and I will do it right now.', spoken: title + ' Click me any time and ask. Or pick one, and I will do it now.', status: '', actions });
-  if (caps.mac) return Object.assign(base, { kind: 'done', title, ways: doneWays(caps), body: 'Hold the keys, ask, and let go, in any app. Or pick one and I will do it right now.', spoken: title + ' Hold these keys any time and ask. Or pick one, and I will do it now.', status: '', actions });
+  if (caps.mac) return Object.assign(base, { kind: 'done', title, ways: doneWays(caps), body: caps.once ? 'Press the keys, ask, and press them again, in any app. Or pick one and I will do it right now.' : 'Hold the keys, ask, and let go, in any app. Or pick one and I will do it right now.', spoken: title + (caps.once ? ' Press' : ' Hold') + ' these keys any time and ask. Or pick one, and I will do it now.', status: '', actions });
   return Object.assign(base, { kind: 'done', title, body: 'Hold these keys any time, in any app, and ask. Or pick one and I will do it right now.', spoken: title + ' Hold these keys any time and ask. Or pick one, and I will do it now.', keys: keycaps(caps.ptt, caps.mac), status: '', actions });
 }
 
@@ -403,6 +435,6 @@ function cachedLines(mac = process.platform === 'darwin') {
   return [...lines].filter(Boolean);
 }
 
-module.exports = { aiFirst, HELLO_LINE, HELLO_UNTYPED_LINE, HELLO_ACTIONS, STEP, OF, QUESTIONS, HANDS_LINES, TRY_CHIPS, FIRST_WINS, firstWins, GUIDE_DEMO_LINE, guideChip, HANDS_CARD, HANDS_DONE_LINE, HANDS_UNSURE_LINE, NOT_ENGLISH_LINE, VOICE_MB, VOICE_LANDED_LINE, VOICE_FAILED_LINE, DASHBOARD_STOPS, DASHBOARD_DONE_LINE, DASHBOARD_TUCK, DASHBOARD_FAILED_LINE, HOME_CHANGED_LINE, AI_OK_LINE, readMs, lineCapMs,
+module.exports = { aiFirst, HELLO_LINE, HELLO_UNTYPED_LINE, HELLO_ACTIONS, STEP, OF, QUESTIONS, HANDS_LINES, TRY_CHIPS, FIRST_WINS, firstWins, GUIDE_DEMO_LINE, guideChip, HANDS_CARD, HANDS_DONE_LINE, HANDS_UNSURE_LINE, NOT_ENGLISH_LINE, VOICE_SPOKEN, VOICE_SAMPLE_LINE: SAMPLE_LINE, VOICE_SAMPLE_MAC, VOICE_FAILED_LINE, VOICE_NO_ROOM_LINE, voiceMb, voiceFree, voiceFits, voicePick, voiceView, DASHBOARD_STOPS, DASHBOARD_DONE_LINE, DASHBOARD_TUCK, DASHBOARD_FAILED_LINE, HOME_CHANGED_LINE, AI_OK_LINE, readMs, lineCapMs,
   shouldShow, onFirstWindow, englishLocale, nameFrom, typedName, hearFor, UNSTICK_MS, stuck, unstuck, keycaps, skipStep, order, firstStep, nextStep, place, stepWords, keyActions, keyRecordCard, STOP_SPOKEN, STOP_DONE_LINE, STOP_WAYS, continueActions, qaRows, homeChoices, sharingToggle, progressOf, card, tuckLine, spokenLines, cachedLines,
   DICTATE_PRACTICE, DICTATE_DONE_LINE, DICTATE_MISSED_LINE, dictateCard, PERMS, PERMS_SPOKEN, PERMS_UPDATED_SPOKEN, PERMS_SCREEN_AGAIN, PERMS_BOX_SOON, PERMS_BOX_NOW, PERMS_BOX_SPOKEN, PERMS_BY_HAND, PERMS_RESTARTING, permsCard };

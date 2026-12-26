@@ -152,13 +152,15 @@ function createLineCache({ dir, shipped, recorded = () => null, voiceKey, synth,
 
   // A line already made -> its audio, else null. Never synthesizes.
   function get(line) {
+    if (!line) return null;
+    // A recording needs no voice on this computer: the setup's lines play before one is downloaded.
     const k = voiceKey();
-    if (!k || !line) return null;
-    const hit = mem.get(key(line));
+    const hit = k && mem.get(key(line));
     if (hit) return hit;
     const rec = recorded();
     const take = rec && rec.get(line);
-    if (take) { mem.set(key(line), take); return take; }
+    if (take) { if (k) mem.set(key(line), take); return take; }
+    if (!k) return null;
     try {
       const a = readWav(fs.readFileSync(file(line)));
       if (a) { mem.set(key(line), a); return a; }
@@ -189,11 +191,12 @@ function createLineCache({ dir, shipped, recorded = () => null, voiceKey, synth,
   // enough: a line cut short by a crash is empty or tiny and is made again; anything else wrong
   // with a file shows when the line is said, and saying it makes it again.
   function has(line) {
+    if (!line) return false;
     const k = voiceKey();
-    if (!k || !line) return false;
-    if (mem.has(key(line))) return true;
+    if (k && mem.has(key(line))) return true;
     const rec = recorded();
     if (rec && rec.has(line)) return true;
+    if (!k) return false;
     if (shippedFile(line)) return true;         // made at build time: one set lookup, no disk
     try { return fs.statSync(file(line)).size > 44; } catch (_) { return false; }
   }

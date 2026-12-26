@@ -21,6 +21,7 @@ function scriptFor(id, what, toolPath) {
   return ['#!/bin/zsh -l', 'clear',
     'print -r -- ' + quote(DOING[what] + ' ' + p.name), 'print',
     'print -r -- ' + quote('This runs the official command:'), 'print -r -- ' + quote('  ' + official), 'print',
+    ...(what === 'install' && p.size ? ['print -r -- ' + quote('Size: about ' + p.size + '.'), 'print'] : []),
     'print -n -- ' + quote('Press Return to run it, or close this window to cancel. '), 'read -r _ || exit 0', 'print',
     'if ' + (runs.includes('|') ? '( set -o pipefail; ' + runs + ' )' : runs) + '; then', '  print', '  print -r -- ' + quote('Done. You can close this window and go back to Just Click.'),
     'else', '  print', '  print -r -- ' + quote('That did not work. The lines above say why. You can close this window and try again.'), 'fi', ''].join('\n');

@@ -27,15 +27,20 @@
     if (p.managed && busy !== 'testing' && p.state !== 'off' && (!using || p.state !== 'ready')) {
       const wrong = ['failed', 'needs_update'].includes(p.state), limit = p.state === 'limit';
       // Their own OpenCode can be too old, too new or broken; the app's own copy is one that works.
-      // A download never helps with a used-up limit or a lost connection.
-      const download = !p.private && !(using && (limit || (wrong && !helpedByCopy(p))));
-      const get = download ? ' I’ll download a copy of OpenCode just for Just Click (114 MB) and test it.' : '';
+      // A download never helps with a used-up limit or a lost connection, and is never started
+      // without its size said here first (src/ai.js, setupOpenCode).
+      const fits = p.own && !p.own.fits;
+      const download = !p.private && (wrong ? helpedByCopy(p) : !fits && !(using && limit));
+      const get = download ? ' I’ll download a copy of OpenCode just for Just Click (' + p.size + ') and test it.' + (p.own ? ' Yours stays as it is.' : '') : '';
+      const theirs = p.own && p.own.fits ? 'Your OpenCode' + (p.own.version ? ' ' + p.own.version : '') + ({ old: ' is too old for Just Click.', newer: ' is newer than this Just Click can use.' }[p.own.fits] || ' didn’t say which version it is, so I won’t use it.') : '';
       const text = limit ? 'The free models are used up for now. Try again later.' + get
         : wrong ? (reason(p) || (p.private ? 'OpenCode is installed, but it did not start. Try again.' : 'The OpenCode on this computer did not start.')) + get.replace('I’ll', 'Press the button and I’ll')
-          : (p.state === 'installed' ? 'OpenCode is installed. I’ll check the connection.' : 'Recommended if you want a free option without an account.' + get + ' Free models change and have limits.') + ' ' + sentTo(p);
-      const button = download || p.state === 'installed' ? b('setup', 'Set up and use OpenCode', true) : b(p.private ? 'setup' : 'test', 'Try again', true);
+          : (p.state === 'installed' ? (p.private ? 'OpenCode is installed.' : 'You already have OpenCode, so there is nothing to download.') + ' I’ll check the connection.' : (theirs || 'Recommended if you want a free option without an account.') + get + ' Free models change and have limits.') + ' ' + sentTo(p);
+      const button = download ? b('download', 'Download and use OpenCode', true) : p.state === 'installed' ? b('setup', 'Set up and use OpenCode', true) : b(p.private ? 'setup' : 'test', 'Try again', true);
       return { word: limit ? 'Limit reached' : wrong ? 'Not working' : p.state === 'installed' ? 'Installed' : 'Free', tone: limit ? 'warn' : wrong ? 'bad' : '', text, buttons: [button, ...switchTo] };
     }
+    // Their own copy, for Terminal and other apps: the official install, on top of the private one.
+    if (p.managed && busy === 'install') return { word: 'Ready', tone: 'ok', text: 'Press Return in Terminal to install your own OpenCode (about ' + p.size + '). Then open a new Terminal window and type opencode. Just Click keeps its own copy.', buttons: [b('install', 'Open Terminal again'), b('cancel', 'Cancel')] };
     if (busy === 'signing') return { word: 'Signing in', dots: true, text: 'Finish in your browser, then come back.' + (mac ? ' If no page opened, use Terminal.' : ''), buttons: [...(mac ? [b('terminal-sign-in', 'Open Terminal instead')] : []), b('cancel', 'Cancel')] };
     if (busy === 'terminal-sign-in') return { word: 'Waiting', dots: true, text: 'Finish signing in with Terminal. This moves on by itself when you are signed in.', buttons: [b('terminal-sign-in', 'Open Terminal again'), b('cancel', 'Cancel')] };
     if (busy === 'install' && p.state === 'not_installed') return { word: 'Waiting', dots: true, text: mac ? 'Press Return in Terminal. This moves on by itself when ' + p.tool + ' is installed.' : 'Follow the steps on the page that opened. This moves on by itself when ' + p.tool + ' is installed.', buttons: [b('install', mac ? 'Open Terminal again' : 'Open the page again'), b('cancel', 'Cancel')] };
@@ -56,7 +61,7 @@
         return { word: 'Not working', tone: 'bad', text: known || p.tool + ' is installed, but it did not start. Try again. If that does not help, update it.' + (mac ? ' Updating opens Terminal.' : ''),
           buttons: [b('test', 'Try again', true), ...(known ? [] : [b('update', 'Update ' + p.tool)]), ...switchTo] };
       }
-      default: return { word: 'Ready', tone: 'ok', text: using ? (p.free ? 'Pip is using ' + p.tool + '’s free models. They change, and they have limits.' : 'Pip is using your ' + planWord(p) + ' plan.') : (p.free ? p.needs + '. ' : '') + sentTo(p), buttons: [b('test', 'Test it'), ...use] };
+      default: return { word: 'Ready', tone: 'ok', text: using ? (p.free ? 'Pip is using ' + p.tool + '’s free models. They change, and they have limits.' : 'Pip is using your ' + planWord(p) + ' plan.') : (p.free ? p.needs + '. ' : '') + sentTo(p), buttons: [b('test', 'Test it'), ...use, ...(p.managed && p.private && !p.own && mac ? [b('install', 'Also use OpenCode in Terminal')] : [])] };
     }
   }
 
@@ -91,7 +96,10 @@
       if (mine !== seq) return;
       panel = next;
       for (const p of panel.plans) {
-        if (busy[p.id] === 'install' && p.state !== 'not_installed') busy[p.id] = '';
+        if (busy[p.id] === 'install' && (p.managed ? p.own : p.state !== 'not_installed')) {
+          busy[p.id] = '';
+          if (p.managed) notes[p.id] = 'OpenCode is in Terminal too. Open a new Terminal window and type opencode.';
+        }
         if (busy[p.id] === 'terminal-sign-in' && p.state === 'ready') busy[p.id] = '';
       }
       paint();
@@ -125,14 +133,17 @@
       tile.progress = text;
       paint();
     });
+    async function setup(id, download) {
+      notes[id] = ''; busy[id] = 'setup'; paint();
+      try {
+        const r = await api.setupFree(download);
+        // needsDownload: the tile says so itself, with the size and the button.
+        notes[id] = r.ok ? 'The free model answered. You’re ready to go.' : r.needsDownload ? '' : r.message;
+      } finally { busy[id] = ''; await refresh(); }
+    }
     const acts = {
-      setup: async id => {
-        notes[id] = ''; busy[id] = 'setup'; paint();
-        try {
-          const r = await api.setupFree();
-          notes[id] = r.ok ? 'The free model answered. You’re ready to go.' : r.message;
-        } finally { busy[id] = ''; await refresh(); }
-      },
+      setup: (id) => setup(id, false),
+      download: (id) => setup(id, true),
       'cancel-free': async () => { await api.cancelFree(); },
       use: async (id) => { panel = await api.planUse(id); notes[id] = ''; paint(); },
       test,

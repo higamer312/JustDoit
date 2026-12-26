@@ -13,6 +13,7 @@ const log = (o) => fs.appendFileSync(process.env.LOG, JSON.stringify(o) + '\n');
 log({ env: { HOME: process.env.HOME, CONFIG: JSON.parse(process.env.OPENCODE_CONFIG_CONTENT), KEY: process.env.OPENCODE_API_KEY || '' }, args: process.argv.slice(2) });
 const auth = 'Basic ' + Buffer.from('opencode:' + process.env.OPENCODE_PASSWORD).toString('base64');
 const pieces = how.reply ? how.reply.match(/[\s\S]{1,7}/g) : ['w1 ', 'w2 ', 'w3 ', 'w4 ', 'w5 '];
+const gone = new Set();
 let events = null, n = 0, looks = 0, asked = 0;
 const say = (type, data) => events && events.write('data: ' + JSON.stringify({ type, data }) + '\n\n');
 
@@ -38,8 +39,13 @@ require('http').createServer((q, s) => {
       json({ data: looks++ ? (how.models || ['trains-on-you-free', 'hy4-flash-free']).map(m) : [] }); return;
     }
     if (q.url === '/api/session') { json({ data: { id: 'ses_' + ++n } }); return; }
+    // Deleted: the real one says 404 to anything more about it.
+    if (gone.has(sessionID)) { s.writeHead(404, { 'content-type': 'application/json' }).end('{}'); return; }
     if (/interrupt$/.test(q.url)) { json({ interrupted: true }); say('session.execution.interrupted', { sessionID, reason: 'user' }); return; }
+    if (q.method === 'DELETE') gone.add(sessionID);
     if (q.method !== 'POST') { s.writeHead(204).end(); return; }
+    // FAKE.slow: the answer is there before the question's own reply, as with a big picture.
+    if (how.slow && /prompt$/.test(q.url)) { answer(sessionID); setTimeout(() => json({ data: {} }), 250); return; }
     json({ data: {} });
     if (/permission\/per_\d+\/reply$/.test(q.url)) { if (sent.decision !== 'reject') say('session.tool.success', { sessionID, name: 'shell' }); answer(sessionID); return; }
     if (how.error) { say('session.execution.failed', { sessionID, error: how.error }); return; }

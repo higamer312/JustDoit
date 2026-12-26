@@ -10,21 +10,21 @@ const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 const mac = { mac: true, macTyped: false, whisper: true, source: true, cli: true, aiKnown: true, ptt: 'Control+Shift+Space' };
 const S = T.STEP;
 
-test('a Mac goes plan, keys, first question, stopping, where he sits, dashboard, done; Windows keeps its ten', () => {
+test('a Mac goes voice, plan, keys, first question, stopping, where he sits, dashboard, done; Windows keeps its ten', () => {
   const walk = (caps) => { const out = []; let s = S.hello; do { s = T.nextStep(s, caps); out.push(s); } while (s !== S.done); return out; };
-  assert.deepEqual(walk(mac), [S.ai, S.key, S.guide, S.stop, S.home, S.dashboard, S.done]);
+  assert.deepEqual(walk(mac), [S.voice, S.ai, S.key, S.guide, S.stop, S.home, S.dashboard, S.done]);
   assert.deepEqual(walk({}), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
   assert.equal(T.nextStep(S.done, mac), S.done, 'nothing after the last');
-  assert.equal(T.nextStep(S.sharing, mac), S.ai, 'a card that is not on the way leads back to the start of it');
-  assert.equal(T.firstStep(mac), S.ai);
+  assert.equal(T.nextStep(S.sharing, mac), S.voice, 'a card that is not on the way leads back to the start of it');
+  assert.equal(T.firstStep(mac), S.voice);
 });
 
 test('the count is of the cards this computer shows', () => {
-  assert.deepEqual(T.card(S.key, { caps: mac }).place, { n: 2, of: 7 });
-  assert.deepEqual(T.card(S.done, { caps: mac }).place, { n: 7, of: 7 });
+  assert.deepEqual(T.card(S.key, { caps: mac }).place, { n: 3, of: 8 });
+  assert.deepEqual(T.card(S.done, { caps: mac }).place, { n: 8, of: 8 });
   assert.deepEqual(T.card(S.key, { caps: {} }).place, { n: 2, of: 10 });
   assert.equal(T.card(S.hello, { caps: mac }).place, null);
-  assert.equal(T.tuckLine(S.guide, 'Here.', mac), 'Step 3 of 7. Here.');
+  assert.equal(T.tuckLine(S.guide, 'Here.', mac), 'Step 4 of 8. Here.');
 });
 
 test('the stop card: practised on the spot, with the ways that last longer', () => {
@@ -57,7 +57,10 @@ test('keys are read by their place, because Option changes the letter a Mac type
   assert.deepEqual(K.fromEvent(ev({ code: 'KeyK', key: '˚', ctrlKey: true, altKey: true }), true), { accelerator: 'Control+Alt+K' });
   assert.deepEqual(K.fromEvent(ev({ code: 'Space', key: ' ', altKey: true, shiftKey: true }), true), { accelerator: 'Alt+Shift+Space' });
   assert.deepEqual(K.fromEvent(ev({ code: 'ShiftLeft', key: 'Shift', shiftKey: true }), true), { waiting: true });
-  assert.ok(K.fromEvent(ev({ code: 'ArrowUp', key: 'ArrowUp', altKey: true, shiftKey: true }), true).error);
+  assert.deepEqual(K.fromEvent(ev({ code: 'ArrowLeft', key: 'ArrowLeft', altKey: true }), true), { accelerator: 'Alt+Left' });
+  assert.deepEqual(K.fromEvent(ev({ code: 'F5', key: 'F5' }), true), { accelerator: 'F5' });
+  assert.ok(K.fromEvent(ev({ code: 'ArrowUp', key: 'ArrowUp', altKey: true, shiftKey: true }), false).error, 'Windows keeps its shorter list');
+  assert.ok(K.fromEvent(ev({ code: 'Escape', key: 'Escape', altKey: true }), true).error, 'Esc is Stop');
 });
 
 test('Mac names are understood, in any order', () => {
@@ -67,12 +70,38 @@ test('Mac names are understood, in any order', () => {
 });
 
 test('keys that would take something away from every app are refused, with the reason', () => {
-  for (const bad of ['Shift+A', 'CommandOrControl+C', 'Alt+E', 'Control+Space', 'K', 'Control+Alt', 'CommandOrControl+Alt+Space', 'CommandOrControl+Shift+4']) assert.equal(K.check(bad, true).ok, false, bad);
+  for (const bad of ['Shift+A', 'Shift+Space', 'CommandOrControl+C', 'K', 'Space', 'Left', 'Return', 'Control+Alt', 'CommandOrControl+Tab', 'CommandOrControl+Space', 'Alt+Bogus', 'CommandOrControl+Alt+Space', 'CommandOrControl+Shift+4']) assert.equal(K.check(bad, true).ok, false, bad);
   assert.match(K.check('Command+Option+Space', true).error, /Finder search/);
   for (const good of ['Control+Shift+Space', 'Control+Shift+K', 'Control+F5']) assert.deepEqual(K.check(good, true), { ok: true }, good);
   const old = K.check('Control+Option+Space', true);
   assert.equal(old.ok, true); assert.match(old.warn, /keyboard language/);
   assert.equal(K.check('Shift+A', false).ok, true, 'Windows has its own rules');
+});
+
+test('a Mac takes any other keys, one alone included, and says what they get in the way of', () => {
+  const left = K.check('Option+Left', true);
+  assert.equal(left.ok, true); assert.match(left.warn, /back a word/);
+  for (const [keys, why] of [['Alt+E', /symbol or an accent/], ['Alt+Space', /Gemini and ChatGPT/], ['Control+Space', /keyboard language/], ['Control+Left', /Mission Control/], ['CommandOrControl+J', /Many apps/], ['F5', /fn key/], ['`', /cannot type/], ['Home', /cannot use/]]) {
+    const r = K.check(keys, true); assert.equal(r.ok, true, keys); assert.match(r.warn, why, keys);
+  }
+  assert.equal(K.words('Alt+Left', true), 'Option and Left Arrow');
+  assert.deepEqual(T.keycaps('Alt+Left', true), ['Option', 'Left Arrow']);
+  assert.equal(K.alone('F5'), true); assert.equal(K.alone('Alt+Left'), false); assert.equal(K.alone(''), false);
+});
+
+test('press once: another press sends, nothing watches for letting go, and every word says so', () => {
+  const main = read('index.js'), ui = read('renderer/renderer.js');
+  const make = (set, accel, open) => new Function('TalkKey', 'store', 'ptt', 'IS_MAC', 'OPEN_MIC', /function pttOnce\(\) \{[^\n]*\}/.exec(main)[0] + '; return pttOnce();')(K, { getSettings: () => ({ pttOnce: set }) }, { accelerator: accel }, true, open);
+  assert.equal(make(false, 'Alt+Left', false), false, 'Option+Left Arrow can be held');
+  assert.equal(make(true, 'Alt+Left', false), true);
+  assert.equal(make(false, 'F5', false), true, 'one key alone has no release to see');
+  assert.equal(make(false, 'Alt+Left', true), true);
+  assert.match(main, /if \(!IS_MAC \|\| pttOnce\(\) \|\| probeReady\(\)\) return;/);
+  assert.match(main, /\(OPEN_MIC \|\| pttOnce\(\) \|\| !probeReady\(\)\) && Date\.now\(\) - ptt\.startedAt > 700\) pttStop\('toggle'\)/);
+  assert.match(ui, /pttAgain \? 'Press again to send' : 'Release to send'/);
+  const caps = Object.assign({}, mac, { once: true });
+  for (const s of [S.key, S.guide, S.done]) { const c = T.card(s, { caps: Object.assign({ source: true }, caps) }); assert.doesNotMatch(JSON.stringify([c.body, c.spoken, c.ways]), /[Hh]old|let go/); }
+  assert.match(read('../src/main-companion.js'), /for \(const key of \['openMic', 'pttOnce'/);
 });
 
 test('main: the Mac default is clear of macOS and of Pip\'s own keys', () => {

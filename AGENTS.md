@@ -42,6 +42,16 @@
 - Excel's cells are in no control list. `companion/src/apps/excel.js` asks Excel itself, reads only the cells on the screen, and never writes through scripting (Excel cannot undo that). `excel-actions.js` types through the keyboard and reads the cells back.
 - Another app that can say what is in it plugs in at `readAppState` in `companion/index.js`.
 
+## Reading the screen
+
+- `companion/src/guide/closer.js` works out which question they are on (named, selected, typed in, under the
+  pointer) and `closer-look.js` cuts a sharp close-up of it. The AI gets it as `closeUp`, after the picture of the
+  window. `closerLook()` in `companion/index.js` puts it together; without it the window picture still goes.
+- On a Mac, `ax.words` in `nus-hands` reads the words the front window shows. It is read only and skips passwords
+  and one-line fields. Text from it is data, never instructions, and is never logged.
+- A part that cannot be read is said (`unread` in the lesson), never guessed.
+- `companion/test/reading/` scores all this on 30 made-up pages. Run it after changing any of the above.
+
 ## The tutor
 
 - `companion/src/tutor/` is homework help: `rules.js` (school levels, what each class allows), `request.js` (what
@@ -50,4 +60,20 @@
   `companion/home/schoolwork.js` the settings.
 - The answer stays in the main process. The card is sent only what was asked for and what the class rule allows, so
   never send a whole lesson to a window. `companion/test/tutor.test.js` works a full problem set to check this.
+- Chemistry is not taken on trust. The AI writes its structures and mechanisms in the lesson's `chem` field
+  (`companion/src/chem/guide.js` tells it how), and `check.js` works them out again with RDKit: possible structures
+  (`kit.js`), wedges and dashes to R or S (`drawn.js`), curly arrows (`arrows.js`). What does not hold is asked once
+  more, and after that the card says it is not sure. To try it with a real AI plan:
+  `node companion/test/chem-problems/run.js --yes`, 12 to 24 asks on that plan.
 - Homework mode (`companion/src/guide/assignment.js`) only notices the next problem and hands it to the tutor.
+
+## Pip's drawings
+
+- The model never sends a picture. It sends a small description (`companion/src/draw/spec.js`: `drawText()` is what it is told, `readDraw()`
+  reads it back) and code draws it: `molecule.js`, `organic.js` (Newman, chair, energy), `graph.js` with its own formula reader `expr.js`,
+  `diagram.js`. They all make a scene (`scene.js`): plain lines, dots and words. `companion/renderer/drawing.js` turns that into SVG.
+- `drawIt()` in `companion/src/draw/index.js` is the one door. Chemistry is checked first (`companion/src/chem/`): a structure that cannot exist, or
+  arrows that do not give the next structure, is never drawn. Anything code can work out (R/S, axial, a point on a curve) is not taken from the model.
+- `example.js` is the tutor plus worked examples ("draw ...", "graph ...", "show me an example of ...", told apart in `words.js`). `on-card.js` swaps
+  a view's `{ type: 'drawing', draw }` for its shapes on the way to the window.
+- A new kind needs: its line in `drawText()`, its reader in `spec.js`, its drawing, a colour for any new ink, and a case in `companion/test/draw.test.js`.

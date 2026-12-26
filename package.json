@@ -30,6 +30,7 @@
     "url": "https://github.com/higamer312/JustDoit.git"
   },
   "dependencies": {
+    "@rdkit/rdkit": "^2026.9.3",
     "mammoth": "^1.12.1",
     "onnxruntime-node": "1.29.0",
     "pdf-parse": "^1.1.1",

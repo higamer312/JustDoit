@@ -35,8 +35,10 @@ function secrets(answer) {
   return [...out];
 }
 
-function leaks(sentence, answer, problem) {
+// also: other names of the answer, such as a compound's ("2-methyl-2-butene").
+function leaks(sentence, answer, problem, also = []) {
   const s = norm(sentence), given = norm(problem);
+  for (const name of also) { const n = tight(norm(name)); if (n.length >= 5 && !tight(given).includes(n) && tight(s).includes(n)) return true; }
   // Multiple choice: "B", "(b) mitochondria", "choice c".
   const choice = /^(?:choice |option )?\(?([a-h])\)?(?:[).:]|\s|$)/.exec(norm(answer));
   if (choice && new RegExp('\\b(?:answer|choice|option|choose|pick|select)\\b[^.]{0,16}(?<![a-z])\\(?' + choice[1] + '(?![a-z\'])').test(s)) return true;
@@ -55,8 +57,8 @@ function leaks(sentence, answer, problem) {
 }
 
 // The hint without the sentences that give the answer away; `instead` when none is left.
-function withoutAnswer(text, { answer, problem }, instead) {
-  const kept = sentences(text).filter((s) => !leaks(s, answer, problem));
+function withoutAnswer(text, { answer, problem, also }, instead) {
+  const kept = sentences(text).filter((s) => !leaks(s, answer, problem, also));
   return kept.length ? kept.join(' ') : instead;
 }
 

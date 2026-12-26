@@ -36,7 +36,10 @@ const { parsePointReply } = require('./src/guide/pointing');
 const { captureDisplay, screenAllowed } = require('./src/screen');
 const MacPerms = require('./src/mac-perms');
 const { Assignment, classifyAsk } = require('./src/guide/assignment');
-const { Tutor } = require('./src/tutor/session');
+const { Examples } = require('./src/draw/example');
+const { drawIt } = require('./src/draw');
+const { drawnViews } = require('./src/draw/on-card');
+const { drawWords } = require('./src/draw/words');
 const { tutorWords, wantsAnswer } = require('./src/tutor/words');
 const Excel = require('./src/apps/excel');
 const { howTo, stuckWords } = require('./src/guide/how-to');
@@ -82,7 +85,8 @@ const { loadCatalog } = require('./src/reflex/catalog');
 const { normRectFromPhys: normRect } = require('./src/guide/verify');
 const { createLedger, activityView } = require('./src/usage-ledger');
 const { createThisWeek } = require('./src/this-week');
-const { createVoice } = require('./src/voice');
+const { createVoice, VOICES, DEFAULT_VOICE } = require('./src/voice');
+const { SAMPLE_LINE } = require('./src/voice/catalog');
 const { createParakeet, pressLoads } = require('./src/voice/parakeet');
 const { createTouchPad } = require('./src/touch-pad');
 // Points to physical pixels and back, on a Mac too (Electron has the calls on Windows only).
@@ -105,6 +109,8 @@ app.whenReady().then(() => assignmentCapturer.start());
 const { grayCells } = require('./src/guide/solve');
 const { createProblemGate } = require('./src/guide/problemgate');
 const { ocrJpeg, ocrWords, sweep: sweepReads } = require('./src/win/ocr');
+const Closer = require('./src/guide/closer');
+const { lookCloser } = require('./src/guide/closer-look');
 const Eyes = require('./src/eyes/mac');
 const { URL, pathToFileURL } = require('url');
 
@@ -236,13 +242,13 @@ const PLAN_GUIDE = 'Answers come through the plan picked in Settings under "What
 // come from here, never from squinting at a screenshot.
 function appGuide() {
   const raw = ptt.accelerator || DEFAULT_PTT_SHORTCUT;
-  const chord = IS_MAC ? raw.replace(/\bCommandOrControl\b/, 'Command').replace(/\bAlt\b/, 'Option') : raw;
+  const chord = IS_MAC ? TalkKey.names(raw, true).join('+') : raw;
   const guide = 'APP GUIDE: Just Click is a standalone voice command assistant. ' +
-    (IS_MAC ? 'This is the Mac version: hold ' + chord + ', talk, and let go to send (a quick tap starts listening until the next press), or click Pip and type. Quick commands work as on Windows ("type hello", "open Safari", "new tab", "close tab", "turn it up", "snap this left") once Just Click is switched on in System Settings, Privacy & Security, Accessibility. Hands (longer tasks, clicking and typing in apps) is a switch in Settings and needs the same permission. Ctrl+Shift+T lets them draw a circle round one thing on the screen, or click it, and then ask about it by typing or talking; Esc clears the circle. '
+    (IS_MAC ? 'This is the Mac version: ' + (pttOnce() ? 'press ' + chord + ' to start talking and press it again to send' : 'hold ' + chord + ', talk, and let go to send (a quick tap starts listening until the next press)') + ', or click Pip and type. The keys, and whether to hold them or press once, are changed in Settings, Talking with Pip. Quick commands work as on Windows ("type hello", "open Safari", "new tab", "close tab", "turn it up", "snap this left") once Just Click is switched on in System Settings, Privacy & Security, Accessibility. Hands (longer tasks, clicking and typing in apps) is a switch in Settings and needs the same permission. Ctrl+Shift+T lets them draw a circle round one thing on the screen, or click it, and then ask about it by typing or talking; Esc clears the circle. '
       : 'Hold ' + chord + ' to talk, or press it to toggle when open mic is on. Ctrl+Shift+T selects what is under the cursor to ask about. ') +
     'Ctrl+Shift+Space shows or hides Pip, and Ctrl+Shift+X hides it at once. ' +
     'The dashboard has Home, Saved, Files, and Settings. Home shows what Pip is doing and opens My week. Saved holds kept walkthroughs, routines, and notes, as a list or a map. Files holds the folders Pip reads. ' +
-    'For schoolwork: "help me with this problem" opens the lesson card beside their work, with one hint at a time; "next step", "show me the full working" and "check my work" go on from there; "homework mode" also notices the next problem by itself. The school level and the rule for each class are in Settings, Schoolwork. ' +
+    'For schoolwork: "help me with this problem" opens the lesson card beside their work, with one hint at a time; "next step", "show me the full working" and "check my work" go on from there; "homework mode" also notices the next problem by itself. "Draw the SN2 mechanism", "graph y = x^2 - 4" or "show me an example of integration by parts" draws it on the same card, one step at a time. The school level and the rule for each class are in Settings, Schoolwork. ' +
     PLAN_GUIDE + ' ' +
     (store.getSettings().webLookups === false ? '' : 'With Claude Code or ChatGPT Codex, Pip can look a fact up online for a question; only a few search words are sent, and "Look things up online" in Settings turns it off. ') +
     'The tray opens the dashboard and has Quit. Closing the dashboard leaves Pip and hotkeys running. There is no plan source yet.' +
@@ -500,6 +506,7 @@ function createOverlayWindow() {
     sendPowerState();
     // The acknowledgements in the Knot's voice, made once if any are missing.
     setTimeout(() => prerenderLines('start'), 30000).unref?.();
+    if (!SMOKE_RUN) voiceOfferSoon(20000);
     send('knot:pos', knotPosPayload());
     send('knot:size', { size: knotSize(), scale: KNOT_SCALE[knotSize()], animate: false });
     send('knot:island', { on: islandOn() });
@@ -1425,7 +1432,7 @@ async function pickUp(l) {
   const step = l.launch || appStepFor(l.app);
   if (step) { try { await getReflex().runRoutine({ name: 'pick up', steps: [step] }, {}); } catch (e) { console.log('[pickup] ' + e.message); } }
   const asks = (l.asks || []).slice(-3);
-  const text = (asks.length ? 'Last time you asked:\n' + asks.map((a) => '· ' + a).join('\n') : l.line) + '\nHold the talk key and carry on.';
+  const text = (asks.length ? 'Last time you asked:\n' + asks.map((a) => '· ' + a).join('\n') : l.line) + '\n' + (pttOnce() ? 'Press' : 'Hold') + ' the talk key and carry on.';
   send('guide:bubble', { text, anchor: 'knot', task: 'ask', style: 'recall', kicker: 'where you left off', actions: [{ id: 'dismiss', label: 'OK' }], sessionId: null });
   noteAsk(); noteWin('recall');
 }
@@ -2312,7 +2319,7 @@ function companionStatus() {
     guide: guide ? guide.status() : { state: 'idle' },
     walkthroughs: walkthroughs ? walkthroughs.list().length : 0,
     nudge: activeNudge ? activeNudge.key : null,
-    ptt: { accelerator: ptt.accelerator, held: ptt.held, fallbacks: PTT_FALLBACKS, usual: IS_MAC ? MAC_PTT_SHORTCUT : DEFAULT_PTT_SHORTCUT },
+    ptt: { accelerator: ptt.accelerator, once: pttOnce(), alone: IS_MAC && TalkKey.alone(ptt.accelerator), openMic: OPEN_MIC, held: ptt.held, fallbacks: PTT_FALLBACKS, usual: IS_MAC ? MAC_PTT_SHORTCUT : DEFAULT_PTT_SHORTCUT },
     reflex: { started: reflexStarted },
     voice: { whisper: !!findWhisper(app.getPath('userData')).exe, model: !!findWhisper(app.getPath('userData')).model, providers: createSTT(store.getSettings()).providers },
   };
@@ -2568,7 +2575,7 @@ function applySettingsPatch(patch) {
   const s = store.setSettings(patch);
   noteSettingsSave();
   // The voice switch: the renderer must know at once whether to use it.
-  if (patch && Object.prototype.hasOwnProperty.call(patch, 'voice')) { try { const st = getVoice().status(); send('voice:state', st); if (st.installed) getVoice().warm(); } catch (_) { /* no voice */ } }
+  if (patch && Object.prototype.hasOwnProperty.call(patch, 'voice')) { try { if (patch.voice === 'system') getVoice().cancel(); const st = getVoice().status(); send('voice:state', st); if (st.installed) getVoice().warm(); } catch (_) { /* no voice */ } }
   // The speech model switch: off lets its memory go at once.
   if (patch && Object.prototype.hasOwnProperty.call(patch, 'speechModel')) { try { getParakeet().settingChanged(); } catch (_) { /* whisper answers */ } }
   // Schoolwork: the card on screen follows a new rule, text size or voice at once.
@@ -2576,8 +2583,9 @@ function applySettingsPatch(patch) {
   // The dictation switch: the probe starts or stops watching the Win keys at once.
   if (patch && Object.prototype.hasOwnProperty.call(patch, 'dictation')) { applyProbeBase(); macDictationSwitched(); routeLog('dictation ' + (dictationOn() ? 'on' : 'off') + ' (' + dictWhy() + ')'); }
   if (STANDALONE) {
+    const touchedOnce = patch && Object.prototype.hasOwnProperty.call(patch, 'pttOnce');
     const nextOpenMic = s.openMic ?? (process.env.NUS_REFLEX_OPENMIC === '1');
-    if (nextOpenMic !== OPEN_MIC && ptt.held) pttStop('settings');
+    if ((nextOpenMic !== OPEN_MIC || touchedOnce) && ptt.held) pttStop('settings');
     OPEN_MIC = nextOpenMic;
     if (patch.knotCorner) send('knot:corner', { corner: s.knotCorner });
     if (Object.prototype.hasOwnProperty.call(patch, 'knotDisplayId')) reboundOverlay();
@@ -2595,7 +2603,7 @@ function applySettingsPatch(patch) {
   // Hands on a Mac: the Accessibility card when it is turned on (never at first start), the helper stopped when it is turned off.
   if (IS_MAC && patch && Object.prototype.hasOwnProperty.call(patch, 'hands')) macHandsSwitched(patch.hands === true);
   if (probeReady() && !reflexStarted) getReflex();
-  if (STANDALONE) send('settings:changed', { ...s, _standalone: true, _founderTools: FOUNDER, _ptt: ptt.accelerator });
+  if (STANDALONE) send('settings:changed', { ...s, _standalone: true, _founderTools: FOUNDER, _ptt: ptt.accelerator, _pttOnce: pttOnce() });
   // The other half of the mirror: the dashboard hears every change, from any door.
   if (hooks.onSettingsChanged) hooks.onSettingsChanged();
   notifyDesktopState();
@@ -2608,7 +2616,8 @@ function setPttShortcut(accelerator) {
   const checked = TalkKey.check(next, IS_MAC);
   if (!checked.ok) return checked;
   const mods = Boolean(modifierChord(next));
-  if (!mods && (!/^(?:(?:CommandOrControl|Control|Alt|Shift)\+)+(?:Space|[A-Z0-9]|F(?:[1-9]|1[0-9]|2[0-4]))$/i.test(next) || next.length > 80)) return { ok: false, error: IS_MAC ? 'Use modifiers with a letter, number, Space, or function key, like Control+Shift+Space.' : 'Use two modifiers on their own (Ctrl+Alt), or modifiers with a letter, number, Space, or function key.' };
+  // A Mac also takes arrows, other keys and one key alone: TalkKey.check above has said yes to them.
+  if (!IS_MAC && !mods && (!/^(?:(?:CommandOrControl|Control|Alt|Shift)\+)+(?:Space|[A-Z0-9]|F(?:[1-9]|1[0-9]|2[0-4]))$/i.test(next) || next.length > 80)) return { ok: false, error: 'Use two modifiers on their own (Ctrl+Alt), or modifiers with a letter, number, Space, or function key.' };
   if (mods && !probeReady()) return { ok: false, error: IS_MAC ? 'On a Mac the talk key needs a letter or Space with the modifiers, like Control+Shift+Space.' : 'Holding modifiers on their own needs the Windows probe, which is not running. Pick a key with a letter or Space.' };
   if (RESERVED_SHORTCUTS.has(next.toLowerCase()) && next.toLowerCase() !== LEGACY_PTT_SHORTCUT.toLowerCase() || next.toLowerCase() === String(registeredAssistShortcut).toLowerCase()) return { ok: false, error: 'That shortcut is reserved.' };
   if (dict.accelerator && next.toLowerCase() === dict.accelerator.toLowerCase()) return { ok: false, error: 'Those are the Dictation keys. Try others.' };
@@ -2619,7 +2628,7 @@ function setPttShortcut(accelerator) {
   // The usual keys are not a choice: they move if the usual keys ever do.
   store.setSettings({ shortcuts: { ptt: next, pttChosen: !(IS_MAC && next === MAC_PTT_SHORTCUT) } });
   registerPttShortcut();
-  if (STANDALONE) send('settings:changed', { ...store.getSettings(), _standalone: true, _founderTools: FOUNDER, _ptt: ptt.accelerator });
+  if (STANDALONE) send('settings:changed', { ...store.getSettings(), _standalone: true, _founderTools: FOUNDER, _ptt: ptt.accelerator, _pttOnce: pttOnce() });
   notifyDesktopState();
   return { ok: !!ptt.accelerator, accelerator: ptt.accelerator, requested: next, fallback: ptt.accelerator !== next, warn: checked.warn || '' };
 }
@@ -2631,7 +2640,7 @@ function registerIpc() {
     handle: (channel, fn) => ipcMain.handle(channel, (event, ...args) => { if (!trusted(event)) throw new Error('Untrusted Companion caller.'); return fn(event, ...args); }),
     on: (channel, fn) => ipcMain.on(channel, (event, ...args) => { if (trusted(event)) fn(event, ...args); }),
   };
-  companionIpc.handle('companion:settings:get', () => ({ ...store.getSettings(), _migrationNote: store.migrationNote(), _founderTools: FOUNDER, _standalone: STANDALONE, _ptt: ptt.accelerator, _knotPos: knotPosPayload() }));
+  companionIpc.handle('companion:settings:get', () => ({ ...store.getSettings(), _migrationNote: store.migrationNote(), _founderTools: FOUNDER, _standalone: STANDALONE, _ptt: ptt.accelerator, _pttOnce: pttOnce(), _knotPos: knotPosPayload() }));
   // The overlay may change only what its own surfaces offer; anything else in
   // a patch is dropped before it reaches the store.
   companionIpc.handle('companion:settings:set', (_e, patch) => applySettingsPatch(overlayPatch(patch)));
@@ -2754,7 +2763,7 @@ function registerIpc() {
   companionIpc.handle('companion:voice:say', async (_e, text) => {
     try {
       const line = String(text || '').slice(0, 400);
-      const hit = getLines().get(line);
+      const hit = getLines().get(line) || voiceSample(line);
       if (hit) return { sampleRate: hit.sampleRate, pcm: hit.pcm.buffer.slice(hit.pcm.byteOffset, hit.pcm.byteOffset + hit.pcm.byteLength), ms: 0, secs: hit.secs, cached: true };
       const a = await getVoice().synth(line);
       getLines().put(line, a);
@@ -2795,6 +2804,8 @@ function registerIpc() {
     // Hands: the card's buttons, and OK or Esc on its bubbles while it runs.
     // The tour's cards, and the person's typed answers to them.
     if (p && p.action && /^tour-/.test(String(p.action))) { tourAction(String(p.action), String(p.text || '')); return; }
+    if (p && p.action === 'voice-get') { guideDismiss('voice'); voiceGet().then((st) => { if (st.own.installed && st.voice !== 'system') flash('My own voice is in.', 4000); }).catch((e) => { console.log('[voice] ' + e.message); flash(Tour.VOICE_FAILED_LINE, 6000); }); return; }
+    if (p && p.action === 'voice-system') { guideDismiss('voice'); applySettingsPatch({ voice: 'system' }); return; }
     if (p && p.action === 'hands-yes') { if (agent) agent.answer(true); return; }
     if (p && p.action === 'hands-no') { if (agent) agent.answer(false); return; }
     if (p && p.action === 'hands-access-open' && IS_MAC) { guideDismiss('access'); macAllowAccessibility(); return; }
@@ -3553,10 +3564,35 @@ function getVoice() {
   }
   return voice;
 }
+// The one way Pip's voice is fetched, and always from a button that says how big it is.
+function voiceGet(name) { return getVoice().install(name).then((st) => { if (st && st.own.installed) prerenderLines('install'); return st; }); }
+// How Pip's own voice sounds, from a file, so it can be heard before it is downloaded.
+function voiceSample(line) {
+  if (line !== SAMPLE_LINE) return null;
+  const set = openRecorded((VOICES[store.getSettings().voice] || VOICES[DEFAULT_VOICE]).sample);
+  return set && set.get(line);
+}
+// Somebody whose setup is behind them and who was never asked: they came from a version with the voice
+// inside it (0.1.1), or skipped the setup. Asked once here; Home keeps offering it.
+let voiceOfferTimer = null;
+function voiceOfferSoon(ms) { clearTimeout(voiceOfferTimer); voiceOfferTimer = setTimeout(() => { voiceOffer(); }, ms); if (voiceOfferTimer.unref) voiceOfferTimer.unref(); }
+async function voiceOffer() {
+  try {
+    const prefs = hooks.tourPrefs && hooks.tourPrefs.get();
+    if (!prefs || prefs.voice_offered) return;
+    const st = getVoice().status(), own = st.own;
+    if (st.saved || own.installed) return;
+    // The setup asks it itself. Busy, off, or a card up (the permissions, after an update): a little later.
+    if (prefs.tour_done !== true || !isOn() || st.downloading || !nothingGoingOn() || !(await slotFree()) || tour) { voiceOfferSoon(60000); return; }
+    hooks.tourPrefs.set('voice_offered', true);
+    send('guide:bubble', { text: 'My own voice is now a separate download, so I ask first. It is ' + Tour.voiceMb(own.bytes) + (own.free == null ? '.' : ', and you have ' + Tour.voiceFree(own.free) + ' free.') + ' Until then I use your computer\'s voice.',
+      anchor: 'knot', task: 'ask', kicker: 'my voice', sessionId: null,
+      actions: (Tour.voiceFits(own) ? [{ id: 'voice-get', label: 'Download ' + Tour.voiceMb(own.bytes), primary: true }] : []).concat([{ id: 'voice-system', label: 'Keep this voice' }]) });
+  } catch (e) { console.log('[voice] offer: ' + e.message); }
+}
 // Parakeet (src/voice/parakeet.js): an optional engine for finished
 // sentences, off until the person turns it on. Creating this starts nothing; off or not installed there
 // is no worker, and Whisper answers.
-const PARAKEET_AUTO_INSTALL_MS = 45000;
 let parakeet = null;
 function getParakeet() {
   if (!parakeet) {
@@ -3576,7 +3612,13 @@ function getLines() {
       // The fixed lines come with the app, made when it was built (0.1.33): nothing to make at
       // a first start for the voice Nūs ships with.
       shipped: shippedLinesDir(),
-      recorded: () => { try { const st = getVoice().status(); const v = getVoice().VOICES[st.voice]; return st.installed && v ? openRecorded(v.lines) : null; } catch (_) { return null; } },
+      // During the setup they play before any voice is on this computer, until the Mac's own is chosen.
+      recorded: () => {
+        try {
+          const st = getVoice().status(), all = getVoice().VOICES, v = all[st.voice] || (tour && st.saved !== 'system' ? all[DEFAULT_VOICE] : null);
+          return v && (st.installed || tour) ? openRecorded(v.lines) : null;
+        } catch (_) { return null; }
+      },
       voiceKey: () => {
         try { const st = getVoice().status(); const v = getVoice().VOICES[st.voice]; return st.installed && v ? voiceKeyOf(st.voice, v) : ''; } catch (_) { return ''; }
       },
@@ -4167,8 +4209,8 @@ function planLlm() {
     model: GUIDE_FAST_MODEL,
     warmHint: () => lastDesktopWarm,
     stopped: () => born !== stopSeq,
-    async complete({ system, turns, imageDataUrl, onDelta, signal, model, effort }) {
-      const r = born !== stopSeq ? { error: 'aborted' } : await hooks.desktopComplete(conversationPrompt(turns), { model: model || GUIDE_FAST_MODEL, fast: true, effort, system, image: imageDataUrl || undefined, onDelta, signal });
+    async complete({ system, turns, imageDataUrl, closeUp, onDelta, signal, model, effort }) {
+      const r = born !== stopSeq ? { error: 'aborted' } : await hooks.desktopComplete(conversationPrompt(turns), { model: model || GUIDE_FAST_MODEL, fast: true, effort, system, image: imageDataUrl || undefined, closeUp: closeUp || undefined, onDelta, signal });
       lastDesktopWarm = r && typeof r.warm === 'boolean' ? r.warm : null;
       if (r && r.plan) lastPlan = r.plan === 'claude' ? 'claude-code' : r.plan;
       if (!r || r.error) {
@@ -4467,25 +4509,33 @@ async function assignmentRoute(text, source) {
 let tutor = null;
 function getTutor() {
   if (tutor) return tutor;
-  tutor = new Tutor({
+  const showCard = drawnViews({ draw: drawIt, send: (view) => { send('tutor:view', view); tutorShown(view); }, log: (m) => console.log('[draw] ' + m) });
+  // The tutor, plus worked examples drawn step by step on the same card (src/draw/example.js).
+  tutor = new Examples({
+    draw: drawIt,
     settings: () => store.getSettings().tutor,
     front: () => getGuide().foreground(),
-    capture: async () => {
+    circleKeys: IS_MAC ? 'Control+Shift+T' : null,
+    capture: async ({ kind = 'help', question = '', previous = '', front = null } = {}) => {
       const cursor = getAssignment().d.cursor();
+      // Checking again is about the problem on the card, wherever the pointer is by now.
+      const lookP = closerLook({ ask: question || (kind === 'check' ? previous : ''), fg: front, always: true, which: kind !== 'next' });
       let cap = null;
       try { cap = await getAssignment().d.capture({ model: true }); } catch (e) { console.log('[tutor] window capture: ' + e.message); }
       // No window in front to cut out (a Mac without its eyes): the whole screen, our own things painted out.
       if (!cap || !cap.dataUrl) cap = await guideCapture();
-      return cap && cap.dataUrl ? { dataUrl: cap.dataUrl, cursor } : null;
+      const look = cap && cap.dataUrl ? await lookP : null;
+      return cap && cap.dataUrl ? { dataUrl: cap.dataUrl, cursor, closeUp: look && look.closeUp, reading: look ? look.reading : '' } : null;
     },
-    complete: ({ system, text, image, signal, onDelta }) => {
+    // worked: a drawn example, reasoned out with no picture to read. careful: a second look at something that did not check out.
+    complete: ({ system, text, image, closeUp, signal, onDelta, careful, worked }) => {
       const llm = drawFakeBrain() || planLlm();
-      return llm.complete({ system, turns: [{ role: 'user', text }], imageDataUrl: image, effort: image ? 'medium' : 'low', ...(image ? { model: solveModelFor('checker') } : {}), signal, onDelta });
+      return llm.complete({ system, turns: [{ role: 'user', text }], imageDataUrl: image, closeUp, effort: careful ? 'high' : image || worked ? 'medium' : 'low', ...(image || worked ? { model: solveModelFor('checker') } : {}), signal, onDelta });
     },
-    send: (channel, payload) => { send(channel, payload); if (channel === 'tutor:view') tutorShown(payload); },
+    send: (channel, payload) => { if (channel === 'tutor:view') showCard(payload); else send(channel, payload); },
     stopVoice: () => hushSpeech('tutor'),
     mark: tutorMark,
-    record: (rec) => { getLedger().record({ feature: 'solve', provider: planLlm().provider, outcome: rec.outcome, ms: rec.ms, note: 'tutor ' + rec.kind + ', ' + rec.rule }); if (rec.outcome === 'ok') noteWin('solve'); },
+    record: (rec) => { getLedger().record({ feature: 'solve', provider: planLlm().provider, outcome: rec.outcome, ms: rec.ms, note: 'tutor ' + rec.kind + ', ' + rec.rule + (rec.again ? ', second look' : '') + (rec.unsound ? ', not confirmed' : '') }); if (rec.outcome === 'ok') noteWin('solve'); },
     log: (m) => console.log('[tutor] ' + m),
   });
   return tutor;
@@ -4531,6 +4581,16 @@ function tutorFromWords(text, source, heardAt) {
   if ((agent && agent.active()) || tour || selection) return false;
   const t = getTutor();
   if (t.hearClass(text)) return true;
+  // "Draw the SN2 mechanism", "show me an example of integration by parts".
+  const d = drawWords(text, { showing: t.exampleUp, lesson: t.showing() && !t.exampleUp });
+  if (d) {
+    routeLog('-> draw ' + d.act + ': "' + String(text).slice(0, 80) + '"');
+    noteAsk();
+    if (d.act === 'another') t.action('another');
+    else { releaseAssignmentSelection(); sayAck(d.screen ? 'reading' : 'sure', source, heardAt); t.example(d.text, { screen: d.screen }); }
+    restoreKnotStateAfterAssignment();
+    return true;
+  }
   const w = tutorWords(text, { showing: t.showing(), kept: t.kept() });
   if (!w) return false;
   if (guidePointing() && ['next', 'back', 'close'].includes(w.act)) return false;
@@ -4612,10 +4672,10 @@ async function guideCapture() {
 // this, in the capture worker, beside the model call. The model's own picture
 // is the fallback.
 const DRAW_OCR_MAXSIDE = Number(process.env.NUS_DRAW_OCR_MAXSIDE) || 3200;
-async function guideWords(cap) {
+async function guideWords(cap, displayId = store.getSettings().knotDisplayId) {
   let jpeg = cap && cap.jpeg;
   try {
-    const sharp = await assignmentCapturer.captureModel(store.getSettings().knotDisplayId, { maxSide: DRAW_OCR_MAXSIDE, quality: 85, enlarge: 1.5, masks: overlayMasks() });
+    const sharp = await assignmentCapturer.captureModel(displayId, { maxSide: DRAW_OCR_MAXSIDE, quality: 85, enlarge: 1.5, masks: overlayMasks() });
     if (sharp && sharp.jpeg) jpeg = sharp.jpeg;
   } catch (e) { console.log('[guide] marks: sharp capture failed, reading the model picture:', e.message); }
   if (!jpeg) throw new Error('no picture to read');
@@ -4625,6 +4685,45 @@ async function guideWords(cap) {
   // The picture these boxes are in, for a second read of what this one left out.
   Object.defineProperty(words, 'picture', { value: jpeg, enumerable: false });
   return words;
+}
+// A closer look at the question they are on (src/guide/closer.js): the window's own words where the app
+// gives them, the words in the picture, what is selected, where they type and where the pointer is say which
+// one; that part of the screen goes to the model large, beside the whole window.
+//   words: a read of this same screen already under way (guideWords), or null
+// -> { closeUp, reading } or null. Never throws: without it the picture still goes as before.
+const APP_WORDS_MS = 900;
+async function closerLook({ ask = '', fg = null, words = null, always = false, which = true }) {
+  const stopped = stopCheck(), t0 = Date.now();
+  try {
+    const front = fg || await getGuide().foreground();
+    if (!front || !front.rect || stopped()) return null;
+    const pipDisplay = store.getSettings().knotDisplayId;
+    const display = screen.getAllDisplays().find((d) => d.id === (front.displayId ?? pipDisplay)) || screen.getPrimaryDisplay();
+    const b = display.bounds, origin = screenPoints().dipToScreen({ x: b.x, y: b.y }), scale = display.scaleFactor || 1;
+    const part = (r) => ({ x: (r.x - origin.x) / (b.width * scale), y: (r.y - origin.y) / (b.height * scale), w: (r.w || 0) / (b.width * scale), h: (r.h || 0) / (b.height * scale) });
+    const mac = macControls();
+    const ownP = mac ? Promise.race([mac.request('words', { pid: front.pid }).catch((e) => { console.log('[closer] the app gave no words: ' + e.message); return null; }), new Promise((r) => setTimeout(() => r(null), APP_WORDS_MS))]) : null;
+    // The read under way is of Pip's own display. The window may be on another one.
+    let ocr = words && display.id === (pipDisplay ?? screen.getPrimaryDisplay().id) ? await words : null;
+    if (!ocr && textReader()) ocr = await guideWords(null, display.id).catch((e) => { console.log('[closer] no words: ' + e.message); return null; });
+    let jpeg = ocr && ocr.picture;
+    if (!jpeg) { const cap = await assignmentCapturer.captureModel(display.id, { maxSide: DRAW_OCR_MAXSIDE, quality: 88, masks: overlayMasks() }); jpeg = cap && cap.jpeg; }
+    const own = ownP && await ownP;
+    if (!jpeg || stopped()) return null;
+    const covers = overlayMasks().map(part), mouse = screen.getCursorScreenPoint();
+    const cursor = { x: (mouse.x - b.x) / b.width, y: (mouse.y - b.y) / b.height };
+    const lines = own && own.ok ? Closer.ownLines((own.words || []).map((w) => ({ t: w.t, kind: w.kind, box: part(w.rect) }))) : [];
+    const picked = own && own.selection;
+    const look = lookCloser({
+      image: nativeImage.createFromBuffer(Buffer.from(jpeg)), front: part(front.rect), ocr, ask, always, which, covers, nativeImage, screenHeight: b.height * scale,
+      app: own && own.ok ? { lines, selection: picked ? { text: picked.text, box: picked.rect ? part(picked.rect) : Closer.findText(lines, picked.text) } : null, typing: own.typing ? { box: part(own.typing) } : null } : null,
+      // The pointer on something of Pip's says nothing about the page under it.
+      cursor: covers.some((c) => Closer.overlaps(c, { ...cursor, w: 0.0001, h: 0.0001 })) ? null : cursor,
+    });
+    // How it went, never what is on the page.
+    console.log('[closer] ' + look.questions.length + ' questions, ' + (look.focus.question ? 'on number ' + look.focus.question.n : 'not sure which') + (look.focus.by ? ' (' + look.focus.by + ')' : '') + ', ' + lines.length + ' lines from the app, ' + (look.closeUp ? 'close-up' : 'no close-up') + (look.trouble.length ? ', ' + look.trouble.length + ' hard to read' : '') + ', ' + (Date.now() - t0) + ' ms');
+    return look;
+  } catch (e) { console.log('[closer] ' + e.message); return null; }
 }
 // The second read (src/guide/reread.js): Windows OCR leaves out a line made of
 // one-character words ("x = 9") and now and then half of a short one. Each
@@ -4846,7 +4945,8 @@ function getGuide() {
     // their places: Windows, or a Mac with its eyes up. Without them an answer
     // would pay for the rules and draw almost nothing.
     drawOn: () => (process.platform === 'win32' || eyesReady()) && process.env.NUS_DRAW !== '0' && store.getSettings().drawOnScreen !== false,
-    readWords: guideWords,
+    readWords: (cap) => guideWords(cap),
+    closer: closerLook,
     rereadWords: guideReread,
     brightness: captureBrightness,
     // The front window's own words (uia.text, never a password field), for a
@@ -5037,6 +5137,10 @@ const PTT_MIN_BYTES = Math.floor(16000 * 2 * 0.35);
 const VK_SPACE = 32;
 const ptt = { held: false, chunks: [], startedAt: 0, timer: null, accelerator: null, vk: VK_SPACE, chord: null, streaming: false, finals: 0, press: 0, lastPressAt: 0 };
 // Open mic for the reflex layer: one press starts listening, the next ends it.
+// Press once to start, again to send, instead of holding (Settings, Mac only). Open mic works that way
+// too, and so does one key alone: the release is read from the modifiers, and it has none.
+const PTT_ONCE_MAX_MS = 60000;
+function pttOnce() { return IS_MAC && (OPEN_MIC || store.getSettings().pttOnce === true || TalkKey.alone(ptt.accelerator)); }
 let OPEN_MIC = process.env.NUS_REFLEX_OPENMIC === '1';
 const OPEN_MIC_MAX_MS = 180000;
 
@@ -5055,7 +5159,7 @@ function getListener() {
         routeUtterance(text, 'voice', meta.heardAt, meta.seg);
         return true;
       },
-      onPartial: (text, meta) => { showHeard(text); if (ptt.heldText || heardBack(text) || selection || assignment?.isOn() || classifyAsk(text, false)) return; if (tutorWords(text, { showing: Boolean(tutor && tutor.showing()) })) return; if (morningAskPending() || layerWords(text)) return; if (parseRecallAsk(text)) { warmRecallBrain(); return; } earlyGuideRead(text, 'voice'); if (!state.busy && !ownPath(text) && !handsClaims(text) && !handsFollowUp(text) && !(agent && agent.active())) getReflex().handle(text, { final: false, uttId: meta && meta.seg, keyed: !OPEN_MIC }).catch(() => {}); },
+      onPartial: (text, meta) => { showHeard(text); if (ptt.heldText || heardBack(text) || selection || assignment?.isOn() || classifyAsk(text, false)) return; if (drawWords(text) || tutorWords(text, { showing: Boolean(tutor && tutor.showing()) })) return; if (morningAskPending() || layerWords(text)) return; if (parseRecallAsk(text)) { warmRecallBrain(); return; } earlyGuideRead(text, 'voice'); if (!state.busy && !ownPath(text) && !handsClaims(text) && !handsFollowUp(text) && !(agent && agent.active())) getReflex().handle(text, { final: false, uttId: meta && meta.seg, keyed: !OPEN_MIC }).catch(() => {}); },
       // Names whisper should know: the product, and the people and courses in memory.
       vocabulary: () => whisperVocabulary(),
       // The optional engine for finished sentences; nothing changes until it is on and loaded.
@@ -5179,9 +5283,9 @@ function restoreKnotState() {
 // talk key says so in one plain line, the microphone is never opened, and typing still works.
 const MAC_NO_SPEECH = 'Talking is not set up on this Mac. Click me and type your question.';
 const MAC_MIC_OFF = 'I cannot hear you: the microphone is off for Just Click. In the menu bar, click my icon, choose Mac permissions, and press Allow beside Microphone. You can still click me and type.';
-const macMicOn = () => 'Thanks. Now hold ' + TalkKey.words(ptt.accelerator, true) + ', say your question, and let go to send.';
+const macMicOn = () => 'Thanks. Now ' + (pttOnce() ? 'press ' : 'hold ') + TalkKey.words(ptt.accelerator, true) + ', say your question, and ' + (pttOnce() ? 'press again to send.' : 'let go to send.');
 const MAC_STT_FAILED = 'I could not turn that into words on this Mac. Click me and type your question.';
-const PTT_MISSED = IS_MAC ? 'I did not catch that. Hold the keys, speak, then let go.' : 'I did not catch that. Hold the key and speak.';
+const pttMissed = () => pttOnce() ? 'I did not catch that. Press the talk key, speak, then press it again.' : IS_MAC ? 'I did not catch that. Hold the keys, speak, then let go.' : 'I did not catch that. Hold the key and speak.';
 function macSpeechReady() {
   try { return createSTT(store.getSettings()).available || getListener().available; } catch (_) { return false; }
 }
@@ -5204,7 +5308,7 @@ async function macMicAllowed(okLine = macMicOn) {
   flash(MAC_MIC_OFF, 10000);
   return false;
 }
-// The talk key on a Mac goes through here first (registerPttShortcut). Hold it, speak, let go to
+// The talk key on a Mac goes through here first (registerPttShortcut). Unless pttOnce(): hold it, speak, let go to
 // send; a quick tap instead (let go within MAC_TAP_MS) keeps listening until the next press.
 // The release comes from src/voice/mac-release.js (the modifier state, no permission needed).
 const MAC_TAP_MS = 450;
@@ -5213,7 +5317,7 @@ function stopMacReleaseWatch() {
 }
 function startMacReleaseWatch() {
   stopMacReleaseWatch();
-  if (!IS_MAC || OPEN_MIC || probeReady()) return;
+  if (!IS_MAC || pttOnce() || probeReady()) return;
   const mods = macChordMods(ptt.accelerator);
   if (!mods.length) return;
   const press = ptt.press;
@@ -5257,7 +5361,7 @@ function pttStart() {
   // repeat used to count as a fresh press, so holding the keys opened and
   // closed the mic every 700 ms and chopped speech into fragments (live
   // 2026-09-21). One press is one run of callbacks with no 400 ms gap in it.
-  if (OPEN_MIC) {
+  if (OPEN_MIC || pttOnce()) {
     const now = Date.now();
     const repeat = now - (ptt.lastCallAt || 0) < 400;
     ptt.lastCallAt = now;
@@ -5265,7 +5369,7 @@ function pttStart() {
   }
   if (ptt.held) {
     // Key repeat while held (probe) or a second press to end (no probe).
-    if ((OPEN_MIC || !probeReady()) && Date.now() - ptt.startedAt > 700) pttStop('toggle');
+    if ((OPEN_MIC || pttOnce() || !probeReady()) && Date.now() - ptt.startedAt > 700) pttStop('toggle');
     return;
   }
   if (state.capturing) { flash('Listening to a meeting right now. Stop that first to talk to me.', 3500); return; }
@@ -5299,13 +5403,13 @@ function pttStart() {
     ptt.lastPressAt = at;
   } catch (_) { /* whisper answers */ }
   if (ptt.streaming) getListener().reset();
-  send('ptt:state', { held: true });
+  send('ptt:state', { held: true, once: pttOnce() });
   send('guide:state', { state: 'listening', task: 'guide' });
   if (probeReady() && !OPEN_MIC && !ptt.chord) {
     if (guidePointing()) guide.startWatch([ptt.vk]);
     else probe.watch({ keys: [ptt.vk], click: false, fg: false }).catch(() => {});
   }
-  ptt.timer = setTimeout(() => pttStop('timeout'), OPEN_MIC ? OPEN_MIC_MAX_MS : PTT_MAX_MS);
+  ptt.timer = setTimeout(() => pttStop('timeout'), OPEN_MIC ? OPEN_MIC_MAX_MS : pttOnce() ? PTT_ONCE_MAX_MS : PTT_MAX_MS);
   startMacReleaseWatch();
 }
 
@@ -5367,11 +5471,11 @@ async function pttStop(reason) {
     await hearWholePress(pcm, press);
     if (seq !== stopSeq) return;
     routeHeldOnRelease();
-    if (!ptt.finals) { flash(PTT_MISSED, 3000); restoreKnotState(); }
+    if (!ptt.finals) { flash(pttMissed(), 3000); restoreKnotState(); }
     else if (!(guide && guide.active())) restoreKnotState();
     return;
   }
-  if (pcm.length < PTT_MIN_BYTES || rms16(pcm) < RMS_GATE) { flash(PTT_MISSED, 3000); restoreKnotState(); return; }
+  if (pcm.length < PTT_MIN_BYTES || rms16(pcm) < RMS_GATE) { flash(pttMissed(), 3000); restoreKnotState(); return; }
   const settings = store.getSettings();
   const stt = createSTT(settings);
   if (!stt.available) { flash(NO_SPEECH_COPY, 5000); restoreKnotState(); return; }
@@ -5787,14 +5891,9 @@ function takeNeutral() {
 // but one: the key check on card 7 is the host's own one-word ping, the same
 // one the dashboard's Keys card runs, and only when a key was just pasted.
 let tour = null;   // { step, name, qa, hear, caps, from, handsRunning, handsAbort, shown, voiceWas }
-// room: false when the disk holding the voice has under 2 GB free, so the download is not
-// started by itself (the voice is about 350 MB packed and more unpacked). Unknown counts as room.
-function voiceRoom() {
-  try { const st = fs.statfsSync(app.getPath('userData')); return Number(st.bavail) * Number(st.bsize) >= 2 * 1024 ** 3; } catch (_) { return true; }
-}
 function tourVoiceInfo() {
   const optedOut = store.getSettings().voice === 'system';
-  try { const st = getVoice().status(); return { installed: !!st.installed, downloading: st.downloading || null, label: st.label || '', room: st.installed ? true : voiceRoom(), optedOut }; } catch (_) { return { installed: false, downloading: null, label: '', room: true, optedOut }; }
+  try { const st = getVoice().status(); return { installed: !!st.installed, downloading: st.downloading || null, label: st.label || '', own: st.own, optedOut }; } catch (_) { return { installed: false, downloading: null, label: '', own: null, optedOut }; }
 }
 function tourCaps() {
   let whisper = false;
@@ -5802,7 +5901,7 @@ function tourCaps() {
   // mac: the Mac beta's cards (tour.js): no microphone card, no Hands card, typed asks.
   const mac = IS_MAC, macTyped = IS_MAC && !macSpeechReady();
   if (macTyped) whisper = false;
-  return { mac, macTyped, freeSetup: mac && process.arch === 'arm64' && !!hooks.freeOption && hooks.freeOption(), whisper, source: false, cli: false, hands: probeReady(), english: Tour.englishLocale(app.getLocale()), ptt: ptt.accelerator || store.getSettings().shortcuts.ptt, device: '', desktopApp: !STANDALONE,
+  return { mac, macTyped, freeSetup: mac && process.arch === 'arm64' && !!hooks.freeOption && hooks.freeOption(), whisper, source: false, cli: false, hands: probeReady(), english: Tour.englishLocale(app.getLocale()), ptt: ptt.accelerator || store.getSettings().shortcuts.ptt, once: pttOnce(), device: '', desktopApp: !STANDALONE,
     island: islandOn(), hideFromCapture: captureHidden(), captureForcedOff: Boolean(process.env.JARVIS_NO_PROTECT || process.env.NUS_NO_PROTECT), voice: tourVoiceInfo() };
 }
 // Is there a plan to answer with (Claude Code on this computer)? Asked once at
@@ -5812,7 +5911,7 @@ function tourAskAi() {
   const T = tour;
   Promise.resolve().then(() => hooks.tourAi()).then((r) => {
     if (!r || tour !== T || T.settingUp || T.freeReady) return;
-    T.caps.cli = !!r.cli; T.caps.plan = r.plan || ''; T.caps.source = !!r.cli; T.caps.aiKnown = true;
+    T.caps.cli = !!r.cli; T.caps.plan = r.plan || ''; T.caps.source = !!r.cli; T.caps.aiKnown = true; T.caps.freeCopy = r.freeCopy || '';
   }).catch((e) => routeLog('tour: ai status: ' + e.message));
 }
 function tourPublicState() {
@@ -5836,14 +5935,15 @@ function tourLineOver(id, how) {
   if (how === 'cut') { L.done(false); return; }
   if (how === 'silent') setTimeout(() => L.done(true), Tour.readMs(L.text)); else L.done(true);
 }
-function tourSay(text) {
+// as: 'own' or 'mac', a sample in that voice whichever one is in use.
+function tourSay(text, as) {
   if (!text) return Promise.resolve(true);
   tourLineOver(null, 'cut');
   const id = ++tourLineSeq;
   return new Promise((done) => {
     // No word back from the overlay never holds the tour.
     tourLine = { id, text, done, timer: setTimeout(() => { routeLog('tour: no end heard for "' + text.slice(0, 40) + '"'); tourLineOver(id, 'late'); }, Tour.lineCapMs(text)) };
-    send('guide:say', { text, first: true, sessionId: null, cached: Boolean(getLines().get(text)), line: id });
+    send('guide:say', { text, first: true, sessionId: null, cached: as === 'own' || Boolean(getLines().get(text)), system: as === 'mac', line: id });
   });
 }
 // The fixed lines, made ahead in the Knot's own voice so each card's line
@@ -5863,6 +5963,8 @@ function tourCardOut(extra) {
   tour.stopPractice = tour.step === Tour.STEP.stop;
   if (tour.stopPractice) armEsc(); else releaseEsc();
   tour.caps.voice = tourVoiceInfo();
+  // Settings may have changed the talk key since the last card.
+  tour.caps.ptt = ptt.accelerator || tour.caps.ptt; tour.caps.once = pttOnce();
   const card = Object.assign(Tour.card(tour.step, { name: tour.name, caps: tour.caps, qa: tour.qa }), extra || {}, process.env.NUS_TOUR_TRACE === '1' ? { trace: true } : {});
   send('tour:card', card);
   tour.said = tourSay(card.spoken);
@@ -6248,10 +6350,31 @@ function tourLater() {
   restoreKnotState();
   tourNotifyHome();
 }
-// The voice module's state, kept on the tour's caps. Nothing is shown: the voice is not a step.
+// The voice module's state, kept on the tour's caps. Its line shows on the cards once they asked for it.
 function tourVoiceState(st) {
   if (!tour || !st) return;
-  tour.caps.voice = Object.assign(tour.caps.voice || {}, { installed: !!st.installed, downloading: st.downloading || null });
+  tour.caps.voice = Object.assign(tour.caps.voice || {}, { installed: !!st.installed, downloading: st.downloading || null, own: st.own });
+  if (!tour.caps.voiceAsked || tour.perms) return;
+  const progress = Tour.progressOf(tour.caps.voice), word = progress ? progress.label : '';
+  if (word !== tour.voiceWord) { tour.voiceWord = word; send('tour:update', { progress }); }
+}
+// The voice card. A tap picks and plays a sample; nothing is saved or fetched until the button.
+function tourVoicePick(pick) {
+  const v = tour.caps.voice, roomy = pick !== 'own' || v.downloading || Tour.voiceFits(v.own);
+  if (!roomy) { send('tour:update', { status: Tour.VOICE_NO_ROOM_LINE }); return; }
+  tour.caps.voicePick = pick;
+  const { choices, actions } = Tour.voiceView(v, pick);
+  send('tour:update', { choices, actions, status: '' });
+  tourSay(pick === 'own' ? Tour.VOICE_SAMPLE_LINE : Tour.VOICE_SAMPLE_MAC, pick);
+}
+// Continue saves the choice. get: the button said Download, the only one that fetches.
+function tourVoiceChosen(get) {
+  const T = tour;
+  if ((T.caps.voicePick || Tour.voicePick(T.caps.voice)) === 'mac') { T.caps.voiceAsked = false; applySettingsPatch({ voice: 'system' }); return; }
+  if (T.caps.voice.optedOut) applySettingsPatch({ voice: '' });
+  if (!get) return;
+  T.caps.voiceAsked = true;
+  voiceGet().catch((e) => { routeLog('tour: voice download: ' + e.message); if (tour === T && !T.perms) send('tour:update', { progress: null, status: Tour.VOICE_FAILED_LINE }); });
 }
 function tourHeard(text, source) {
   const t = String(text || '').trim();
@@ -6260,7 +6383,7 @@ function tourHeard(text, source) {
     const typed = source === 'typed';
     const name = typed ? Tour.typedName(t) : Tour.nameFrom(t);
     // Not a name: say so, and Continue still works (a person is never held on this card).
-    if (!name) { send('tour:update', { status: typed ? 'Just your first name is fine. Or press Continue.' : 'I heard "' + t.slice(0, 60) + '". Hold the keys and say your name.', actions: Tour.keyActions(tour.caps, false) }); restoreKnotState(); return; }
+    if (!name) { send('tour:update', { status: typed ? 'Just your first name is fine. Or press Continue.' : 'I heard "' + t.slice(0, 60) + '". ' + (pttOnce() ? 'Press' : 'Hold') + ' the keys and say your name.', actions: Tour.keyActions(tour.caps, false) }); restoreKnotState(); return; }
     // The card keeps listening until Continue: a second try ("it's P-R-A-N-A-V")
     // replaces the name instead of going to the reflex layer, which typed it
     // into the window behind (live 2026-11-03).
@@ -6314,9 +6437,10 @@ function tourKeyDone(accelerator) {
       tourKeyProblem(r.error || 'Another app already has those keys. Try others.');
       return;
     }
-    status = 'Those are my keys now. Try them: hold, say your name, let go.' + (r.warn ? ' ' + r.warn : '');
+    status = (pttOnce() ? 'That works now. Try it: press, say your name, press again.' : 'Those are my keys now. Try them: hold, say your name, let go.') + (r.warn ? ' ' + r.warn : '');
   }
   tour.caps.ptt = ptt.accelerator || tour.caps.ptt;
+  tour.caps.once = pttOnce();
   if (win && !win.isDestroyed()) win.blur();   // the keyboard goes back to the app behind
   tourCardOut(Object.assign({ spoken: '' }, status ? { status } : {}, tour.name ? { actions: Tour.keyActions(tour.caps, false) } : {}));
 }
@@ -6353,14 +6477,17 @@ async function tourFreeSetup() {
   send('tour:update', { status: 'Checking for OpenCode…', actions: [{ id: 'tour-free-cancel', label: 'Cancel' }] });
   let result;
   try {
-    result = await hooks.setupOpenCode(status => { if (visible()) send('tour:update', { status }); });
+    // The card said there was nothing to download, or it said the size.
+    result = await hooks.setupOpenCode(status => { if (visible()) send('tour:update', { status }); }, { download: !['own', 'private'].includes(T.caps.freeCopy) });
   } catch {
     result = { message: 'Setup didn’t finish. Try again.' };
   } finally { T.settingUp = false; if (tour === T) releaseEsc(); }
   if (!visible()) return;
   if (!result.ok) {
+    // Nothing usable here after all: the message has the size, and the next press downloads.
+    if (result.needsDownload) T.caps.freeCopy = '';
     send('tour:update', { status: result.message, actions: [
-      { id: 'tour-free', label: 'Try again', primary: true },
+      { id: 'tour-free', label: result.needsDownload ? 'Download OpenCode' : 'Try again', primary: true },
       { id: 'tour-pick-plan', label: 'Other plans' }, { id: 'tour-next', label: 'Later' }
     ] });
     return;
@@ -6397,7 +6524,7 @@ function tourFirstWin(struggle) {
       if (item) { noteWin('reminder'); setTimeout(() => flash('25 minutes, feeds closed. I will check in ' + whenLabel(item.at) + '.', 5000), 4500); }
     } else if (struggle === 'find_in_apps') routeUtterance('What is this window for, and where is the most useful button on it?', 'typed');
     else if (struggle === 'remember' && IS_MAC && !macSpeechReady()) flash('Click me and type "remember that" and anything. Like: remember that my exam is Friday.', 8000);
-    else if (struggle === 'remember' && IS_MAC) flash('Hold ' + TalkKey.words(ptt.accelerator, true) + ', say "remember that" and anything, and let go. Like: remember that my exam is Friday.', 8000);
+    else if (struggle === 'remember' && IS_MAC) flash((pttOnce() ? 'Press ' : 'Hold ') + TalkKey.words(ptt.accelerator, true) + ', say "remember that" and anything, and ' + (pttOnce() ? 'press again.' : 'let go.') + ' Like: remember that my exam is Friday.', 8000);
     else if (struggle === 'remember') flash('Hold ' + String(keys).replace(/\+/g, ' and ') + ' and say "remember that" and anything. Like: remember that my exam is Friday.', 8000);
   }, 700);
 }
@@ -6431,6 +6558,10 @@ function tourAction(action, text) {
     return;
   }
   if (action === 'tour-free' && tour.step === S.ai) { tourFreeSetup(); return; }
+  if (tour.step === S.voice && !tour.perms) {
+    if (action === 'tour-voice-own' || action === 'tour-voice-mac') { tourVoicePick(action === 'tour-voice-own' ? 'own' : 'mac'); return; }
+    if (action === 'tour-next' || action === 'tour-voice-get') { tourVoiceChosen(action === 'tour-voice-get'); tourNext(); return; }
+  }
   if (action === 'tour-next') { tourNext(); return; }
   if (action === 'tour-later' && tour.step === S.hello) { tourLater(); return; }
   if (action === 'tour-mic-heard' && tour.step === S.mic) { send('tour:update', { status: 'Loud and clear.', actions: Tour.continueActions(false) }); tourSay('Loud and clear.'); return; }
@@ -6740,7 +6871,7 @@ async function routeUtterance(text, source, heard, uttId, assignmentAlreadyCheck
       // blocked command): say so instead of silence (live 2026-11-04 06:42:03Z,
       // "reflex: fired 0" and no message at all). Words held for what comes
       // next, an answer to an offer, and the open room mic stay quiet.
-      if (!out.fired && !out.down && !out.held && !out.offer && !openMicSource(source)) flash(NOT_CAUGHT_LINE, 3500);
+      if (!out.fired && !out.down && !out.held && !out.offer && !openMicSource(source)) flash(pttOnce() ? 'I did not catch that. Press the talk key and say it again?' : NOT_CAUGHT_LINE, 3500);
       restoreKnotState();
       return;
     }
@@ -7860,9 +7991,6 @@ function initCompanion(providedHooks = {}) {
   // Companion the user turned off stays off across launches until they turn it
   // back on from the desktop Knot pane.
   registerIpc();
-  // Parakeet is fetched by itself only for someone who turned it on in Settings and whose files
-  // are gone. Whisper, which comes with the app, answers until then, and for everyone else.
-  { const t = setTimeout(() => { if (isOn()) getParakeet().autoInstall().catch(() => {}); }, PARAKEET_AUTO_INSTALL_MS); if (t.unref) t.unref(); }
   // A pause that ran out while the app was closed is over.
   const pausedUntil = Number(settings.pausedUntil) || 0;
   if (!isOn() && pausedUntil && Date.now() >= pausedUntil) store.setSettings({ companionEnabled: true, pausedUntil: 0 });
@@ -7962,7 +8090,7 @@ function initCompanion(providedHooks = {}) {
     activity: () => activityView(getLedger().read(), { now: Date.now(), limit: 50 }),
     // The Knot's own voice: where it stands, and the one-time download.
     voiceStatus: () => getVoice().status(),
-    voiceInstall: (name) => getVoice().install(name).then((st) => { if (st && st.installed) prerenderLines('install'); return st; }),
+    voiceInstall: (name) => voiceGet(name),
     voiceWarm: () => getVoice().warm(),
     // Parakeet: where it stands, and the one-time download. The switch turns on
     // when the download lands, even if the dashboard was closed in the meantime.

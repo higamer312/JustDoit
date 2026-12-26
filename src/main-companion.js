@@ -113,7 +113,7 @@ function applyAutostart(on) { autostart.apply(on); }
 function settingsPatch(patch) {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw new Error('Invalid settings.');
   const clean = {};
-  for (const key of ['openMic', 'persistTranscripts', 'saveAudio', 'speakReplies', 'smart', 'proactive', 'hideFromCapture', 'sounds', 'focusGuard', 'tasks', 'hands', 'knotIsland']) if (typeof patch[key] === 'boolean') clean[key] = patch[key];
+  for (const key of ['openMic', 'pttOnce', 'persistTranscripts', 'saveAudio', 'speakReplies', 'smart', 'proactive', 'hideFromCapture', 'sounds', 'focusGuard', 'tasks', 'hands', 'knotIsland']) if (typeof patch[key] === 'boolean') clean[key] = patch[key];
   // Draw on the screen (0.1.38): answers about the screen mark what they talk about.
   if (typeof patch.drawOnScreen === 'boolean') clean.drawOnScreen = patch.drawOnScreen;
   // Look things up online (companion/src/lookup.js): on unless the person turns it off.
@@ -160,17 +160,17 @@ async function testPlan(id) {
 // "What Pip runs on" in Settings: each plan with its state and what the person is told about it.
 async function planPanel() {
   const { current, plans } = await ai.plans();
-  const words = ({ title, tool, short, free, company, needs }) => ({ title, tool, short, free, company, needs });
+  const words = ({ title, tool, short, free, company, needs, size }) => ({ title, tool, short, free, company, needs, size });
   return { current, plans: plans.map(p => ({ ...p, ...words(PLANS[p.id]), message: p.error ? plainAskError(failureText({ error: p.error, plan: p.id })) : '' })) };
 }
 function planId(id) { if (!PLANS[id]) throw new Error('Unknown plan.'); return id; }
 function selectPlan(id) { companion.setSettings({ plan: ai.setPlan(planId(id)) }); }
 async function usePlan(id) { selectPlan(id); return planPanel(); }
-async function setupOpenCode(progress) {
+async function setupOpenCode(progress, { download = false } = {}) {
   const result = await ai.setupOpenCode(text => {
     if (progress) progress(text);
     send('home:free-progress', text);
-  }, selectPlan);
+  }, selectPlan, { download });
   send('home:free-progress', null);
   if (result.error) return { ok: false, message: plainAskError(failureText(result)) };
   return result;
@@ -217,7 +217,7 @@ function registerHomeIpc() {
     return { ok: true, file };
   });
   handle('home:my-nus', () => companion.myNus());
-  handle('home:plan:free', () => setupOpenCode());
+  handle('home:plan:free', download => setupOpenCode(null, { download: download === true }));
   handle('home:plan:free-cancel', () => ai.cancelOpenCode());
   handle('home:plan:test', id => testPlan(planId(id)));
   handle('home:plans', planPanel);

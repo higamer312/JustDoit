@@ -136,9 +136,11 @@ test('opencode: its own home, asks before everything, an allowed model, and the 
   const [start, ...calls] = r.log(), ask = [{ action: '*', resource: '*', effect: 'ask' }], sent = (re) => calls.find((c) => re.test(c.call)).body;
   assert.ok(start.env.HOME.startsWith(r.dir), 'not the person\'s own settings');
   assert.equal(start.env.KEY, '');
+  assert.ok(fs.existsSync(path.join(r.dir, 'opencode-home', 'empty', '.git', 'HEAD')), 'a workspace of its own, not a project further up');
   assert.ok(start.args.includes('127.0.0.1'));
   const c = start.env.CONFIG;
   assert.deepEqual([c.share, c.update, c.permissions, c.agents], ['disabled', 'disable', ask, undefined]);
+  assert.equal(c.snapshots, false);
   assert.ok(c.policies.some((p) => p.action === 'mcp.use' && p.resource === '*' && p.effect === 'deny'));
   assert.deepEqual(sent(/POST \/api\/session$/), { title: 'question', model: { providerID: 'opencode', id: 'hy4-flash-free' }, permissions: ask }, 'a free model that trains on people is passed over');
   assert.match(sent(/instructions/).value, /Do not use any tools[\s\S]*You are Pip\.$/);
@@ -155,6 +157,12 @@ test('opencode: every tool it asks for is refused, and the answer still comes', 
     const one = rig('opencode', fake);
     try { assert.equal((await one.plan.ask('Hi')).error, want); } finally { one.plan.close(); }
   }
+});
+
+test('opencode: an answer that beats its own question to the end does not cost the next one', { skip: SKIP }, async () => {
+  const r = rig('opencode', { slow: true, reply: 'OK' });
+  try { for (let i = 0; i < 4; i++) { assert.equal((await r.plan.ask('Hi')).text, 'OK', 'question ' + i); if (i % 2) await later(300); } } finally { r.plan.close(); }
+  assert.equal(r.log().filter((l) => l.env).length, 1, 'one OpenCode for all of them');
 });
 
 test('opencode: too old, too new and broken are told apart, and only a checked version is started', { skip: SKIP }, async () => {

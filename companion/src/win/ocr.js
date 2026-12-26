@@ -62,6 +62,12 @@ async function ocrJpeg(jpeg, dir, probe) {
   } finally { try { await fs.promises.unlink(file); } catch (_) { /* best effort */ } }
 }
 
+// The Mac's reader says how sure it is of each line; each word carries that as c.
+function withSure(read, sure) {
+  if (Array.isArray(sure) && sure.length === read.lines.length) read.lines.forEach((l, i) => { if (Number.isFinite(sure[i])) for (const w of l.words) w.c = sure[i]; });
+  return read;
+}
+
 // The same read, with where each word is: for marks drawn on the screen
 // (src/guide/marks.js). -> { width, height, lines:[{ words:[{t,x,y,w,h}] }] }
 // in the image's own pixels. Rejects like ocrJpeg; the caller then draws only
@@ -76,7 +82,7 @@ async function ocrWords(jpeg, dir, probe, ext = '.jpg') {
     if (probe && probe.available) {
       try {
         const r = await probe.request('ocr', { path: path.resolve(file), words: true }, TIMEOUT_MS);
-        if (r && typeof r.words === 'string' && r.width > 0 && r.height > 0) return Object.assign({ width: Number(r.width), height: Number(r.height) }, parseOcrWords(r.words));
+        if (r && typeof r.words === 'string' && r.width > 0 && r.height > 0) return Object.assign({ width: Number(r.width), height: Number(r.height) }, withSure(parseOcrWords(r.words), r.sure));
         throw new Error((r && r.error) || 'no words from the probe');
       } catch (e) { orOneShot(e); }
     }

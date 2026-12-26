@@ -74,7 +74,7 @@ test('guide steps ask through the chosen plan with the fast model', () => {
   // The screenshot rides as an image block and the system prompt stays separate
   // (warm process, prompt cache); no capture file is written for the model.
   // The stop signal rides along, and nothing is asked after a stop.
-  assert.match(main, /const r = born !== stopSeq \? \{ error: 'aborted' \} : await hooks\.desktopComplete\(conversationPrompt\(turns\), \{ model: model \|\| GUIDE_FAST_MODEL, fast: true, effort, system, image: imageDataUrl \|\| undefined, onDelta, signal \}\);/);
+  assert.match(main, /const r = born !== stopSeq \? \{ error: 'aborted' \} : await hooks\.desktopComplete\(conversationPrompt\(turns\), \{ model: model \|\| GUIDE_FAST_MODEL, fast: true, effort, system, image: imageDataUrl \|\| undefined, closeUp: closeUp \|\| undefined, onDelta, signal \}\);/);
   assert.match(desktop, /desktopComplete: \(p,o\) => ai\.complete\(p, require\('\.\.\/companion\/src\/computer-words'\)\.paramsWithComputer\(o \|\| \{\}\)\)/);
   assert.match(ai, /async function complete\(prompt, opts = \{\}\)/);
   assert.match(ai, /plan\(id\)\.ask\(prompt, \{ \.\.\.opts, onDelta, signal: opts\.signal \? AbortSignal\.any\(\[opts\.signal, ctl\.signal\]\) : ctl\.signal \}\)/);
@@ -82,7 +82,8 @@ test('guide steps ask through the chosen plan with the fast model', () => {
   assert.match(claude, /const MODEL = 'claude-sonnet-5';/);
   assert.match(claude, /const MODELS = \{ quick: process\.env\.NUS_GUIDE_MODEL \|\| MODEL, careful: process\.env\.NUS_SOLVE_MODEL \|\| MODEL \};/);
   assert.match(claude, /const effortOf = \(o\) => \(o\.effort \? String\(o\.effort\) : \(o\.fast \? 'low' : undefined\)\);/);
-  assert.match(claude, /if \(o\.image\) content\.push\(\{ type: 'image', dataUrl: o\.image \}\);/);
+  assert.match(claude, /const pictures = \[o\.image, o\.closeUp\]\.filter\(Boolean\);/);
+  assert.match(claude, /pictures\.forEach\(\(dataUrl, i\) => \{ if \(pictures\.length > 1\) content\.push\(\{ type: 'text', text: 'Picture ' \+ \(i \+ 1\) \+ ':' \}\); content\.push\(\{ type: 'image', dataUrl \}\); \}\);/);
   // The CLI stays locked down, and never uses bare mode (it skips the keychain and lands signed out).
   assert.match(pool, /const LOCKED_ARGS = \['--tools', '', '--strict-mcp-config', '--safe-mode', '--no-session-persistence', '--exclude-dynamic-system-prompt-sections'\];/);
   assert.doesNotMatch(pool, /'--bare'/, 'bare mode skips the keychain and lands signed out');
