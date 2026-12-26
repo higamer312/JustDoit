@@ -87,7 +87,8 @@ const { createLedger, activityView } = require('./src/usage-ledger');
 const { createThisWeek } = require('./src/this-week');
 const { createVoice, VOICES, DEFAULT_VOICE } = require('./src/voice');
 const { SAMPLE_LINE } = require('./src/voice/catalog');
-const { createParakeet, pressLoads } = require('./src/voice/parakeet');
+const { pressLoads } = require('./src/voice/parakeet');
+const { createSpeechModels } = require('./src/voice/speech-models');
 const { createTouchPad } = require('./src/touch-pad');
 // Points to physical pixels and back, on a Mac too (Electron has the calls on Windows only).
 const { createScreenPoints } = require('./src/screen-points');
@@ -2577,7 +2578,7 @@ function applySettingsPatch(patch) {
   // The voice switch: the renderer must know at once whether to use it.
   if (patch && Object.prototype.hasOwnProperty.call(patch, 'voice')) { try { if (patch.voice === 'system') getVoice().cancel(); const st = getVoice().status(); send('voice:state', st); if (st.installed) getVoice().warm(); } catch (_) { /* no voice */ } }
   // The speech model switch: off lets its memory go at once.
-  if (patch && Object.prototype.hasOwnProperty.call(patch, 'speechModel')) { try { getParakeet().settingChanged(); } catch (_) { /* whisper answers */ } }
+  if (patch && Object.prototype.hasOwnProperty.call(patch, 'speechModel')) { try { getSpeech().settingChanged(); } catch (_) { /* whisper answers */ } }
   // Schoolwork: the card on screen follows a new rule, text size or voice at once.
   if (tutor && patch && Object.prototype.hasOwnProperty.call(patch, 'tutor')) tutor.refresh();
   // The dictation switch: the probe starts or stops watching the Win keys at once.
@@ -3590,16 +3591,16 @@ async function voiceOffer() {
       actions: (Tour.voiceFits(own) ? [{ id: 'voice-get', label: 'Download ' + Tour.voiceMb(own.bytes), primary: true }] : []).concat([{ id: 'voice-system', label: 'Keep this voice' }]) });
   } catch (e) { console.log('[voice] offer: ' + e.message); }
 }
-// Parakeet (src/voice/parakeet.js): an optional engine for finished
-// sentences, off until the person turns it on. Creating this starts nothing; off or not installed there
-// is no worker, and Whisper answers.
-let parakeet = null;
-function getParakeet() {
-  if (!parakeet) {
-    parakeet = createParakeet({ userData: app.getPath('userData'), settings: { get: () => store.getSettings() }, log: (m) => console.log('[parakeet] ' + m), onState: (s) => { if (hooks.onSpeechState) { try { hooks.onSpeechState(s); } catch (_) { /* host gone */ } } } });
-    app.on('before-quit', () => { try { parakeet.close(); } catch (_) { /* best effort */ } });
+// The optional speech models (src/voice/speech-models.js) for finished
+// sentences, off until the person picks one. Creating this starts nothing; with none picked or installed
+// there is no worker, and Whisper answers.
+let speechModels = null;
+function getSpeech() {
+  if (!speechModels) {
+    speechModels = createSpeechModels({ userData: app.getPath('userData'), settings: { get: () => store.getSettings() }, log: (id, m) => console.log('[' + id + '] ' + m), onState: (s) => { if (hooks.onSpeechState) { try { hooks.onSpeechState(s); } catch (_) { /* host gone */ } } } });
+    app.on('before-quit', () => { try { speechModels.close(); } catch (_) { /* best effort */ } });
   }
-  return parakeet;
+  return speechModels;
 }
 // The Knot's short lines, made once with its voice (src/voice/lines.js) and
 // kept in the voice folder. The key names the voice that made them.
@@ -5163,7 +5164,7 @@ function getListener() {
       // Names whisper should know: the product, and the people and courses in memory.
       vocabulary: () => whisperVocabulary(),
       // The optional engine for finished sentences; nothing changes until it is on and loaded.
-      finalEngine: getParakeet(),
+      finalEngine: getSpeech(),
       onFinal: (text, meta) => {
         // Begun before a circle was opened: not a question about it, and no reason to end it.
         if (meta && beforeCircle(meta.began)) { ptt.finals++; routeLog('said before the circle, dropped'); return; }
@@ -5394,11 +5395,11 @@ function pttStart() {
   warmGuideBrain();
   // The resident whisper (src/whisper-server.js) loads while the person talks.
   try { require('../src/stt-local').warm(); } catch (_) { /* whisper-cli carries on */ }
-  // So does Parakeet, when it is switched on and installed, but only in a run of
+  // So does the optional speech model, when one is picked and installed, but only in a run of
   // asks (src/voice/parakeet.js pressLoads): the press that loads it is written
   // down by whisper anyway, and the load slows that ask. Whisper covers until it is up.
   try {
-    const pk = getParakeet(), at = Date.now();
+    const pk = getSpeech(), at = Date.now();
     if (pressLoads({ ready: pk.ready(), loading: pk.status().loading, lastPressAt: ptt.lastPressAt, now: at })) pk.warm();
     ptt.lastPressAt = at;
   } catch (_) { /* whisper answers */ }
@@ -5495,7 +5496,7 @@ async function pttStop(reason) {
 // -------- dictation: hold Ctrl + Win, speak, let go --------
 // The words go in wherever the text cursor is, in any app (src/dictate.js has
 // the rules and why the keys). Speech is written down on this computer only:
-// Parakeet when it is installed, whisper otherwise, never a cloud model. The
+// the optional model when one is on, whisper otherwise, never a cloud model. The
 // words go in through the Hands paste (src/reflex/hands.ps1 keys.text), which
 // puts the old clipboard back. No AI is asked, no allowance is touched, and a
 // dictation is never routed as an ask: "open YouTube" said here is typed, not done.
@@ -5672,7 +5673,7 @@ function dictStart(gate) {
   }
   // The paste helper and the speech model start while the person talks.
   try { getHands(); } catch (_) { /* the paste says so later */ }
-  try { getParakeet().warm(); } catch (_) { /* whisper answers */ }
+  try { getSpeech().warm(); } catch (_) { /* whisper answers */ }
   try { require('../src/stt-local').warm(); } catch (_) { /* whisper-cli carries on */ }
   speakMuteUntil = 0;
   hooks.onVoiceTakeover?.();
@@ -5690,7 +5691,7 @@ async function dictTranscribe(pcm) {
   const wait = (msWait) => new Promise((resolve) => { const t = setTimeout(() => resolve(false), msWait); if (t.unref) t.unref(); });
   let loadMs = 0;
   try {
-    const pk = getParakeet();
+    const pk = getSpeech();
     if (pk.wanted()) {
       const ok = await Promise.race([pk.warm(), wait(DICT_LOAD_WAIT_MS)]);
       loadMs = Date.now() - t0;
@@ -5698,11 +5699,11 @@ async function dictTranscribe(pcm) {
         const d0 = Date.now();
         const words = await Promise.race([pk.transcribe(pcm), wait(DICT_DECODE_MS).then(() => { throw new Error('over budget'); })]);
         const text = clean(words, ms);
-        if (text) return { text, engine: 'parakeet', decodeMs: Date.now() - d0, loadMs };
-        routeLog('dictate: parakeet heard nothing, whisper tries');
-      } else routeLog('dictate: parakeet not loaded after ' + loadMs + 'ms, whisper writes it');
+        if (text) return { text, engine: pk.name, decodeMs: Date.now() - d0, loadMs };
+        routeLog('dictate: ' + pk.name + ' heard nothing, whisper tries');
+      } else routeLog('dictate: ' + pk.name + ' not loaded after ' + loadMs + 'ms, whisper writes it');
     }
-  } catch (e) { routeLog('dictate: parakeet ' + String(e && e.message || e).slice(0, 80) + ', whisper tries'); }
+  } catch (e) { routeLog('dictate: optional model: ' + String(e && e.message || e).slice(0, 80) + ', whisper tries'); }
   const w0 = Date.now();
   try { const text = await getListener().whole(pcm, { budgetMs: 6000 }); if (text) return { text, engine: 'whisper', decodeMs: Date.now() - w0, loadMs }; } catch (_) { /* whisper-cli next */ }
   try {
@@ -8092,10 +8093,10 @@ function initCompanion(providedHooks = {}) {
     voiceStatus: () => getVoice().status(),
     voiceInstall: (name) => voiceGet(name),
     voiceWarm: () => getVoice().warm(),
-    // Parakeet: where it stands, and the one-time download. The switch turns on
+    // The optional speech models: where they stand, and a one-time download. The model is picked
     // when the download lands, even if the dashboard was closed in the meantime.
-    speechStatus: () => getParakeet().status(),
-    speechInstall: () => getParakeet().install().then((st) => { if (st.installed) applySettingsPatch({ speechModel: 'parakeet' }); return getParakeet().status(); }),
+    speechStatus: () => getSpeech().status(),
+    speechInstall: (id) => getSpeech().install(id).then((st) => { if (st.installed) applySettingsPatch({ speechModel: st.id }); return getSpeech().status(); }),
     // Get started: arm the talk key try, and send the first real ask as if it
     // were typed to the Knot (the same route a spoken one takes).
     ask: (text) => { forceShow(); routeUtterance(String(text || '').slice(0, 500), 'typed').catch((e) => console.log('[companion] ask failed: ' + e.message)); return companionStatus(); },

@@ -1,6 +1,7 @@
 'use strict';
-// NVIDIA Parakeet v3, an optional engine for finished sentences: off, and never
-// downloaded, until the person turns it on in Settings (2026-12-24). The
+// The runner for an optional speech model, and NVIDIA Parakeet v3, the first of
+// them (voice/speech-models.js has the others and picks between them). Off, and never
+// downloaded, until the person chooses it in Settings (2026-12-24). A
 // model is a one-time download (pinned file, checked by hash), kept under
 // userData, and until it is there, or if it is switched off, whisper answers
 // exactly as before. Off or not installed there is no worker and no memory.
@@ -15,6 +16,7 @@ const { download, extract, sha256File, freeBytes, spaceNeeded, checkSpace } = re
 // The sherpa-onnx packaging of nvidia/parakeet-tdt-0.6b-v3 (CC-BY-4.0, THIRD-PARTY.md).
 // Check the pin against the release asset before every release (docs/release.md).
 const PARAKEET_MODEL = {
+  id: 'parakeet', label: 'Parakeet', worker: 'parakeet-worker.js',
   url: 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2',
   // Re-uploaded upstream 2026-11-07 (the 2026-11-04 pin was 5793d0fd..., 487,170,055 bytes):
   // re-pinned 2026-11-20 against GitHub's published digest and re-benched on the same clips.
@@ -64,7 +66,7 @@ function createParakeet({ userData, root, settings, log = () => {}, spawnFn = sp
 
   // Only a yes from the person counts: unset means Whisper, which comes with the app.
   // A copy an earlier build downloaded by itself stays on disk, unused, until then.
-  function chosen() { const s = settings.get(); return process.env.NUS_PARAKEET !== '0' && Boolean(s && s.speechModel === 'parakeet'); }
+  function chosen() { const s = settings.get(); return process.env.NUS_PARAKEET !== '0' && Boolean(s && s.speechModel === model.id); }
   function installed() {
     return Object.entries(model.files).every(([name, size]) => {
       try { return fs.statSync(path.join(dir, name)).size === size; } catch (_) { return false; }
@@ -76,48 +78,84 @@ function createParakeet({ userData, root, settings, log = () => {}, spawnFn = sp
   function status() {
     const on = chosen(), have = installed();
     return {
-      on, label: 'Parakeet', installed: have, ready: Boolean(on && have && worker && loaded), loading: Boolean(worker && !loaded),
+      on, id: model.id, label: model.label, installed: have, ready: Boolean(on && have && worker && loaded), loading: Boolean(worker && !loaded),
       failed: loadFailures >= MAX_LOAD_FAILURES, downloading: downloading ? { got: downloading.got, total: downloading.total } : null,
       modelBytes: model.bytes, idleMinutes: Math.round(idleMs / 60000),
     };
   }
   function announce() { try { onState(status()); } catch (_) { /* a listener, never a failure */ } }
 
-  // The one-time download, only ever from the Settings switch, which says how big it is. Files that
+  // One file, fetched and checked against its pin. before: bytes of this model already in.
+  async function fetchChecked(url, file, sha256, before) {
+    let last = 0;
+    const fetch = () => fetchFn(url, file, (got, total) => { downloading.got = before + got; if (total && !model.hashes) downloading.total = total; if (now() - last > 500) { last = now(); announce(); } });
+    let resumed = false;
+    if (!fs.existsSync(file)) {
+      resumed = fs.existsSync(file + '.part');
+      await fetch();
+    }
+    let sum = await hashFn(file);
+    // A download picked up from a kept part that does not check out is fetched
+    // once more from nothing before it counts as a bad file.
+    if (sum !== sha256 && resumed) {
+      log('the resumed download did not check out, fetching it again from the start');
+      fs.unlinkSync(file);
+      try { fs.unlinkSync(file + '.part'); } catch (_) { /* gone */ }
+      await fetch();
+      sum = await hashFn(file);
+    }
+    if (sum !== sha256) { fs.unlinkSync(file); throw new Error('the downloaded speech model did not match its expected hash; try again'); }
+  }
+
+  // A model that comes as one archive (Parakeet).
+  async function installArchive() {
+    fs.mkdirSync(home, { recursive: true });
+    const archive = path.join(home, path.basename(model.url));
+    await fetchChecked(model.url, archive, model.sha256, 0);
+    await unpackFn(archive, home);
+    if (!installed()) throw new Error('the speech model files are incomplete after extracting');
+    try { fs.unlinkSync(archive); } catch (_) { /* keep going */ }
+  }
+
+  // A model that comes as separate files (Fluid Speech Mini). A file gets its real name only
+  // once it has checked out, so one that is there from a try cut short is kept.
+  async function installFiles() {
+    fs.mkdirSync(dir, { recursive: true });
+    let before = 0;
+    for (const [name, size] of Object.entries(model.files)) {
+      const file = path.join(dir, name);
+      let have = -1;
+      try { have = fs.statSync(file).size; } catch (_) { /* not yet */ }
+      if (have !== size) {
+        await fetchChecked(model.url + name, file + '.download', model.hashes[name], before);
+        fs.renameSync(file + '.download', file);
+      }
+      before += size;
+      downloading.got = before;
+      announce();
+    }
+    if (!installed()) throw new Error('the speech model files are incomplete after downloading');
+  }
+
+  // The one-time download, only ever from its button in Settings, which says how big it is. Files that
   // have gone are not fetched again by themselves: they may have been deleted to make room.
   // Resolves to status().
   async function install() {
     if (installed()) return status();
     if (downloading) return status();
-    checkSpace(spaceNeeded({ bytes: model.bytes, unpacked: Object.values(model.files).reduce((a, b) => a + b, 0) }), freeFn(home), 'the larger speech model');
-    fs.mkdirSync(home, { recursive: true });
-    const archive = path.join(home, path.basename(model.url));
+    // An archive needs room for itself and for what comes out of it; separate files only for themselves.
+    const need = model.hashes ? model.bytes : spaceNeeded({ bytes: model.bytes, unpacked: Object.values(model.files).reduce((a, b) => a + b, 0) });
+    checkSpace(need, freeFn(home), 'the optional speech model');
     downloading = { got: 0, total: model.bytes };
     announce();
     try {
-      let last = 0;
-      const fetch = () => fetchFn(model.url, archive, (got, total) => { downloading.got = got; if (total) downloading.total = total; if (now() - last > 500) { last = now(); announce(); } });
-      let resumed = false;
-      if (!fs.existsSync(archive)) {
-        resumed = fs.existsSync(archive + '.part');
-        await fetch();
-      }
-      let sum = await hashFn(archive);
-      // A download picked up from a kept part that does not check out is fetched
-      // once more from nothing before it counts as a bad file.
-      if (sum !== model.sha256 && resumed) {
-        log('the resumed download did not check out, fetching it again from the start');
-        fs.unlinkSync(archive);
-        try { fs.unlinkSync(archive + '.part'); } catch (_) { /* gone */ }
-        await fetch();
-        sum = await hashFn(archive);
-      }
-      if (sum !== model.sha256) { fs.unlinkSync(archive); throw new Error('the downloaded speech model did not match its expected hash; try again'); }
-      await unpackFn(archive, home);
-      if (!installed()) throw new Error('the speech model files are incomplete after extracting');
-      try { fs.unlinkSync(archive); } catch (_) { /* keep going */ }
+      if (model.hashes) await installFiles(); else await installArchive();
       loadFailures = 0;
       log('installed');
+    } catch (e) {
+      // Hugging Face limits downloads per internet address, which a whole dorm or campus can share.
+      if (/HTTP 429/.test(e.message)) throw new Error('The download site is busy right now. Try again in about five minutes.');
+      throw e;
     } finally { downloading = null; announce(); }
     return status();
   }
@@ -143,7 +181,7 @@ function createParakeet({ userData, root, settings, log = () => {}, spawnFn = sp
     if (worker) return loading || Promise.resolve(true);
     let w;
     try {
-      w = spawnFn(executable, [path.join(__dirname, 'parakeet-worker.js')], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'], serialization: 'advanced' });
+      w = spawnFn(executable, [path.join(__dirname, model.worker)], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'], serialization: 'advanced' });
     } catch (e) { loadFailures++; log('could not start: ' + e.message); return Promise.resolve(false); }
     worker = w; loaded = false;
     const t0 = now();
@@ -207,7 +245,7 @@ function createParakeet({ userData, root, settings, log = () => {}, spawnFn = sp
   // that gave up. Turning it on loads nothing until the talk key is pressed.
   function settingChanged() { loadFailures = 0; if (!wanted()) close(); announce(); }
 
-  return { name: 'parakeet', status, install, warm, wanted, ready, transcribe, close, settingChanged };
+  return { name: model.id, status, install, warm, wanted, ready, transcribe, close, settingChanged };
 }
 
 module.exports = { createParakeet, pressLoads, PARAKEET_MODEL, PARAKEET_IDLE_UNLOAD_MS, HUNG_DECODE_MS, MAX_LOAD_FAILURES };

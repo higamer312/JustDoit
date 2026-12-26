@@ -25,6 +25,7 @@ if (!app.requestSingleInstanceLock({ exe: app.isPackaged ? process.execPath : ''
 require('../companion/src/lag').install({ version: app.isPackaged ? app.getVersion() : 'dev' });
 let home = null, companion = null, folders = null, databaseReady = false;
 const { VOICES } = require('../companion/src/voice/catalog');
+const { SPEECH_CHOICES } = require('../companion/src/voice/speech-models');
 const school = require('../companion/src/tutor/rules');
 const { createAutostart, isLoginLaunch } = require('./autostart');
 // A second copy the person started (the shortcut, with Nus already in the tray) opens the dashboard
@@ -136,8 +137,8 @@ function settingsPatch(patch) {
   if (patch.voice === 'system' || patch.voice === '' || VOICES[patch.voice]) clean.voice = patch.voice;
   // The microphone (Settings, Voice): a device id and its name, '' for the Windows default.
   for (const key of ['micDeviceId', 'micDeviceLabel']) if (typeof patch[key] === 'string' && patch[key].length <= 512) clean[key] = patch[key];
-  // What writes down a finished sentence: unset or whisper means the built-in Whisper, parakeet means Parakeet once installed (companion/src/voice/parakeet.js).
-  if (patch.speechModel === 'whisper' || patch.speechModel === 'parakeet') clean.speechModel = patch.speechModel;
+  // What writes down a finished sentence: unset or whisper means the built-in Whisper, the others count once installed (companion/src/voice/speech-models.js).
+  if (SPEECH_CHOICES.includes(patch.speechModel)) clean.speechModel = patch.speechModel;
   if (Number.isFinite(patch.audioRetentionDays)) clean.audioRetentionDays = Math.max(1, Math.min(365, Math.round(patch.audioRetentionDays)));
   if (['tl','tr','bl','br'].includes(patch.knotCorner)) clean.knotCorner = patch.knotCorner;
   if (patch.knotDisplayId === null || screen.getAllDisplays().some(d => d.id === patch.knotDisplayId)) clean.knotDisplayId = patch.knotDisplayId;
@@ -274,7 +275,7 @@ function registerHomeIpc() {
   handle('home:voice:install', name => companion.voiceInstall(name ? String(name) : undefined));
   // Parakeet, the optional speech model: where it stands, and its one-time download.
   handle('home:speech:status', () => companion.speechStatus());
-  handle('home:speech:install', () => companion.speechInstall());
+  handle('home:speech:install', id => companion.speechInstall(String(id)));
   // Activity: the last 50 model requests from the usage ledger, in plain words.
   handle('home:activity', () => companion.activity());
   // Reminders and timers set by voice ("remind me at 4 to ..."): list and remove.

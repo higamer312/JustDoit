@@ -113,34 +113,60 @@
     try { await voiceGet(); } catch (err) { paintVoice(await api.voiceStatus()); throw err; }
   }, e.target);
   api.on('home:voice', v => paintVoice(v));
-  // The optional speech model row, the same shape as the voice row above.
-  function paintSpeech(v) {
-    const box = $('#speech-model'), note = $('#speech-model-note'), prog = $('#speech-model-progress');
-    if (!box) return;
-    box.checked = v.on && (v.installed || !!v.downloading);
-    if (v.downloading) {
-      const pct = v.downloading.total ? Math.round(100 * v.downloading.got / v.downloading.total) : 0;
-      prog.hidden = false; prog.textContent = 'Downloading the speech model… ' + pct + '% (' + Math.round(v.downloading.got / 1048576) + ' of ' + Math.round(v.downloading.total / 1048576) + ' MB)';
-      box.disabled = true;
-      return;
-    }
-    box.disabled = false; prog.hidden = true;
-    const mem = 'It uses about 800 MB of memory while loaded and lets go after ' + v.idleMinutes + ' quiet minutes.';
-    const size = 'about ' + Math.round(v.modelBytes / 1048576) + ' MB';
-    note.textContent = !v.installed && v.on ? 'Its files are no longer on this computer, so Pip hears you with the small Whisper model that came with the app. Turn this on to download them again (' + size + ').'
-      : !v.installed ? 'Pip already hears you with the small Whisper model that came with the app. This larger one, Parakeet by NVIDIA (CC-BY-4.0), usually gets more words right. It is one download of ' + size + ', takes about 640 MB on disk, and uses about 800 MB of memory while loaded; it lets go after ' + v.idleMinutes + ' quiet minutes. Both run on this computer, so your voice never leaves it.'
-      : !v.on ? 'Already downloaded, and off. Pip hears you with the small Whisper model that came with the app. This larger one (Parakeet) usually gets more words right. ' + mem
-      : v.failed ? 'Parakeet did not load, so the built-in Whisper model is writing down what you say. Turn this off and on to try again.'
-      : v.ready ? 'Parakeet is loaded and listening. ' + mem : 'Parakeet is installed. It loads when you press the talk key. ' + mem;
+  // How Pip hears: the small model that came with the app, and the ones that can be added. Nothing
+  // downloads until its button, which carries the size, is pressed.
+  const SPEECH_WORDS = {
+    fluid: { about: 'Best for English. It gets more words right, and in our own test it kept up when someone else was talking nearby.', memory: 'about 550 MB', credit: 'Fluid Speech Mini by FluidVoice, built on NVIDIA Parakeet and Moondream Parakeet Ultra (CC BY 4.0).' },
+    parakeet: { about: 'For English and 24 other European languages. Good in a quiet room.', memory: 'about 800 MB', credit: 'Parakeet by NVIDIA (CC BY 4.0).' }
+  };
+  const mb = n => Math.round(n / 1e6) + ' MB';
+  function speechRow(name, small, control) {
+    const row = document.createElement('div'), text = document.createElement('div'), more = document.createElement('small');
+    row.className = 'row'; text.className = 'row-text';
+    text.append(name); more.textContent = small; text.append(more); row.append(text, control);
+    return row;
   }
-  $('#speech-model').onchange = e => run(async () => {
-    const on = e.target.checked;
-    if (!on) { await api.settingsSet({ speechModel: 'whisper' }); paintSpeech(await api.speechStatus()); notice('Back to the built-in speech model.'); return; }
-    let v = await api.speechStatus();
-    if (!v.installed) { notice('Downloading Parakeet. The switch turns on by itself when it is in.'); v = await api.speechInstall(); }
-    if (v.installed) { await api.settingsSet({ speechModel: 'parakeet' }); notice('Parakeet is on.'); }
+  function speechButton(label, about, fn) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'quiet'; b.textContent = label; b.setAttribute('aria-label', label + ': ' + about);
+    b.onclick = () => run(fn, b);
+    return b;
+  }
+  function speechState(words) { const s = document.createElement('strong'); s.textContent = words; return s; }
+  async function speechPick(id, name) {
+    await api.settingsSet({ speechModel: id });
     paintSpeech(await api.speechStatus());
-  });
+    notice('Pip now hears you with ' + name + '.');
+  }
+  function paintSpeech(v) {
+    const box = $('#speech-models');
+    if (!box || !v) return;
+    // Announced twice a second while a download runs: the button someone is on keeps its place.
+    const at = [...box.querySelectorAll('button')].findIndex(b => b === document.activeElement);
+    // A chosen model whose files are gone is not hearing anyone: Whisper is.
+    const now = v.models.find(m => m.on && m.installed && !m.failed);
+    const rows = [speechRow('Whisper', 'Came with the app. The lightest, for English.', now ? speechButton('Use', 'Whisper', () => speechPick('whisper', 'Whisper')) : speechState('In use'))];
+    for (const m of v.models) {
+      const w = SPEECH_WORDS[m.id], size = mb(m.modelBytes);
+      let small = w.about + ' ', control;
+      if (m.downloading) {
+        control = speechState(Math.floor(100 * m.downloading.got / (m.downloading.total || m.modelBytes)) + '%');
+        small += 'Downloading ' + mb(m.downloading.got) + ' of ' + mb(m.downloading.total || m.modelBytes) + '. Pip switches to it by itself when it is in.';
+      } else if (!m.installed) {
+        control = speechButton('Download ' + size, m.label, async () => { notice('Downloading ' + m.label + '.'); try { paintSpeech(await api.speechInstall(m.id)); } catch (err) { paintSpeech(await api.speechStatus()); throw err; } notice('Pip now hears you with ' + m.label + '.'); });
+        small += (m.on ? 'Its files are no longer on this computer, so Whisper is in use. ' : '') + 'Uses ' + w.memory + ' of memory while loaded. ' + w.credit;
+      } else if (m.on && m.failed) {
+        control = speechButton('Try again', m.label, () => speechPick(m.id, m.label));
+        small += 'It did not load, so Whisper is writing down what you say.';
+      } else {
+        control = m.on ? speechState('In use') : speechButton('Use', m.label, () => speechPick(m.id, m.label));
+        small += (m.on ? 'It loads when you talk and' : 'Already downloaded. It uses ' + w.memory + ' of memory while loaded and') + ' lets go after ' + m.idleMinutes + ' quiet minutes. ' + w.credit;
+      }
+      rows.push(speechRow(m.label, small, control));
+    }
+    box.replaceChildren(...rows);
+    if (at >= 0) { const next = box.querySelectorAll('button')[at]; if (next) next.focus(); }
+  }
   api.on('home:speech', v => paintSpeech(v));
   // Dictation: the keys it really has, and what it still needs. Hidden where it cannot work.
   function paintDictation(d, talk) {

@@ -31,7 +31,7 @@ function rig({ settings = { dictation: true }, helper = true, trusted = true, ta
       if (op === 'fg') return { ok: true, hwnd: 7, pid: 900, process: 'TextEdit' };
       typed.push(p); return type ? type(typed.length) : { ok: true, how: 'type', chars: p.text.length };
     } }),
-    getParakeet: () => ({ warm: noop, wanted: () => false }), getListener: () => ({ whole: async () => heard }), getRetention: () => ({ dictationKnown: noop }),
+    getSpeech: () => ({ warm: noop, wanted: () => false }), getListener: () => ({ whole: async () => heard }), getRetention: () => ({ dictationKnown: noop }),
     send: (c, d) => sent.push([c, d]), flash: (t) => flashes.push(t), routeLog: noop, noteEngaged: noop, restoreKnotState: noop, rms16: () => 500, pcmToWav: noop, tourDictated: noop,
   };
   g.stopCheck = () => { const born = g.stopSeq; return () => born !== g.stopSeq || !g.isOn(); };
