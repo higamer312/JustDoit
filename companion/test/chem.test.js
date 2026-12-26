@@ -126,6 +126,11 @@ test('the full working shows the checked mechanism and the answer drawn, and no 
   assert.deepEqual(drawn(), [], 'a drawing of the product stays out of a hint');
   r.t.action('full');
   assert.deepEqual(drawn(), ['mechanism C[C@H](C#N)CCC.[Br-]', 'molecule CCC[C@H](C)C#N']);
+  // As many arrows as steps: each drawing sits under its own step.
+  const one = lesson(); one.steps.length = 1;
+  const q = rig([one]);
+  await q.t.help(); q.t.action('next'); q.t.action('full');
+  assert.deepEqual(q.t.view().body.map((b) => b.type), ['say', 'math', 'drawing', 'answer', 'drawing']);
 });
 
 test('chemistry that does not hold is looked at once more, told what is wrong', async () => {
