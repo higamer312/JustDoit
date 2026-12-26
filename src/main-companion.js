@@ -363,7 +363,8 @@ function registerHomeIpc() {
     if (!actions[action]) throw new Error('Unknown control.'); const s = await actions[action](); return { ...s, ai: await ai.status() };
   });
 }
-const guardQuit = createQuitGuard({ flush: () => databaseReady ? api.flushPersist() : { ok: true },
+let examStarting = false;
+const guardQuit = createQuitGuard({ must: () => examStarting, log: m => console.log('[quit] ' + m), flush: () => databaseReady ? api.flushPersist() : { ok: true },
   ask: async outcome => { const result = await dialog.showMessageBox({ type: 'warning', title: 'Just Click could not save', message: 'Your latest changes have not been saved.', detail: outcome.message || 'Keep the app open and check available disk space.', buttons: ['Keep open','Quit without saving'], defaultId: 0, cancelId: 0 }); if (result.response !== 1) leave.stayed(); return result.response === 1 ? 'quit_without_saving' : 'stay'; },
   retryQuit: () => setImmediate(() => app.quit()) });
 // New versions (src/update): found once a day, downloaded when asked, put in place after everything has closed.
@@ -394,6 +395,7 @@ async function installUpdate() {
 const leave = createLeave({ app, log: m => console.log(m),
   install: o => updates.install(o),
   beforeRestart: () => companion?.beforeRestart(),
+  place: { get: () => databaseReady && api.getPreferences().tour_resume, set: v => { if (databaseReady) api.setPreference('tour_resume', v); } },
   hide: () => companion?.leaveScreen(),
   endHelpers: () => {
     try { companion?.unregisterShortcuts(); } catch { /* shortcuts end with the app */ }
@@ -419,6 +421,8 @@ async function otherCopy(exe) {
 // a lockdown browser can cover it; the quit happens either way.
 function standDown(name) {
   console.log('[just-click] ' + name + ' is open, standing down');
+  examStarting = true;
+  leave.stayed();   // a restart that waits on a save question must not open Just Click again
   updates.hold();
   try { companion?.hide(); companion?.unregisterShortcuts(); } catch {}
   dialog.showMessageBox({ type: 'info', buttons: ['OK'], ...EXAM_MESSAGE }).then(() => app.quit(), () => app.quit());

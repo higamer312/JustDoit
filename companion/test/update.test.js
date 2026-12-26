@@ -137,6 +137,29 @@ test('an exam or a shutdown leaves the update for later, and a waiting one is fo
   const updated = r.make({ version: '0.2.0' }); await updated.begin();
   assert.match(updated.state().message, /Updated to version 0\.2\.0/);
 });
+test('a disk image left open by a quit is closed at the next start and before the next one is opened', async (t) => {
+  let open = true;
+  const r = rig(t, { mounted: () => open }), u = r.make();
+  const starting = u.begin();
+  assert.deepEqual(r.calls.map((c) => c.slice(0, 2)), [['hdiutil', 'detach']], 'at once');
+  await u.look(); assert.deepEqual(r.h.asked, [], 'nothing starts in the middle of it');
+  await starting; r.calls.length = 0;
+  await u.look(); assert.equal((await u.get()).phase, 'ready');
+  assert.deepEqual(r.calls.filter((c) => c[0] === 'hdiutil').map((c) => c[1]), ['detach', 'attach', 'detach']);
+  open = false; const clean = rig(t, { mounted: () => open }), v = clean.make();
+  await v.begin(); assert.deepEqual(clean.calls, [], 'nothing open: nothing is run');
+  assert.equal(mac.isOpen(path.join(clean.root, 'none')), false); assert.equal(mac.isOpen(clean.root), fs.statSync(clean.root).dev !== fs.statSync(path.dirname(clean.root)).dev);
+});
+test('opened again while an installer works: its lock and copies are left alone; an old lock goes', async (t) => {
+  const r = rig(t), u = r.make(); await u.look(); await u.get();
+  const lock = path.join(r.hold, 'lock'), previous = path.join(r.hold, 'previous'); fs.mkdirSync(lock); fs.mkdirSync(previous);
+  await r.make().begin(); assert.ok(fs.existsSync(lock));
+  // The new copy has just been moved away by that installer: nothing is cleaned up under it.
+  fs.rmSync(path.join(r.hold, 'ready'), { recursive: true });
+  const mid = r.make(); await mid.begin(); assert.ok(fs.existsSync(previous) && fs.existsSync(lock)); assert.equal(mid.state().phase, 'idle');
+  const old = (Date.now() - 4 * 60000) / 1000; fs.utimesSync(lock, old, old);
+  await r.make().begin(); assert.ok(!fs.existsSync(lock));
+});
 test('cancel stops a download, and a quit during one installs nothing', async (t) => {
   const r = rig(t);
   const slow = (url, o) => url.endsWith('.dmg') ? Promise.resolve(new Response(new ReadableStream({ start(c) { c.enqueue(Buffer.from('he')); o.signal.addEventListener('abort', () => c.error(new Error('stopped'))); } }))) : r.h.fetch(url, o);
@@ -207,7 +230,11 @@ test('on a real Mac: a dmg is opened, checked, and swapped in after the app clos
   const h = hub([{ tag: 'v0.2.0', body }], { dmg: fs.readFileSync(dmg) }), logs = [];
   const old = spawn('sleep', ['30']), dir = path.join(root, 'data');
   const u = createUpdates({ version: '0.1.1', dir, keys: [ours.pub], fetch: h.fetch, arch: 'arm64', execPath: path.join(bundle, 'Contents/MacOS/Just Click'), argv: ['x'], pid: old.pid, osVersion: '99', log: (m) => logs.push(m) });
+  // A quit in the middle of unpacking left an image open in the very place the next one goes.
+  const left = path.join(dir, 'open'); fs.mkdirSync(left, { recursive: true }); run('/usr/bin/hdiutil', 'attach', dmg, '-nobrowse', '-readonly', '-noautoopen', '-mountpoint', left);
+  assert.ok(mac.isOpen(left));
   await u.look(); const s = await u.get();
+  assert.equal(mac.isOpen(left), false);
   assert.equal(s.phase, 'ready', logs.join('\n')); assert.equal(s.permissions, 'each', 'ad hoc: every version is a new app');
   assert.equal(u.install(), true);
   await new Promise((d) => setTimeout(d, 1200)); assert.equal(mac.identity(bundle).version, '0.1.1');

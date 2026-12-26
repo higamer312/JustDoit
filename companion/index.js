@@ -6167,10 +6167,10 @@ async function tourPermAsk(which) {
 }
 function tourPermsPaint() { const c = tourPermsView(tour); send('tour:update', { rows: c.rows, status: c.status, actions: c.actions }); }
 // The next launch carries on from here (src/main-companion.js reads tour_resume): 'perms' for the card on
-// its own, true for the tour. Set only once a restart is likely: Allow was pressed, the screen switch
+// its own ('perms-new' when it came up for a new version), true for the tour. Set only once a restart is likely: Allow was pressed, the screen switch
 // went on, or Restart. Set by the card merely showing, it brought the card back at every launch for as
 // long as the screen was off (2026-12-25).
-function tourArmResume() { if (hooks.tourPrefs && tour) hooks.tourPrefs.set('tour_resume', tour.permsOnly ? 'perms' : true); }
+function tourArmResume() { if (hooks.tourPrefs && tour) hooks.tourPrefs.set('tour_resume', tour.permsOnly ? (tour.permsUpdated ? 'perms-new' : 'perms') : true); }
 function tourPermsRestart() {
   routeLog('tour: restart for the screen permission');
   hooks.restartApp();   // beforeRestart arms the resume
@@ -8007,11 +8007,12 @@ function initCompanion(providedHooks = {}) {
     show: forceShow,
     // After a restart in the middle of the setup: the same card again (src/main-companion.js).
     resumeTour: () => {
-      const only = hooks.tourPrefs.get().tour_resume === 'perms';
+      const at = hooks.tourPrefs.get().tour_resume;
       if (tour) return;   // the person already opened it themselves
-      if (!only) { forceShow(); tourStart('resume'); return; }
+      if (at !== 'perms' && at !== 'perms-new') { forceShow(); tourStart('resume'); return; }
       hooks.tourPrefs.set('tour_resume', false);
-      permsOpen();
+      macPermsAfterUpdate();   // that restart may have put a new version in: then the card says so
+      if (!tour) permsOpen({ updated: at === 'perms-new' });
     },
     permsAfterUpdate: macPermsAfterUpdate,
     updateChanged: () => updateTrayMenu(),

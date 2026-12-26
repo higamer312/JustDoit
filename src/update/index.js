@@ -12,6 +12,8 @@ const mac = require('./mac');
 
 const DAY = 24 * 3600 * 1000;
 const RETRY = 3 * 3600 * 1000;
+// The installer waits two minutes at most (mac.js), so an older lock was left by one that broke off.
+const LOCK_OLD = 3 * 60 * 1000;
 const PAGE = REPO + '/releases';
 const WHY = {
   dev: 'This copy was started from its source, so it does not update itself.',
@@ -40,9 +42,10 @@ class Said extends Error { constructor(kind, why) { super(why || kind); this.kin
  * @param {(child) => child} o.track    src/children.js, for everything that must end with the app
  * @param {() => boolean} o.auto        may it look by itself right now
  * @param {(state) => void} o.onState
+ * @param {(mount) => boolean} o.mounted   is a disk image open there (tests)
  */
 function createUpdates({ version, dir, keys, fetch, track = (c) => c, auto = () => true, onState = () => {}, log = () => {}, packaged = true, platform = process.platform, arch = process.arch,
-  execPath = process.execPath, argv = process.argv, pid = process.pid, osVersion = '99', now = Date.now, spawnImpl = spawn, freeBytes = (p) => { const s = fs.statfsSync(p); return s.bavail * s.bsize; } }) {
+  execPath = process.execPath, argv = process.argv, pid = process.pid, osVersion = '99', now = Date.now, spawnImpl = spawn, mounted = mac.isOpen, freeBytes = (p) => { const s = fs.statfsSync(p); return s.bavail * s.bsize; } }) {
   const notesFile = path.join(dir, 'state.json'), resultFile = path.join(dir, 'result'), mount = path.join(dir, 'open');
   const place = platform !== 'darwin' ? { why: 'windows' } : !packaged ? { why: 'dev' } : !keys.length ? { why: 'key' } : mac.placeOf(execPath);
   let notes = {}, found = null, job = null, held = false, timer = null, started = false;
@@ -115,7 +118,7 @@ function createUpdates({ version, dir, keys, fetch, track = (c) => c, auto = () 
       fs.mkdirSync(dir, { recursive: true });
       await download(u, file, mine.signal);
       set({ phase: 'unpacking', got: u.size });
-      try { await mac.unpack(file, place, u.version, run, mount); } catch (e) { throw new Said('unpack', e.message); }
+      try { await mac.unpack(file, place, u.version, run, mount, mounted); } catch (e) { throw new Said('unpack', e.message); }
       if (mine.signal.aborted) throw new Said('download', 'canceled');
       keep({ ready: u.version, page: u.page, tried: 0 });
       return set({ phase: 'ready', message: '', permissions: await mac.signer(place, run) });
@@ -134,7 +137,14 @@ function createUpdates({ version, dir, keys, fetch, track = (c) => c, auto = () 
     try { notes = JSON.parse(fs.readFileSync(notesFile, 'utf8')) || {}; } catch (_) { notes = {}; }
     let result = '';
     try { result = fs.readFileSync(resultFile, 'utf8').trim(); } catch (_) { /* no update was tried */ }
-    remove(resultFile); remove(path.join(dir, 'download.dmg')); remove(place.lock);
+    remove(resultFile);
+    // Before anything can be downloaded: job keeps look and get waiting.
+    if (mounted(mount)) { job = new AbortController(); try { await mac.release(mount, run, mounted); } finally { job = null; } }
+    remove(path.join(dir, 'download.dmg'));
+    // Just Click opened again while an installer is still at work: its lock and its copies are left to it.
+    let swapping = false;
+    try { swapping = Math.abs(now() - fs.statSync(place.lock).mtimeMs) < LOCK_OLD; } catch (_) { /* no lock */ }
+    if (!swapping) remove(place.lock);
     if (result) log('last install: ' + result);
     if (notes.ready && newer(notes.ready, version)) {
       job = new AbortController();
@@ -144,7 +154,7 @@ function createUpdates({ version, dir, keys, fetch, track = (c) => c, auto = () 
         // "blocked": macOS said no. It is not tried again by itself at every quit.
         if (result === 'blocked') keep({ tried: 1 });
         set({ phase: 'ready', version: notes.ready, page: notes.page || PAGE, permissions: await mac.signer(place, run), message: FAILED[result] || '' });
-      } else { remove(place.hold); keep({ ready: '' }); if (result) set({ phase: 'failed', message: FAILED[result] || FAILED.missing }); }
+      } else if (!swapping) { remove(place.hold); keep({ ready: '' }); if (result) set({ phase: 'failed', message: FAILED[result] || FAILED.missing }); }
     } else {
       if (result === 'done') { set({ phase: 'current', message: 'Updated to version ' + version + '.' }); keep({ ready: '' }); }
       // The old copy goes once this one has run for a minute.
