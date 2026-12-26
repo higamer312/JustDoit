@@ -57,13 +57,12 @@ Then Pip asks what he runs on. You can also open **Settings**, **What Pip runs o
 Hold **Control+Shift+Space**, ask something about what is on your screen, and let go. Or click Pip and type.
 
 To use other keys, open **Settings**, **Talking with Pip**, and press **Change**. Most combinations work, such as Option and Left Arrow, and so does a function key alone. If the keys already do something on a Mac, Pip tells you. **Press once to talk** lets you press to start and again to send, instead of holding.
-To use other keys, open **Settings**, **Talking with Pip**, press **Change**, and press the new keys.
 
 To ask about one thing, press **Control+Shift+T** and draw a circle around it, or just click it. Then type your question,
 or hold your talk keys and say it. **Esc** clears the circle.
 
 For homework, say "help me with this problem". Pip gives one hint at a time on a card beside your work. Say "check my
-work" to have your own lines checked. Set your level and what each class allows in **Settings**, **Schoolwork**.
+work" to have your own lines checked, or "draw the SN2 mechanism" or "graph y = x^2 - 4" to see it drawn. Set your level and what each class allows in **Settings**, **Schoolwork**.
 
 ## Stop it, pause it, turn it off
 
