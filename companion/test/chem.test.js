@@ -188,6 +188,8 @@ test('formulas on the card: counts below the line, charges above, maths left alo
   const f = (t) => mathParts(t).parts.map((p) => (p.k ? p.k + '(' + p.t + ')' : p.i ? '/' + p.t + '/' : p.t)).join('');
   assert.equal(f('(CH3)3CBr -> (CH3)3C^+ + Br^-'), '(CHsub(3))sub(3)CBr → (CHsub(3))sub(3)Csup(+) + Brsup(−)');
   assert.equal(f('Ca^2+'), 'Casup(2+)');
+  assert.equal(f('CH3CH^+CH(CH3)2'), 'CHsub(3)CHsup(+)CH(CHsub(3))sub(2)');
+  assert.equal(f('x^2+y'), '/x/sup(2)+/y/');
   assert.equal(f('x^2 + C'), '/x/sup(2) + /C/');
   assert.equal(f('AB + BC = AC'), '/AB/ + /BC/ = /AC/');
   assert.equal(mathParts('CH3CH2Br + NaOH -> CH3CH2OH + NaBr').prose, false);
