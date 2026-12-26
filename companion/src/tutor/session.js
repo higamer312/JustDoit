@@ -202,6 +202,8 @@ class Tutor {
   async fit(lesson, found) {
     if (found) {
       lesson.facts = found.facts;
+      // How the page was read, drawn again: a student sees a miscounted carbon at once, and code cannot.
+      lesson.read = (found.read || []).slice(0, 2).map((a) => readDraw({ kind: 'molecule', smiles: a.smiles, caption: 'How I read ' + (/^[A-Z]$/.test(a.name) ? a.name : 'the drawing') })).filter(Boolean);
       lesson.also = lesson.chem.structures.filter((s) => s.role === 'answer').flatMap((s) => [s.name, s.smiles]).concat(found.hidden);
       // Drawn from what the check confirmed, for the full working.
       if (found.ok) {
@@ -280,6 +282,7 @@ class Tutor {
     if (id === 'retry') { this.begin(this.asked || { kind: 'help', question: '' }); return true; }
     if (id === 'check') { this.check(); return true; }
     if (id === 'reading') { this.check('About the part you could not read, the student says: ' + String(text || '').slice(0, 60)); return true; }
+    if (id === 'misread') { this.begin({ kind: this.asked && this.asked.kind === 'check' ? 'check' : 'help', question: 'You read the structure on the page wrong the last time' + (L && L.read && L.read.length ? ', as ' + L.read.map((d) => d.smiles).join(' and ') : '') + '. Follow the drawing again, corner by corner.' }); return true; }
     if (id === 'nextproblem') { this.begin({ kind: 'next', question: '' }); return true; }
     if (id === 'ask') { this.ask(text); return true; }
     if (!L || !this.open) return false;
@@ -467,14 +470,17 @@ class Tutor {
     v.body.push({ type: 'say', role: 'now', text: sentences(now.say), n: hints.length > 1 ? hints.length - 1 : 0 });
     if (now.math.length) v.body.push({ type: 'math', lines: now.math });
     if (now.draw) v.body.push({ type: 'drawing', draw: now.draw });
+    if (!this.steps) this.howRead(v);
     const stuck = !rule.full && !left && !this.partial;
     if (stuck || (this.note && this.note.rule)) v.body.push({ type: 'note', text: this.ruleLine(), settings: true });
     act('check', L.lines.some((l) => l.ok === 'no') ? 'I fixed it' : 'Check my work', 'gold');
     if (left > 0 || this.partial) act('next', this.steps ? 'Another step' : 'Next step', 'quiet', this.partial && left <= 0);
     if (rule.full && this.steps > 0) act('full', 'Full working', 'quiet', this.partial);
     if (now.simpler) act('simpler', this.simple ? 'Say it the first way' : 'Explain simpler');
+    if (!this.steps && L.read && L.read.length) act('misread', 'That\'s not my molecule');
     return v;
   }
+  howRead(v) { for (const draw of this.lesson.read || []) v.body.push({ type: 'drawing', draw }); }
 
   checkedView(v, act, say) {
     const L = this.lesson, words = this.verdictWords();
@@ -490,11 +496,13 @@ class Tutor {
     const at = L.lines.findIndex((l) => l.ok !== 'yes') + 1;
     v.lines = L.lines.map((l) => ({ text: l.text, ok: l.ok, word: { yes: 'Good', no: 'Look here', unsure: 'Can\'t tell', waiting: 'Waiting on line ' + at }[l.ok] }));
     say(words.filter(Boolean).join(' '), 'quiet');
+    this.howRead(v);
     if (L.verdict === 'mistake') { act('nudge', 'Give me a nudge', 'gold'); act('check', 'Check again'); } else if (L.verdict === 'right') { act('nudge', 'Keep going', 'gold'); act('check', 'Check again'); } else {
       L.ask.options.forEach((o, i) => v.actions.push({ id: 'reading', text: o, label: 'It\'s ' + o, tone: i ? 'quiet' : 'gold', off: false }));
       act('check', 'Look again', L.ask.options.length ? 'quiet' : 'gold');
       if (L.nudge.say) act('nudge', 'Give me a nudge');
     }
+    if (L.read && L.read.length) act('misread', 'That\'s not my molecule');
     return v;
   }
   // What the check found, for the card and for the voice. Never the fix.
