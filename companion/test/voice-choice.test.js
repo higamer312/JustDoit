@@ -154,3 +154,20 @@ test('Stop and Off cancel the voice, and the tour stays quiet after a stop', () 
   assert.match(stop, /quietly\('voice', \(\) => getVoice\(\)\.cancel\(\)\)/);
   assert.match(main, /const stopped = stopCheck\(\);\s*voiceGet\(\)\.then\(\(st\) => \{ if \(stopped\(\) \|\| !isOn\(\)\) return;/);
 });
+
+test('a cut-off empty model file is not an installed voice; complete files with data still count', () => {
+  const empty = rig();
+  const badDir = path.join(empty.root, model.folder);
+  fs.mkdirSync(badDir, { recursive: true });
+  for (const f of model.files) fs.writeFileSync(path.join(badDir, f), f === model.files[0] ? '' : 'x');
+  const bad = empty.v.status();
+  assert.equal(bad.own.installed, false);
+  assert.equal(bad.voice, 'system');
+  const complete = rig();
+  const goodDir = path.join(complete.root, model.folder);
+  fs.mkdirSync(goodDir, { recursive: true });
+  for (const f of model.files) fs.writeFileSync(path.join(goodDir, f), 'x');
+  const good = complete.v.status();
+  assert.equal(good.own.installed, true);
+  assert.equal(good.voice, DEFAULT_VOICE);
+});

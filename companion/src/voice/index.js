@@ -164,7 +164,10 @@ function bundledRoots() {
   out.push(path.join(__dirname, '..', '..', '..', 'vendor', 'voice'));
   return out;
 }
-function hasModel(d, m) { return m.files.every((f) => fs.existsSync(path.join(d, f))); }
+// A real model file is never empty; a zero-byte file means the unpack was cut off.
+function hasModel(d, m) {
+  return m.files.every((f) => { try { return fs.statSync(path.join(d, f)).size > 0; } catch (_) { return false; } });
+}
 
 function createVoice({ userData, settings, log = () => {}, spawnFn = spawn, executable = process.execPath, now = () => Date.now(), onState = () => {}, bundled = bundledRoots(), fetchFn = download, unpackFn = extract, hashFn = sha256File, freeFn = freeBytes }) {
   const root = path.join(userData, 'voice');
