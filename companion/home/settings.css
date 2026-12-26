@@ -22,6 +22,9 @@ body.settings-view main > header { max-width: 680px; margin-left: auto; margin-r
 /* The whole 44 px round a sidebar or Settings switch takes the press. */
 .switch::after { content: ''; position: absolute; inset: -8px -4px; }
 
+.speech-pick h4 { margin: 18px 0 4px; font-size: 15px; font-weight: 500; color: var(--jc-text); }
+.speech-pick strong { flex: none; font-size: 14px; font-weight: 600; }
+
 .settings .field { min-height: 64px; margin: 0; padding: 10px 0; border-bottom: 1px solid var(--jc-border); font-size: 15px; color: var(--jc-text); }
 .settings .more { margin: 0; padding: 4px 0 12px; border-bottom: 1px solid var(--jc-border); }
 .settings .check:has(+ .more) { border-bottom: 0; padding-bottom: 0; }

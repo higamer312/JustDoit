@@ -16,7 +16,7 @@ contextBridge.exposeInMainWorld('home', {
   recallImportFolder: () => invoke('recall:import-folder'), recallImportFile: () => invoke('recall:import-file'), recallForget: () => invoke('recall:forget'), tasksDelete: () => invoke('tasks:delete'),
   recallTopics: () => invoke('recall:topics'), recallWatch: on => invoke('recall:watch', on), recallWatchFolder: clear => invoke('recall:watch-folder', clear),
   voiceStatus: () => invoke('voice:status'), voiceInstall: name => invoke('voice:install', name),
-  speechStatus: () => invoke('speech:status'), speechInstall: () => invoke('speech:install'),
+  speechStatus: () => invoke('speech:status'), speechInstall: id => invoke('speech:install', id),
   tasksList: () => invoke('tasks:list'), taskAction: p => invoke('task:action', p), projectContinue: id => invoke('project:continue', id), knotWord: () => invoke('knot:word'),
   tourState: () => invoke('tour:state'), tourStart: () => invoke('tour:start'), tourSkip: () => invoke('tour:skip'),
   reminders: () => invoke('reminders:list'), removeReminder: id => invoke('reminders:remove', id), activity: () => invoke('activity'),

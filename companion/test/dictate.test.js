@@ -109,7 +109,7 @@ test('index.js asks before anything wakes: no mic, no Pip and no hint until the 
   assert.match(gate, /probe\.request\('focus\.text', \{ ignorePid: process\.pid \}, DICT_GATE_MS\)/);
   assert.match(gate, /if \(dict\.gate !== g\) return;/, 'let go before the answer: nothing happens');
   assert.match(gate, /if \(!Dictate\.gateOpens\(verdict, tour && tour\.dictating\)\) \{\s+g\.blocked = true;/);
-  assert.doesNotMatch(gate.slice(0, gate.indexOf('dictStart(g);')), /send\(|getParakeet|getHands|flash\(/, 'nothing is shown or loaded before the answer');
+  assert.doesNotMatch(gate.slice(0, gate.indexOf('dictStart(g);')), /send\(|getSpeech|getHands|flash\(/, 'nothing is shown or loaded before the answer');
   assert.match(gate, /g\.blocked && reason === 'release' && Date\.now\(\) - g\.at >= DICT_NUDGE_MS/, 'only a long hold with no text box is told why');
   assert.match(dictBlock, /dict\.startedAt = gate && gate\.at \? gate\.at : Date\.now\(\);/, 'a tap is timed from the keys going down');
   const ps = fs.readFileSync(path.join(__dirname, '..', 'src', 'win', 'probe.ps1'), 'utf8');
@@ -206,7 +206,7 @@ function statsRig() {
 }
 
 test('the whole path stays on this computer: Parakeet or whisper, the Hands paste, no model, no cloud speech', () => {
-  assert.match(dictBlock, /getParakeet\(\)/);
+  assert.match(dictBlock, /getSpeech\(\)/);
   assert.match(dictBlock, /getListener\(\)\.whole\(/);
   assert.match(dictBlock, /stt-local/);
   assert.match(dictBlock, /getHands\(\)\.request\('keys\.text'/, 'the paste that puts the old clipboard back');

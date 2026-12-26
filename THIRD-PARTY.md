@@ -53,6 +53,11 @@ The Nūs Companion's optional larger speech model is nvidia/parakeet-tdt-0.6b-v3
 
 ---
 
+Fluid Speech Mini
+Just Click's optional English speech model is Fluid Speech Mini by FluidVoice (https://huggingface.co/FluidVoice-Labs/fluid-speech-mini-onnx), Copyright (c) 2026 FluidVoice, licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). It is built on NVIDIA Parakeet TDT 0.6B v3 (https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3, CC BY 4.0, NVIDIA Corporation) and Moondream Parakeet Ultra (https://huggingface.co/moondream/parakeet-ultra, CC BY 4.0, Moondream). It is not bundled: it is downloaded only when a person asks for it in Settings, and its files are used unchanged. `companion/src/voice/fluid-decode.js`, which runs it, is adapted from the `transcribe.py` in the same repository: rewritten in JavaScript for onnxruntime-node.
+
+---
+
 RDKit
 The tutor checks chemistry and lays out molecules with RDKit's own JavaScript build (`@rdkit/rdkit`,
 https://github.com/rdkit/rdkit-js), BSD 3-Clause License. It runs on this computer and sends nothing.

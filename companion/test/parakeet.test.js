@@ -90,8 +90,9 @@ test('nothing is fetched without a click, even when it is chosen and its files a
   const main = read('companion/index.js'), home = read('companion/home/home.js');
   assert.equal(rig({ installed: false }).p.autoInstall, undefined);
   assert.doesNotMatch(main, /autoInstall|AUTO_INSTALL/);
-  assert.equal((main.match(/getParakeet\(\)\.install\(/g) || []).length, 1, 'only the Settings switch');
-  assert.match(home, /box\.checked = v\.on && \(v\.installed \|\| !!v\.downloading\);/, 'off while the files are missing, so turning it on is the ask');
+  assert.equal((main.match(/getSpeech\(\)\.install\(/g) || []).length, 1, 'only the Settings switch');
+  assert.equal((home.match(/api\.speechInstall\(/g) || []).length, 1);
+  assert.match(home, /speechButton\('Download ' \+ size, m\.label, async \(\) => \{[^\n]*api\.speechInstall\(m\.id\)/, 'only the button that says the size');
 });
 
 test('a disk with no room for it is told so before anything is fetched', async () => {
@@ -300,7 +301,7 @@ test('the release check knows the pin', { skip: fs.existsSync(releaseDoc) ? fals
 
 test('the setting, the Settings row and the talk key are wired through', () => {
   const main = read('src/main-companion.js');
-  assert.match(main, /patch\.speechModel === 'whisper' \|\| patch\.speechModel === 'parakeet'/);
+  assert.match(main, /SPEECH_CHOICES\.includes\(patch\.speechModel\)/);
   assert.match(main, /handle\('home:speech:status'/);
   assert.match(main, /handle\('home:speech:install'/);
   assert.match(main, /onSpeechState: s => send\('home:speech', s\)/);
@@ -308,16 +309,13 @@ test('the setting, the Settings row and the talk key are wired through', () => {
   assert.match(preload, /speechInstall/);
   assert.match(preload, /'home:speech'/);
   const html = read('companion/home/index.html');
-  assert.match(html, /id="speech-model"/);
-  assert.match(html, /about 465 MB/);
-  assert.equal(Math.round(PARAKEET_MODEL.bytes / 1048576), 465);
-  assert.match(html, /about 800 MB of memory/);
-  assert.match(html, /5 quiet minutes/);
+  assert.match(html, /id="speech-models"/);
+  assert.match(read('companion/home/home.js'), /about 800 MB/);
   const companion = read('companion/index.js');
   const press = companion.indexOf("require('../src/stt-local').warm()");
   // 0.1.40: the talk key loads it in a run of asks (pressLoads), beside whisper; dictation always does.
   assert.ok(press > 0 && companion.indexOf('pressLoads({ ready: pk.ready(), loading: pk.status().loading, lastPressAt: ptt.lastPressAt, now: at })) pk.warm();', press) - press < 600, 'warmed on the talk key in a run, beside whisper');
-  assert.match(companion, /The paste helper and the speech model start while the person talks\.\n  try \{ getHands\(\); \} catch \(_\) \{ \/\* the paste says so later \*\/ \}\n  try \{ getParakeet\(\)\.warm\(\); \}/, 'dictation loads it on every press: it waits for it');
-  assert.match(companion, /finalEngine: getParakeet\(\)/);
-  assert.match(companion, /'speechModel'\)\) \{ try \{ getParakeet\(\)\.settingChanged\(\)/);
+  assert.match(companion, /The paste helper and the speech model start while the person talks\.\n  try \{ getHands\(\); \} catch \(_\) \{ \/\* the paste says so later \*\/ \}\n  try \{ getSpeech\(\)\.warm\(\); \}/, 'dictation loads it on every press: it waits for it');
+  assert.match(companion, /finalEngine: getSpeech\(\)/);
+  assert.match(companion, /'speechModel'\)\) \{ try \{ getSpeech\(\)\.settingChanged\(\)/);
 });
