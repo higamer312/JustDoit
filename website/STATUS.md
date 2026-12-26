@@ -1,4 +1,22 @@
 AGENT: Codex
+TASK: Version C for Mac 0.1.1 review
+STATUS: Ready for review
+BRANCH AND LAST COMMIT: codex/website-0.1.1 — Bring version C to the review branch with an illustrated tour and Orgo demo
+APP SOURCE: just-click/make-it-ours at 0738333a8be5a9cc09e79dc8352ae6172edbe3d9 for chemistry. Earlier page references below use their original snapshots.
+FILES ADDED: landing.css, landing.js, nib-greeting.png, nib-celebrating.png and eight local SVGs in screens/. Updated index.html and STATUS.md. Setup and privacy are unchanged from bab11c5.
+WHAT I CHECKED: All three pages at 320, 390, 768 and 1280 px in offline Chrome. All eight tour illustrations, zoom, keyboard navigation, mascot interaction, local anchors and exact release URLs. No outside requests during testing. Orgo navigation, replay and reduced motion also checked at 761 and 860 px. The local comparison keeps a copy of A. The original B files match the pre-review hashes and modification times.
+PROBLEMS OR QUESTIONS: The DMG was not requested. The Nib files came from the supplied landing page. Their original creator and licence remain unknown. Confirm usage rights before public release.
+
+## Notes for review
+
+- The Orgo link opens an animated SN2 example. The two arrows trace together. Reduced motion keeps the complete illustration visible. This is a website illustration, not an output captured from Pip.
+- The draw request and worked steps are in companion/src/draw/example.js:1–8 and setup/macos.md:64–65. The tested substitution pattern is in companion/test/chem.test.js:47–51. The site's simplified methyl example avoids a stereocentre. Organic chemistry is still under test in companion/test/chem-problems/problems.js:2–8 and run.js:2–6.
+- The eight illustrated slides replace earlier design mockups. Examples, hints, work checks, circling, the talk shortcut and voice and plan choices follow setup/macos.md:38–65. Screenshot and close-up evidence is below. The mouse is decorative website artwork.
+- Only the review branch is intended to change. No app changes or publication.
+
+## Previous pass
+
+AGENT: Codex
 TASK: Mac 0.1.1 website, second pass
 STATUS: Done
 BRANCH AND LAST COMMIT: codex/website-0.1.1 — Explain voice choices, talk keys, screen context and worked examples

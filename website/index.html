@@ -1,68 +1,96 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Just Click — Study with Pip on your Mac</title>
-  <meta name="description" content="Ask Pip about the problem on your screen. Get a hint, talk through the next step, and check your work with your own AI.">
-  <link rel="icon" href="curious.png">
-  <link rel="stylesheet" href="style.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Just Click — Study with Pip on your Mac</title>
+<meta name="description" content="Ask Pip about homework on your Mac, get a hint and check your work. Explore Just Click and see Mac download options.">
+<link rel="icon" href="curious.png">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="landing.css">
+<script defer src="landing.js"></script>
 </head>
 <body id="top">
-  <header>
-    <a class="brand" href="#top">
-      <svg width="30" height="32" viewBox="0 0 30 32" fill="none" aria-hidden="true">
-        <path d="M10 11 28 19 20 21 16 30Z" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/>
-        <path d="M6 6 3 3M12 5l1-4M5 12l-4 1M17 9l4-3M8 17l-2 4" stroke="#FE8A22" stroke-width="2.3" stroke-linecap="round"/>
-      </svg>
-      Just Click
-    </a>
-    <nav aria-label="Main">
-      <a href="#pip">Meet Pip</a>
-      <a href="#how">How to use</a>
-      <a href="#permissions">Permissions</a>
-      <a href="setup.html">Mac setup</a>
-    </nav>
-  </header>
-  <main>
-    <div class="hero">
-      <div>
-        <h1>Just Click</h1>
-        <p>Get a hint from Pip on the problem you’re studying on your Mac.</p>
-        <p class="availability">Early test version · 0.1.1</p>
-        <a class="primary" href="https://github.com/higamer312/JustDoit/releases/download/v0.1.1/Just-Click-mac-arm64.dmg">
-          Download for Mac
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>
-          </svg>
-        </a>
-        <p class="requirements">Needs a Mac with an Apple M chip and macOS 13 or newer.</p>
-      </div>
-      <div class="hello">
-        <span>Hey, I’m Pip!</span>
-        <img src="greeting.png" width="288" height="288" alt="Pip, a golden eagle, waving a wing">
-      </div>
+<header>
+<a class="brand" href="#top"><img src="curious.png" width="50" height="50" alt="">Just Click</a>
+<nav aria-label="Main"><a href="#pip">Meet Pip</a><a href="#tour">App tour</a><a href="#orgo">Orgo</a><a href="setup.html">Mac setup</a><a href="privacy.html">Privacy</a></nav>
+<a class="github" href="https://github.com/higamer312/JustDoit">
+<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M12 .8a11.4 11.4 0 0 0-3.6 22.2c.57.1.78-.25.78-.55v-2.18c-3.18.7-3.85-1.35-3.85-1.35-.52-1.32-1.27-1.67-1.27-1.67-1.04-.71.08-.7.08-.7 1.15.08 1.75 1.18 1.75 1.18 1.02 1.75 2.68 1.25 3.34.96.1-.74.4-1.25.73-1.54-2.54-.29-5.21-1.27-5.21-5.65 0-1.25.44-2.27 1.18-3.07-.12-.29-.51-1.45.11-3.03 0 0 .96-.3 3.14 1.17A11 11 0 0 1 12 6.18c.97 0 1.94.13 2.85.39C17 5.1 18 5.4 18 5.4c.62 1.58.23 2.74.11 3.03.73.8 1.18 1.82 1.18 3.07 0 4.39-2.68 5.36-5.23 5.64.41.36.78 1.06.78 2.13v3.18c0 .3.2.65.78.55A11.4 11.4 0 0 0 12 .8"/></svg>GitHub ↗</a>
+</header>
+<main>
+<div class="intro-pip">
+<h1>Study with <span>Pip</span></h1>
+<p>Stuck on a problem? Ask Pip about your Mac screen, get a hint or work through an example.</p>
+<div class="actions">
+<a href="https://github.com/higamer312/JustDoit/releases/download/v0.1.1/Just-Click-mac-arm64.dmg" class="primary">
+<svg width="21" height="23" viewBox="0 0 24 26" fill="currentColor" aria-hidden="true"><path d="M17.2 0c.2 2-1.6 5.3-5.1 5.6C12 3.1 14.2.4 17.2 0M22 9c-4 2.5-3.8 8.1.5 10-3.6 8.3-5.9 6.5-8.6 5.5-3.3-1.2-4.7 2-7.1.4C1.4 21.2-1.2 10.3 5.1 6.9c3.5-2 5.1.6 7.2.1 2.9-.7 6-2.7 9.7 2"/></svg>Download for Mac</a>
+<a href="#tour" class="secondary"><svg width="16" height="18" viewBox="0 0 16 18" fill="currentColor" aria-hidden="true"><path d="M2 2Q2 0 4 1L15 8Q16 9 15 10L4 17Q2 18 2 16Z"/></svg>Take a tour</a>
+</div>
+<small>Early test version · 0.1.1<br>Apple M chip · macOS 13 or newer</small>
+</div>
+<section id="tour" aria-label="App tour">
+<div class="rings" aria-hidden="true"></div>
+<button id="nib" class="mascot" aria-label="Say hello to Nib, the website mouse"><img src="nib-greeting.png" alt=""></button>
+<button id="wave" class="mascot" aria-label="Say hello to Pip"><img src="greeting.png" alt=""></button>
+<div class="window">
+<div class="bar"><i></i><b>Just Click · Illustrated tour</b><button id="expand" aria-label="Enlarge illustration">⤢</button></div>
+<button class="screen" aria-label="View full illustration"><img id="shot" src="screens/graph.svg" alt="Graph of y = x² − 4 with its two roots marked"></button>
+</div>
+<div class="controls">
+<button data-step="-1" aria-label="Previous screen">←</button>
+<select aria-label="Choose a preview"></select>
+<button data-step="1" aria-label="Next screen">→</button>
+</div>
+<p id="caption" aria-live="polite">Ask Pip to draw a worked example step by step.</p>
+<small>Illustrations of 0.1.1 features · Actual screens may differ.</small>
+</section>
+<section id="pip">
+<h2>What can Pip do for you?</h2>
+<div class="features">
+<article><img src="curious.png" alt="" width="112" height="112"><h3>Explain a graph</h3><p>Circle a curve and ask why it flattens out. Pip can point to the part that matters.</p></article>
+<article><img src="thinking.png" alt="" width="112" height="112"><h3>Give you a hint</h3><p>Say “help me with this problem” and Pip gives one hint at a time.</p></article>
+<article><img src="celebrating.png" alt="" width="112" height="112"><h3>Check your steps</h3><p>Show Pip your solution and ask which line went wrong. Fix it and check again.</p></article>
+</div>
+<a href="#how" class="jump">See the keyboard shortcuts ↓</a>
+</section>
+<section class="row" id="orgo" aria-labelledby="orgo-title">
+  <div>
+    <span class="subject">Orgo · In testing</span>
+    <h2 id="orgo-title">Organic chemistry</h2>
+    <p>Try asking Pip to <strong>“draw the SN2 mechanism.”</strong> Follow the curved arrows to see where the electrons go.</p>
+    <p>Pip’s chemistry drawings are still being tested. Check them against your course notes.</p>
+  </div>
+  <figure class="mechanism">
+    <div class="drawing-head">
+      <strong>SN2 substitution</strong>
+      <button type="button" id="replay" aria-label="Replay electron movement">↻ Replay</button>
     </div>
-    <section id="pip">
-      <h2>What Pip does</h2>
-      <div class="features">
-        <article>
-          <img src="curious.png" alt="" width="106" height="106">
-          <h3>Explains your screen</h3>
-          <p>Stuck on a graph or an equation? Ask Pip to explain what you’re looking at.</p>
-        </article>
-        <article>
-          <img src="thinking.png" alt="" width="106" height="106">
-          <h3>Gives hints first</h3>
-          <p>Say “help me with this problem” and Pip gives one hint at a time.</p>
-        </article>
-        <article>
-          <img src="celebrating.png" alt="" width="106" height="106">
-          <h3>Checks your work</h3>
-          <p>Show Pip your solution and ask where you went wrong or what you got right.</p>
-        </article>
-      </div>
-    </section>
+    <svg viewBox="0 0 480 240" role="img" aria-labelledby="rxn-title rxn-desc">
+      <title id="rxn-title">Hydroxide displaces bromide from bromomethane</title>
+      <desc id="rxn-desc">A lone pair on oxygen forms a bond to carbon as the carbon–bromine bond gives its electron pair to bromine. The products are methanol and bromide.</desc>
+      <g fill="currentColor" font-size="32" font-weight="550" text-anchor="middle">
+        <text x="78" y="91">HO⁻</text>
+        <text x="230" y="91">CH₃</text>
+        <text x="375" y="91">Br</text>
+        <path d="M273 80H346" stroke="currentColor" stroke-width="3"/>
+        <g fill="#8cdebb"><circle cx="112" cy="76" r="3.3"/><circle cx="112" cy="86" r="3.3"/></g>
+        <g class="flow" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+          <g stroke="#8cdebb">
+            <path class="trail" pathLength="1" d="M120 70 Q155 -12 209 56" fill="none"/>
+            <path class="tip" d="M190 51L209 56 206 37" fill="none"/>
+          </g>
+          <g stroke="#fec63a">
+            <path class="trail" pathLength="1" d="M310 75 Q323 4 375 55" fill="none"/>
+            <path class="tip" d="M356 52L375 55 371 36" fill="none"/>
+          </g>
+        </g>
+        <path d="M240 119v44m-10-11 10 11 10-11" fill="none" stroke="#bdb8af" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+        <g class="products"><text x="165" y="213">CH₃OH</text><text x="260" y="213" fill="#bdb8af">+</text><text x="341" y="213">Br⁻</text></g>
+      </g>
+    </svg>
+    <figcaption>Illustration · One bond forms as the other breaks.</figcaption>
+  </figure>
+</section>
     <section class="row">
       <h2>Worked examples</h2>
       <p>Try “graph y = x² − 4” and Pip can draw it step by step.</p>
@@ -105,8 +133,9 @@
     </section>
   </main>
   <footer>
-    <a href="privacy.html">Privacy</a>
-    Based on Nūs Companion by Pranav Desu, Apache 2.0
+    <a href="setup.html">Mac setup</a> · <a href="privacy.html">Privacy</a>
+    <span class="credit">Based on Nūs Companion by Pranav Desu, Apache 2.0</span>
   </footer>
+<dialog aria-label="Illustrated tour"><p id="viewer-title" aria-live="polite"></p><button id="zoom" aria-label="Toggle actual size"><img alt=""></button><div class="controls"><button data-step="-1" aria-label="Previous screen">←</button><button id="close">Close ×</button><button data-step="1" aria-label="Next screen">→</button></div></dialog>
 </body>
 </html>
