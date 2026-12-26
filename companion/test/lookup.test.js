@@ -151,6 +151,12 @@ test('stopped before or during the lookup: nothing more is asked or said', async
   }
 });
 
+test('an AI told that it has no tools still knows it may ask for a lookup (Codex on a Mac, 2026-12-26)', () => {
+  const codex = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'plans', 'codex.js'), 'utf8');
+  assert.match(codex, /FORMAT_RULE = '[^\n]*\[LOOKUP: \.\.\.\] reply, that is one of the formats/);
+  assert.match(require('../src/lookup').RULE, /Never say that you cannot check, verify or look something up: ask for the lookup instead\./);
+});
+
 test('small parts', () => {
   assert.equal(siteOf('https://www.duke.edu/x'), 'duke.edu'); assert.equal(siteOf('javascript:alert(1)'), '');
   assert.deepEqual(readReport('A.\n**SOURCES:** https://a.test/x, https://b.test/y)'), { notes: 'A.', cited: ['https://a.test/x', 'https://b.test/y'] });

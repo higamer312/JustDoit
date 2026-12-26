@@ -25,7 +25,9 @@ const IDLE_MS = 10 * 60 * 1000;
 const SIGN_IN_MS = 10 * 60 * 1000;
 const STOP_GRACE_MS = 2000;
 // The app's prompts ask for sentences, tags or JSON. Codex must not reshape them.
-const FORMAT_RULE = 'You have no tools here. Reply in exactly the format the instructions ask for, and nothing else.';
+// "You have no tools here" alone made it answer "I can't verify that" instead of asking for a lookup, which
+// is only a reply in words (Codex 0.180.0 on a Mac, 2026-12-26).
+const FORMAT_RULE = 'You have no tools of your own here, only your reply. Reply in exactly the format the instructions ask for, and nothing else. If the message offers a [LOOKUP: ...] reply, that is one of the formats: the app does the search and asks you again.';
 const TOOL_ITEMS = /^(commandExecution|fileChange|mcpToolCall|dynamicToolCall|webSearch|collabAgentToolCall)$/;
 
 // Codex's own error words -> the app's.
