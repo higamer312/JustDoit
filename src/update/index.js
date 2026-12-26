@@ -53,24 +53,40 @@ function createUpdates({ version, dir, keys, fetch, track = (c) => c, auto = () 
   const set = (patch) => { state = { ...state, ...patch }; try { onState(state); } catch (e) { log('listener: ' + e.message); } return state; };
   const keep = (patch) => { notes = { ...notes, ...patch }; try { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(notesFile, JSON.stringify(notes)); } catch (e) { log('could not write its notes: ' + e.message); } };
   const remove = (p) => { try { fs.rmSync(p, { recursive: true, force: true }); } catch (e) { log('could not remove ' + p + ': ' + e.message); } };
-  // One helper program, ended with the app and by Cancel.
-  const run = (file, args, ms) => new Promise((resolve) => {
-    let out = '';
+  // One helper program, ended with the app, by Cancel, or by its time limit.
+  const run = (file, args, ms, signal) => new Promise((resolve) => {
+    if (signal && signal.aborted) { resolve({ ok: false, out: 'canceled' }); return; }
+    let out = '', done = false;
     const child = track(spawnImpl(file, args, { stdio: ['ignore', 'pipe', 'pipe'] }));
     const add = (d) => { if (out.length < 8000) out += d; };
     child.stdout.on('data', add); child.stderr.on('data', add);
     const late = setTimeout(() => child.kill('SIGKILL'), ms);
-    const end = (ok) => { clearTimeout(late); if (!ok) log(path.basename(file) + ' ' + args[0] + ': ' + (out.trim().slice(0, 300) || 'failed')); resolve({ ok, out: out.trim() }); };
+    const stop = () => { try { child.kill('SIGKILL'); } catch (_) { /* already gone */ } end(false); };
+    const end = (ok) => {
+      if (done) return;
+      done = true;
+      clearTimeout(late);
+      if (signal) signal.removeEventListener('abort', stop);
+      if (!ok && !(signal && signal.aborted)) log(path.basename(file) + ' ' + args[0] + ': ' + (out.trim().slice(0, 300) || 'failed'));
+      resolve({ ok, out: out.trim() });
+    };
+    if (signal) signal.addEventListener('abort', stop, { once: true });
     child.once('error', (e) => { out += e.message; end(false); });
     child.once('close', (code) => end(code === 0));
   });
 
+  // A check stopped by Stop or Off goes back to what it said before, with no late notice.
+  const stoppedLook = (byHand) => {
+    if (!byHand) return state;
+    return set(found ? { phase: 'available', version: found.version, page: found.page, message: '' } : { phase: 'idle', message: '' });
+  };
   async function look(byHand) {
     if (place.why || job || state.phase === 'ready') return state;
     const mine = job = new AbortController();
     if (byHand) set({ phase: 'checking', message: '' });
     try {
       const u = await findLatest({ fetch, keys, platform, arch, signal: mine.signal });
+      if (mine.signal.aborted) return stoppedLook(byHand);
       keep({ looked: now() });
       found = u && newer(u.version, version) ? u : null;
       if (!found) return set({ phase: 'current', version: '', message: 'You have the newest version.', page: PAGE });
@@ -78,6 +94,7 @@ function createUpdates({ version, dir, keys, fetch, track = (c) => c, auto = () 
       log('version ' + found.version + ' is out');
       return set({ phase: 'available', version: found.version, page: found.page, message: '' });
     } catch (e) {
+      if (mine.signal.aborted) return stoppedLook(byHand);
       log('look: ' + e.message);
       keep({ looked: now() - DAY + RETRY });   // by itself again in three hours
       // A look nobody asked for fails quietly.
@@ -111,14 +128,15 @@ function createUpdates({ version, dir, keys, fetch, track = (c) => c, auto = () 
     if (await sha256File(file) !== u.sha256) throw new Said('fake', 'wrong hash');
   }
   async function get() {
-    if (place.why || job || !found) return state;
+    if (place.why || job || !found || state.phase === 'ready') return state;
     const u = found, mine = job = new AbortController(), file = path.join(dir, 'download.dmg');
     set({ phase: 'downloading', got: 0, total: u.size, message: '' });
     try {
       fs.mkdirSync(dir, { recursive: true });
       await download(u, file, mine.signal);
+      if (mine.signal.aborted) throw new Said('download', 'canceled');
       set({ phase: 'unpacking', got: u.size });
-      try { await mac.unpack(file, place, u.version, run, mount, mounted); } catch (e) { throw new Said('unpack', e.message); }
+      try { await mac.unpack(file, place, u.version, (f, a, ms) => run(f, a, ms, mine.signal), mount, mounted); } catch (e) { throw new Said('unpack', e.message); }
       if (mine.signal.aborted) throw new Said('download', 'canceled');
       keep({ ready: u.version, page: u.page, tried: 0 });
       return set({ phase: 'ready', message: '', permissions: await mac.signer(place, run) });
@@ -167,7 +185,7 @@ function createUpdates({ version, dir, keys, fetch, track = (c) => c, auto = () 
   return {
     begin, look: () => look(true), get,
     state: () => state,
-    cancel: () => { if (job && state.phase === 'downloading') job.abort(); return state; },
+    cancel: () => { if (job) job.abort(); return state; },
     // Not at this quit: an exam is starting or the Mac is shutting down.
     hold: () => { held = true; },
     // The app is on its way out. asked: "Restart and update"; without it an update goes in quietly at a

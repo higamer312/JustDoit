@@ -2252,6 +2252,7 @@ function stopEverything(why) {
   routeLog('stop everything: ' + why);
   const quietly = (what, fn) => { try { fn(); } catch (e) { routeLog('stop: ' + what + ': ' + e.message); } };
   quietly('answers', () => { if (hooks.stopAnswers) hooks.stopAnswers(); });
+  quietly('updates', () => { if (hooks.stopUpdates) hooks.stopUpdates(); });
   quietly('speech', () => hushSpeech(why));
   quietly('talk key', () => pttCancel());
   quietly('dictation', () => { dict.n++; dictStop('cancel'); });

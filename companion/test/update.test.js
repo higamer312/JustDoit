@@ -276,3 +276,63 @@ test('the app ships the updater, no private key, and words for every state', () 
   assert.match(view({ phase: 'ready', version: '1.0.0', message: '', permissions: 'each' }).line, /allow its permissions once more/);
   assert.doesNotMatch(view({ phase: 'ready', version: '1.0.0', message: '', permissions: 'same' }).line, /permissions/);
 });
+
+test('Stop cancels an update check at once and leaves no late "out" state', async (t) => {
+  const r = rig(t);
+  let release;
+  const slow = (url, o) => url.startsWith('https://api.github.com/')
+    ? new Promise((resolve, reject) => {
+      o.signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })), { once: true });
+      release = () => { if (!o.signal.aborted) resolve(r.h.fetch(url, { headers: o.headers })); };
+    })
+    : r.h.fetch(url, o);
+  const u = r.make({ fetch: slow });
+  const checking = u.look();
+  await until(() => u.state().phase === 'checking');
+  u.cancel();
+  await new Promise((d) => setTimeout(d, 40));
+  if (release) release();
+  const s = await checking;
+  assert.equal(s.phase, 'idle');
+  assert.ok(!r.states.includes('available'), 'no late available state after Stop');
+  let notes = ''; try { notes = fs.readFileSync(path.join(r.dir, 'state.json'), 'utf8'); } catch (_) { /* not written */ }
+  assert.ok(!notes.includes('looked'), 'a stopped check is not saved as looked');
+});
+
+test('Stop cancels an unpack, removes the partial copy, and leaves a ready update ready', async (t) => {
+  const { EventEmitter } = require('node:events');
+  const r = rig(t);
+  let startDitto, finishDitto, killed = false;
+  const started = new Promise((d) => { startDitto = d; });
+  const slow = (file, args) => {
+    const c = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter(), pid: 1, unref() {} });
+    c.kill = () => { killed = true; setImmediate(() => c.emit('close', 1)); };
+    if (file.endsWith('ditto')) { finishDitto = () => c.emit('close', 0); startDitto(); return c; }
+    setImmediate(() => { if (args[0] === '-d') c.stdout.emit('data', '# designated => cdhash H"abc"'); c.emit('close', 0); });
+    return c;
+  };
+  const u = r.make({ spawnImpl: slow });
+  await u.look();
+  const going = u.get();
+  await started;
+  u.cancel();
+  await new Promise((d) => setTimeout(d, 40));
+  if (!killed) finishDitto();
+  const s = await going;
+  assert.equal(s.phase, 'available');
+  assert.ok(!r.states.includes('ready'));
+  assert.ok(!fs.existsSync(path.join(r.hold, 'ready')), 'the partial copy is removed');
+  const ok = rig(t), v = ok.make(); await v.look(); const ready = await v.get();
+  assert.equal(ready.phase, 'ready');
+  const after = v.cancel();
+  assert.equal(after.phase, 'ready'); assert.ok(fs.existsSync(path.join(ok.hold, 'ready')), 'a ready update stays ready');
+});
+
+test('Stop and Off call the updater cancel, and a cancelled download does not flash the notice', () => {
+  const main = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8');
+  const desk = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'main-companion.js'), 'utf8');
+  const stop = main.slice(main.indexOf('function stopEverything('), main.indexOf('function pttCancel('));
+  assert.match(stop, /hooks\.stopUpdates/);
+  assert.match(desk, /stopUpdates: \(\) => \{ updates\.cancel\(\); \}/);
+  assert.match(desk, /was\.startsWith\('downloading'\)/);
+});
