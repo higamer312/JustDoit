@@ -44,6 +44,18 @@ test('a decimal at the start of a line is not a problem number', () => {
   assert.equal(Circle.problemNumber('Problem 7: prove'), '7');
 });
 
+test('lowercase Q5 and a colon after the number name the problem, and the label drops the marker', () => {
+  assert.equal(Circle.problemNumber('Q5 Solve 2x = 8'), '5');
+  assert.equal(Circle.problemNumber('q 12: Find x'), '12');
+  assert.equal(Circle.problemNumber('5: Solve x + 2 = 6'), '5');
+  assert.equal(Circle.problemNumber('Problem 7: prove'), '7');
+  assert.equal(Circle.problemNumber('3.5 metres'), null);
+  assert.equal(Circle.problemNumber('12) Name'), '12');
+  const page = { width: 1000, height: 600, lines: [line(100, 100, 'Q5 Solve 2x = 8'), line(100, 200, 'Q6 Find x')] };
+  const r = Circle.aim({ points: loop(20, 60, 500, 250), tap: false, ocr: page, aspect: 1000 / 600 });
+  assert.deepEqual(r.choices.map((c) => c.label), ['Number 5: Solve 2x = 8', 'Number 6: Find x']);
+});
+
 test('a line drawn under words means the words on it', () => {
   const r = aim(Array.from({ length: 20 }, (_, i) => ({ x: (100 + i * 10) / 1000, y: 224 / 600 })));
   assert.match(r.text, /Find the/);

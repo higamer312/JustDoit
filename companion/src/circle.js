@@ -59,10 +59,10 @@ function linesOf(ocr) {
     return words.length ? { words, box: union(words), text: words.map((w) => w.t).join(' ') } : null;
   }).filter(Boolean);
 }
-// "3.", "12)", "(4)", "Problem 5": the start of a numbered problem -> its number, or null.
+// "3.", "12)", "(4)", "Problem 5", "Q5", "5:": the start of a numbered problem -> its number, or null.
 function problemNumber(text) {
-  const m = /^\s*(?:(?:problem|question|exercise)\s+(\d{1,3})\b|\(?(\d{1,3})[.)](?!\d))/i.exec(text);
-  return m ? m[1] || m[2] : null;
+  const m = /^\s*(?:(?:problem|question|exercise)\s+(\d{1,3})\b|q\s*(\d{1,3})\b|\(?(\d{1,3})[.):](?!\d))/i.exec(text);
+  return m ? m[1] || m[2] || m[3] : null;
 }
 
 // What the person means.
@@ -123,7 +123,7 @@ function found(lines, words, box) {
       // A graph under a problem has no words of its own: the box runs on to the next problem, or to the end of the circle.
       const foot = next ? next.l.box.y - 0.004 : Math.max(own.y + own.h, box.y + box.h);
       const right = side ? side.l.box.x - 0.01 : Math.max(own.x + own.w, box.x + box.w);
-      return { number: Number(problemNumber(s.l.text)), label: clip('Number ' + problemNumber(s.l.text) + ': ' + s.l.text.replace(/^\s*(?:(?:problem|question|exercise)\s+\d{1,3}[.:)]?|\(?\d{1,3}[.)])\s*/i, ''), LABEL_CHARS).replace(/: ?$/, ''), text: mine.map((o) => o.l.text).join('\n').slice(0, TEXT_CHARS), box: { x: own.x, y: own.y, w: Math.max(0.01, right - own.x), h: Math.max(0.01, foot - own.y) } };
+      return { number: Number(problemNumber(s.l.text)), label: clip('Number ' + problemNumber(s.l.text) + ': ' + s.l.text.replace(/^\s*(?:(?:problem|question|exercise)\s+\d{1,3}[.:)]?|q\s*\d{1,3}[.:)]?|\(?\d{1,3}[.):])\s*/i, ''), LABEL_CHARS).replace(/: ?$/, ''), text: mine.map((o) => o.l.text).join('\n').slice(0, TEXT_CHARS), box: { x: own.x, y: own.y, w: Math.max(0.01, right - own.x), h: Math.max(0.01, foot - own.y) } };
     });
   }
   return out;
