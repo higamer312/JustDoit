@@ -244,7 +244,7 @@ function appGuide() {
     'The dashboard has Home, Saved, Files, and Settings. Home shows what Pip is doing and opens My week. Saved holds kept walkthroughs, routines, and notes, as a list or a map. Files holds the folders Pip reads. ' +
     'For schoolwork: "help me with this problem" opens the lesson card beside their work, with one hint at a time; "next step", "show me the full working" and "check my work" go on from there; "homework mode" also notices the next problem by itself. The school level and the rule for each class are in Settings, Schoolwork. ' +
     PLAN_GUIDE + ' ' +
-    (store.getSettings().webLookups === false ? '' : 'With Claude Code or ChatGPT Codex, Pip can look a fact up online for a question; only a few search words are sent, and "Look things up online" in Settings turns it off. ') +
+    (store.getSettings().webLookups === false ? '' : 'With Claude Code or ChatGPT Codex, Pip can look a fact up online for a plain question with no files, notes or screen in it; only a few search words are sent, and "Look things up online" in Settings turns it off. ') +
     'The tray opens the dashboard and has Quit. Closing the dashboard leaves Pip and hotkeys running. There is no plan source yet.' +
     // Rides on every answer, so a plain question is no way round the hints (src/tutor).
     '\n\n' + SCHOOL_RULE;
@@ -4108,7 +4108,9 @@ function companionGuideContext(llm) {
     const notes = notesFor(said || (guide && guide.session && guide.session.task) || '');
     if (notes && turns.length) turns[turns.length - 1] = { ...turns[turns.length - 1], text: notes + '\n\n' + turns[turns.length - 1].text };
     const { lookup, ...asked } = { ...params, turns, system: guideSystemPrompt(params.system) };
-    if (!lookup || !(await lookupsOn())) return llm.complete(asked);
+    // Never look up when the prompt already holds the person's own files, notes, page or screen:
+    // the model could copy a short phrase from them into the search words (AGENTS.md).
+    if (!lookup || reference || notes || params.noFolders || params.imageDataUrl || !(await lookupsOn())) return llm.complete(asked);
     return completeWithLookup({ complete: llm.complete, params: asked, lookup: (q, signal) => hooks.desktopLookup(q, { signal }), stopped: llm.stopped, privateWords: lookupPrivateWords(),
       // The words that leave this computer are on the screen while they do.
       onLookup: (q) => flash('Looking up: ' + q, 20000), log: (m) => console.log('[lookup] ' + m) });
