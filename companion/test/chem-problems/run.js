@@ -3,7 +3,7 @@
 // against the keys. It uses the plan signed in on this computer: 12 asks, plus a second look at
 // each one whose chemistry does not hold, so it only runs with --yes.
 //
-//   node companion/test/chem-problems/run.js --yes [--plan claude|codex] [--only sn2,rs] [--out file.json]
+//   node companion/test/chem-problems/run.js --yes [--plan claude|codex] [--only sn2,rs] [--once] [--out file.json]
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -30,19 +30,20 @@ async function mark(p, lesson) {
 }
 
 // ask: ({ system, text, image, effort, signal }) -> the reply text
-async function runAll({ ask, only = null, log = () => {} }) {
+// once: no second look, so one ask for each problem.
+async function runAll({ ask, only = null, once = false, log = () => {} }) {
   const rows = [];
   for (const p of problems.filter((x) => !only || only.includes(x.id))) {
     const image = 'data:image/png;base64,' + fs.readFileSync(path.join(__dirname, 'shots', p.id + '.png')).toString('base64');
     const row = { id: p.id, asks: 0, found: [] }, started = Date.now();
     const t = new Tutor({
       settings: () => ({ level: 'college' }), front: async () => ({ title: 'Problem Set 6' }), capture: async () => ({ dataUrl: image, cursor: null }), send: () => {},
-      complete: (r) => { row.asks++; return ask({ system: r.system, text: r.text, image: r.image, effort: r.careful ? 'high' : 'medium', signal: r.signal }); },
+      complete: async (r) => { if (once && r.careful) throw new Error('no second look in this run'); row.asks++; return ask({ system: r.system, text: r.text, image: r.image, effort: r.careful ? 'high' : 'medium', signal: r.signal }); },
       checkChem: async (chem, o) => { const c = await checkChem(chem, o); row.found.push(c.problems); return c; }, log: (m) => { row.log = (row.log || []).concat(m); },
     });
     await (p.work ? t.check() : t.help());
     Object.assign(row, await mark(p, t.lesson), { seconds: Math.round((Date.now() - started) / 1000), answer: t.lesson && t.lesson.answer, verdict: t.lesson && t.lesson.verdict, unsure: Boolean(t.lesson && /could not confirm/.test(t.lesson.check)), note: t.note && t.note.text, lesson: t.lesson });
-    log((row.right ? 'right  ' : 'WRONG  ') + p.id + '  ' + row.seconds + ' s, ' + row.asks + ' ask' + (row.asks > 1 ? 's, first look: ' + row.found[0].join('; ') : '') + (row.why ? '  ' + row.why : ''));
+    log((row.right ? 'right  ' : 'WRONG  ') + p.id + '  ' + row.seconds + ' s, ' + row.asks + ' ask' + (row.asks > 1 ? 's' : '') + (row.found[0] && row.found[0].length ? ', first look: ' + row.found[0].join('; ') : '') + (row.why ? '  ' + row.why : ''));
     rows.push(row);
   }
   return rows;
@@ -62,7 +63,7 @@ async function main() {
     return a.text;
   };
   try {
-    const rows = await runAll({ ask, only: arg('--only') ? arg('--only').split(',') : null, log: console.log });
+    const rows = await runAll({ ask, only: arg('--only') ? arg('--only').split(',') : null, once: process.argv.includes('--once'), log: console.log });
     console.log(rows.filter((r) => r.right).length + ' of ' + rows.length + ' right, ' + rows.filter((r) => r.asks > 1).length + ' needed a second look, ' + rows.filter((r) => r.unsure).length + ' said unsure');
     if (arg('--out')) fs.writeFileSync(arg('--out'), JSON.stringify(rows, null, 1));
   } finally { plan.close(); fs.rmSync(baseDir, { recursive: true, force: true }); }
