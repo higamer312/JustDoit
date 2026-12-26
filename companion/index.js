@@ -2257,6 +2257,7 @@ function stopEverything(why) {
   quietly('tutor', () => { if (tutor) tutor.stop(escBusy && ['button', 'esc', 'voice', 'menu', 'dashboard'].includes(why)); });
   quietly('assignment', () => { if (assignment && (assignment.isOn() || assignment.showing())) assignmentOff(true); });
   quietly('guide', () => { if (guide && guide.active()) guide.dismiss(why); guideDismiss(why); });
+  quietly('lookup note', () => { if (lookupLine) send('guide:hint', { clear: lookupLine }); lookupLine = ''; });
   quietly('capture', () => setCapturing(false));
   if (tour && tour.perms) send('tour:update', { stopHearing: true });   // the microphone test
   if (!tour) restoreKnotState();
@@ -2829,6 +2830,10 @@ function registerIpc() {
       if (p.about && fileContext) { answerFile(p.text); return; }
       if (refusedByGuard(p.text, p.source || 'typed', Date.now())) return;
       if (!(agent && agent.active()) && routeProjectAsk(p.text, p.source || 'typed', Date.now())) return;
+      // Typed while a walkthrough is up, the same as said: "I can't find it" looks for another way, and a whole
+      // new question takes over. Both were ignored when typed (Mac test 2026-12-26).
+      if (guidePointing() && stuckWords(p.text) && guide.stuck(p.text)) { routeLog('-> guide, another way: "' + p.text.slice(0, 60) + '"'); return; }
+      if (guide && guide.active() && (howTo(p.text) || p.text.trim().split(/\s+/).length >= 4)) { routeLog('a new question takes over from the walkthrough'); guide.dismiss('new ask'); }
       // Say "working" before the first await: the assignment router is a Jev
       // round trip, and until it returns the Knot used to sit silent.
       const wasActive = !!(guide && guide.active());
@@ -4112,9 +4117,10 @@ function companionGuideContext(llm) {
     if (!lookup || !(await lookupsOn())) return llm.complete(asked);
     return completeWithLookup({ complete: llm.complete, params: asked, lookup: (q, signal) => hooks.desktopLookup(q, { signal }), stopped: llm.stopped, privateWords: lookupPrivateWords(),
       // The words that leave this computer are on the screen while they do.
-      onLookup: (q) => flash('Looking up: ' + q, 20000), log: (m) => console.log('[lookup] ' + m) });
+      onLookup: (q) => { lookupLine = 'Looking up: ' + q; flash(lookupLine, 20000); }, log: (m) => console.log('[lookup] ' + m) });
   } };
 }
+let lookupLine = '';   // the note on the screen while a search is out, so Stop can take it away
 // Looking things up online (src/lookup.js): only for a question the person asked, never for Hands,
 // which can act, and only on a plan that has a search-only mode.
 async function lookupsOn() {

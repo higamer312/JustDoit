@@ -2908,6 +2908,8 @@
   const knotHint = $('#knot-hint');
   let hintTimer = null;
   function showHint(p) {
+    // A note that is over ("Looking up: ..." once stopped) goes, and only that one.
+    if (p && p.clear) { if (isShown(knotHint) && knotHint.textContent === p.clear) hideHint(); if (islandOn && islLine.textContent === p.clear) islandLine('', 1); return; }
     if (!p || !p.text) return;
     // A tour card is up: the live "You: ..." words and any hint go on the
     // card's status line, never in a box under the sheet (live 2026-11-03).
