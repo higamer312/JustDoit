@@ -64,7 +64,11 @@ const STATE = [
   '      try',
   '        set chartTotal to count of chart objects of sh',
   '      end try',
-  `      set answerParts to {name of sh, get address active cell ${PLAIN}, get address selection ${PLAIN}, get address vr ${PLAIN}, get address ur ${PLAIN}, onScreen, chartTotal as text, my joined({name of worksheets of active workbook}), my joined(f), my joined(v)}`,
+  '      set visibleSheets to ""',
+  '      try',
+  '        set visibleSheets to my joined(name of (every worksheet of active workbook whose visible is true))',
+  '      end try',
+  `      set answerParts to {name of sh, get address active cell ${PLAIN}, get address selection ${PLAIN}, get address vr ${PLAIN}, get address ur ${PLAIN}, onScreen, chartTotal as text, visibleSheets, my joined(f), my joined(v)}`,
   '    end tell',
   '  end timeout',
   "  set AppleScript's text item delimiters to character id 29",
@@ -137,7 +141,8 @@ function parseState(out) {
   const p = String(out || '').replace(/\r?\n$/, '').split(G);
   if (p.length < 10) return null;
   const at = parseRef(p[5]);
-  const s = { sheet: p[0], active: p[1], selection: p[2], visible: p[3], used: p[4], charts: Number(p[6]) || 0, sheets: p[7].split(F), cells: [] };
+  const shownSheets = p[7].split(F).filter(Boolean);
+  const s = { sheet: p[0], active: p[1], selection: p[2], visible: p[3], used: p[4], charts: Number(p[6]) || 0, sheets: shownSheets.length ? shownSheets : [p[0]], cells: [] };
   if (at) {
     const f = grid(p[8]), v = grid(p[9]);
     f.forEach((row, i) => row.forEach((formula, j) => {
