@@ -118,3 +118,39 @@ test('main: only a button that names the size fetches the voice', () => {
   assert.match(main, /if \(st\.saved \|\| own\.installed\) return;/, 'asked once after an update, never of somebody who chose');
   assert.match(read('home/index.html'), /id="voice-offer" hidden/);
 });
+
+test('Stop cancels unpacking without installing, and a complete voice is never deleted', async () => {
+  let unpacking, endUnpack;
+  const started = new Promise((d) => { unpacking = d; });
+  const wait = new Promise((d) => { endUnpack = d; });
+  const r = rig({ unpackFn: async (_a, into) => {
+    const d = path.join(into, model.folder); fs.mkdirSync(d, { recursive: true });
+    for (const f of model.files) fs.writeFileSync(path.join(d, f), 'x');
+    unpacking(); await wait;
+  } });
+  const going = r.v.install();
+  await started;
+  r.v.cancel();
+  endUnpack();
+  const st = await going;
+  assert.equal(st.own.installed, false);
+  assert.equal(st.voice, 'system');
+  assert.equal(fs.existsSync(path.join(r.root, model.folder)), false, 'the half-unpacked folder is not left as the voice');
+  assert.deepEqual(fs.readdirSync(r.root), []);
+  // A voice already installed is never deleted by a stop.
+  const ok = rig();
+  const dir = path.join(ok.root, model.folder); fs.mkdirSync(dir, { recursive: true });
+  for (const f of model.files) fs.writeFileSync(path.join(dir, f), 'x');
+  ok.v.cancel();
+  const kept = await ok.v.install();
+  assert.equal(kept.own.installed, true);
+  assert.equal(fs.existsSync(dir), true);
+  assert.deepEqual(fs.readdirSync(dir).sort(), model.files.slice().sort());
+});
+
+test('Stop and Off cancel the voice, and the tour stays quiet after a stop', () => {
+  const main = read('index.js');
+  const stop = main.slice(main.indexOf('function stopEverything('), main.indexOf('function pttCancel('));
+  assert.match(stop, /quietly\('voice', \(\) => getVoice\(\)\.cancel\(\)\)/);
+  assert.match(main, /const stopped = stopCheck\(\);\s*voiceGet\(\)\.then\(\(st\) => \{ if \(stopped\(\) \|\| !isOn\(\)\) return;/);
+});

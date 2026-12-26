@@ -2253,6 +2253,7 @@ function stopEverything(why) {
   const quietly = (what, fn) => { try { fn(); } catch (e) { routeLog('stop: ' + what + ': ' + e.message); } };
   quietly('answers', () => { if (hooks.stopAnswers) hooks.stopAnswers(); });
   quietly('updates', () => { if (hooks.stopUpdates) hooks.stopUpdates(); });
+  quietly('voice', () => getVoice().cancel());
   quietly('speech', () => hushSpeech(why));
   quietly('talk key', () => pttCancel());
   quietly('dictation', () => { dict.n++; dictStop('cancel'); });
@@ -2813,7 +2814,13 @@ function registerIpc() {
     // Hands: the card's buttons, and OK or Esc on its bubbles while it runs.
     // The tour's cards, and the person's typed answers to them.
     if (p && p.action && /^tour-/.test(String(p.action))) { tourAction(String(p.action), String(p.text || '')); return; }
-    if (p && p.action === 'voice-get') { guideDismiss('voice'); voiceGet().then((st) => { if (st.own.installed && st.voice !== 'system') flash('My own voice is in.', 4000); }).catch((e) => { console.log('[voice] ' + e.message); flash(Tour.VOICE_FAILED_LINE, 6000); }); return; }
+    if (p && p.action === 'voice-get') {
+      guideDismiss('voice');
+      const stopped = stopCheck();
+      voiceGet().then((st) => { if (stopped() || !isOn()) return; if (st.own.installed && st.voice !== 'system') flash('My own voice is in.', 4000); })
+        .catch((e) => { if (stopped() || !isOn()) return; console.log('[voice] ' + e.message); flash(Tour.VOICE_FAILED_LINE, 6000); });
+      return;
+    }
     if (p && p.action === 'voice-system') { guideDismiss('voice'); applySettingsPatch({ voice: 'system' }); return; }
     if (p && p.action === 'hands-yes') { if (agent) agent.answer(true); return; }
     if (p && p.action === 'hands-no') { if (agent) agent.answer(false); return; }

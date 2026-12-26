@@ -103,7 +103,7 @@
     if ((await api.voiceStatus()).voice === 'system') await api.settingsSet({ voice: '' });
     const v = await api.voiceInstall();
     paintVoice(await api.voiceStatus());
-    if (v.own.installed && v.saved !== 'system') notice('Pip\'s voice is on.');
+    if (v.own.installed && v.saved !== 'system' && !(currentStatus && currentStatus.running === false)) notice('Pip\'s voice is on.');
   }
   $('#voice-offer-get').onclick = e => run(voiceGet, e.currentTarget);
   $('#voice-offer-no').onclick = e => run(async () => { await api.settingsSet({ voice: 'system' }); paintVoice(await api.voiceStatus()); notice('Pip uses your computer\'s voice. You can change it in Settings.'); }, e.currentTarget);
