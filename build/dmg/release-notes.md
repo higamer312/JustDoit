@@ -21,9 +21,17 @@ Pip shows a card with these. Press **Allow** on each one and turn on Just Click 
 | Microphone | Hearing your question while you use the talk key | You can still type |
 | Accessibility | Clicking and typing, only when you ask Pip to | Pip still answers and points |
 
+## Pick a voice
+
+Pip asks how he should sound. **Pip's voice** is one download of about 123 MB, and it starts only when you press **Download**. **Your Mac's voice** needs no download.
+
 ## Try it
 
 Hold **Control+Shift+Space**, ask about something on your screen, and let go. **Control+Shift+P** shows or hides Pip. **Esc** stops him.
+
+- Say "help me with this problem" for one hint at a time.
+- Say "draw the SN2 mechanism" or "graph y = x^2 - 4" to see it drawn.
+- To use other talk keys, or to press once instead of holding, open **Settings**, **Talking with Pip**.
 
 ## After an update
 
