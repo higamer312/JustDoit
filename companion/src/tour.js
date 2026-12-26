@@ -307,6 +307,9 @@ const PERMS_SPOKEN = 'Your Mac asks you to allow each of these. I only look when
 const PERMS_BOX_SOON = 'Heads up: your Mac will show a box. Press Quit & Reopen. I close for a moment and come right back.';
 const PERMS_BOX_NOW = 'Press Quit & Reopen in the box your Mac shows. No box? Press Restart Just Click.';
 const PERMS_BOX_SPOKEN = 'Turn on Just Click in the list. When your Mac shows a box, press Quit and Reopen. I will come right back.';
+// The switch turned on by hand in System Settings, without Allow here: an older version's entry stays an
+// older version's, so nothing on the card would change.
+const PERMS_BY_HAND = 'Already switched it on in System Settings? That switch may belong to an older version. Press the button here.';
 const PERMS_RESTARTING = 'Press Quit & Reopen now. If you do not see it, I restart by myself in a few seconds.';
 const PERMS_UPDATED = 'This is a new version of me, and your Mac treats it as a new app. The switches can look on and still belong to the old version. Press Allow on each one here, and I sort that out.';
 const PERMS_UPDATED_SPOKEN = 'I was updated, so your Mac needs you to allow these again.';
@@ -336,7 +339,8 @@ function permsCard(info = {}) {
     const steps = !on && next && asked[p.id] ? p.steps : [];
     // The steps say it too, so the heads-up makes way for them.
     const box = p.id !== 'screen' ? '' : on ? (now.screen ? PERMS_BOX_NOW : '') : steps.length ? '' : PERMS_BOX_SOON;
-    return { id: p.id, label: p.label, why: p.why, box, on, next, warn: on && ['no', 'silent', 'failed'].includes(works[p.id]), word, steps, action };
+    const hint = !on && next && !asked[p.id] && (info.updated || info.idle) ? PERMS_BY_HAND : '';
+    return { id: p.id, label: p.label, why: p.why, box, hint, on, next, warn: on && ['no', 'silent', 'failed'].includes(works[p.id]), word, steps, action };
   });
   const count = rows.filter((r) => r.on).length, all = count === rows.length;
   const enough = list.every((p) => p.optional || isOn(p)), restartWanted = rows.some((r) => r.action && r.action.id === 'tour-perm-restart');
@@ -401,4 +405,4 @@ function cachedLines(mac = process.platform === 'darwin') {
 
 module.exports = { aiFirst, HELLO_LINE, HELLO_UNTYPED_LINE, HELLO_ACTIONS, STEP, OF, QUESTIONS, HANDS_LINES, TRY_CHIPS, FIRST_WINS, firstWins, GUIDE_DEMO_LINE, guideChip, HANDS_CARD, HANDS_DONE_LINE, HANDS_UNSURE_LINE, NOT_ENGLISH_LINE, VOICE_MB, VOICE_LANDED_LINE, VOICE_FAILED_LINE, DASHBOARD_STOPS, DASHBOARD_DONE_LINE, DASHBOARD_TUCK, DASHBOARD_FAILED_LINE, HOME_CHANGED_LINE, AI_OK_LINE, readMs, lineCapMs,
   shouldShow, onFirstWindow, englishLocale, nameFrom, typedName, hearFor, UNSTICK_MS, stuck, unstuck, keycaps, skipStep, order, firstStep, nextStep, place, stepWords, keyActions, keyRecordCard, STOP_SPOKEN, STOP_DONE_LINE, STOP_WAYS, continueActions, qaRows, homeChoices, sharingToggle, progressOf, card, tuckLine, spokenLines, cachedLines,
-  DICTATE_PRACTICE, DICTATE_DONE_LINE, DICTATE_MISSED_LINE, dictateCard, PERMS, PERMS_SPOKEN, PERMS_UPDATED_SPOKEN, PERMS_SCREEN_AGAIN, PERMS_BOX_SOON, PERMS_BOX_NOW, PERMS_BOX_SPOKEN, PERMS_RESTARTING, permsCard };
+  DICTATE_PRACTICE, DICTATE_DONE_LINE, DICTATE_MISSED_LINE, dictateCard, PERMS, PERMS_SPOKEN, PERMS_UPDATED_SPOKEN, PERMS_SCREEN_AGAIN, PERMS_BOX_SOON, PERMS_BOX_NOW, PERMS_BOX_SPOKEN, PERMS_BY_HAND, PERMS_RESTARTING, permsCard };

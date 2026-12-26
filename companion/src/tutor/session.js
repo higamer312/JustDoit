@@ -485,7 +485,7 @@ class Tutor {
   // What the check found, for the card and for the voice. Never the fix.
   verdictWords() {
     const L = this.lesson, n = L.lines.length, at = L.lines.findIndex((l) => l.ok !== 'yes') + 1;
-    const why = (text) => withoutAnswer(text, L, '');
+    const why = (text) => { const s = withoutAnswer(text, L, ''); return s && /^[a-z]{3,}[ ,']/.test(s) ? s[0].toUpperCase() + s.slice(1) : s; };
     if (L.verdict === 'done') return [n > 1 ? 'All ' + (['', '', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'][n] || n) + ' lines hold' : 'That holds', 'Finished, and right.'];
     if (L.verdict === 'mistake') return [n > 1 ? 'Not quite. Line ' + at + ' is the first one that doesn\'t hold.' : 'Not quite.', why(L.lines[at - 1].why), at < n ? 'The rest depends on it.' : ''];
     if (L.verdict === 'right') return ['Right so far.', ''];

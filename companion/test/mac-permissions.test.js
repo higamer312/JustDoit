@@ -118,7 +118,7 @@ test('main: Allow asks macOS, or opens the right pane of System Settings; the ca
 test('main: a screen switch turned on while Just Click runs is seen, so the card offers the restart', async () => {
   const main = read('companion/index.js'), { screenAccess } = require('../src/eyes/mac');
   const look = main.slice(main.indexOf('async function macScreenLook(T, now = false)'), main.indexOf('function tourPermsView(T)'));
-  assert.match(look, /!\(now \|\| T\.permsAsked\.screen \|\| T\.permsBefore\.screen\)/, 'only after an Allow, or as part of one');
+  assert.match(look, /!\(now \|\| T\.permsAsked\.screen \|\| T\.permsBefore\.screen\)/, 'each second only after an Allow, or as part of one');
   assert.match(look, /if \(T\.screenOn\) st\.screen = 'granted'/);
   assert.match(main, /const st = tourPermStatus\(T\), at = T\.permsAtStart/, 'the card and its Restart button read it');
   assert.match(main, /if \(tour !== T \|\| !T\.perms\) \{ clearInterval\(T\.permsTimer\); return; \}\s*macScreenLook\(T\)/, 'while the card is up');
@@ -325,4 +325,30 @@ test('Quit & Reopen is announced before macOS shows its box, and named again whi
   assert.ok(ask.indexOf('tourSay(Tour.PERMS_BOX_SPOKEN)') > 0 && ask.indexOf('tourSay(Tour.PERMS_BOX_SPOKEN)') < ask.indexOf('desktopCapturer.getSources'), 'said before macOS is asked');
   assert.match(main, /const PERMS_RESTART_MS = 10000;/, 'time to press it before the restart comes by itself');
   assert.match(read('companion/renderer/renderer.js'), /box\.className = 'tr-perm-box'; box\.textContent = r\.box;/);
+});
+
+test('a switch turned on by hand in System Settings: the card says to press its button, looks by itself, and logs each press', async () => {
+  const off = { screen: 'denied', microphone: 'not-determined', accessibility: 'denied' };
+  const hints = (info) => T.permsCard({ status: off, ...info }).rows.map((r) => r.hint);
+  assert.deepEqual(hints({ updated: true }), [T.PERMS_BY_HAND, '', ''], 'after an update, from the start');
+  assert.deepEqual(hints({ idle: true }), [T.PERMS_BY_HAND, '', ''], 'on any card left alone for a while');
+  assert.deepEqual(hints({}), ['', '', ''], 'not on a first card just shown');
+  assert.deepEqual(hints({ updated: true, asked: { screen: true }, last: 'screen' }), ['', '', ''], 'the steps are there after Allow');
+  assert.deepEqual(hints({ updated: true, status: { ...off, screen: 'granted' } }), ['', T.PERMS_BY_HAND, '']);
+  const main = read('companion/index.js');
+  // The real look: every 5 s before an Allow, each time after one, never once the screen works.
+  const src = main.slice(main.indexOf('async function macScreenLook('), main.indexOf('\n}\n', main.indexOf('async function macScreenLook(')) + 2);
+  let at = 100000, asks = 0, screen = 'denied';
+  const look = new Function('macPermStatus', 'Eyes', 'MacHands', 'process', 'path', '__dirname', 'app', 'routeLog', 'Date', src + '\nreturn macScreenLook;')(
+    () => ({ screen }), { eyesPath: () => 'eyes', screenAccess: async () => { asks += 1; return 'off'; } }, { runnableHelper: (b) => b }, { resourcesPath: '' }, path, '', { getPath: () => '' }, () => {}, { now: () => at });
+  const card = { permsAsked: {}, permsBefore: {} };
+  await look(card); at += 1000; await look(card); assert.equal(asks, 1);
+  at += 4000; await look(card); assert.equal(asks, 2);
+  card.permsAsked.screen = true; at += 1000; await look(card); assert.equal(asks, 3);
+  screen = 'granted'; at += 9000; await look(card); assert.equal(asks, 3);
+  const act = main.slice(main.indexOf('function tourAction(action, text)'), main.indexOf('function tourAction(action, text)') + 1200);
+  const pressed = new RegExp(act.match(/if \(tour\.perms && \/(.+?)\/\.test\(action\)\)/)[1]);
+  for (const a of ['tour-perm-screen', 'tour-perm-microphone', 'tour-perm-accessibility', 'tour-perm-restart', 'tour-next', 'tour-skip']) assert.match(a, pressed);
+  assert.doesNotMatch('tour-perm-heard', pressed, 'the test\'s own answer is not a press');
+  assert.ok(act.indexOf('pressed ') < act.indexOf("tourPermAsk('screen')"));
 });
