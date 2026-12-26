@@ -580,7 +580,7 @@
     if (restart) { if (tourId == null) tourLineOver('cut'); sayWaiting.clear(); marksWaiting.clear(); sayQueue.length = 0; sayBusy = false; voiceGen++; try { speechSynthesis.cancel(); } catch (_) {} if (voiceSource) { try { voiceSource.stop(); } catch (_) {} voiceSource = null; } if (nus.voiceStop) nus.voiceStop(); }
     // A ready-made line plays in the Knot's voice even while the model is
     // still loading: it is a file, not a synthesis.
-    const own = Boolean(nus.voiceSay && ownVoice && (ownVoice.ready || (opts && opts.cached && ownVoice.installed)));
+    const own = Boolean(nus.voiceSay && !(opts && opts.system) && ((ownVoice && ownVoice.ready) || (opts && opts.cached)));
     const item = { line, own, first, sid: opts && opts.sid != null ? opts.sid : null };
     if (item.sid != null) sayWaiting.add(item.sid);
     if (own) item.promise = nus.voiceSay(line).then((a) => { item.audio = a; return a; });
@@ -2953,7 +2953,7 @@
   nus.on('guide:hint', showHint);
   // A sentence of the current step, spoken as soon as the model wrote it;
   // the first one of a step clears whatever the last step was still saying.
-  nus.on('guide:say', (p) => { if (p && p.text) say(p.text, { restart: !!p.first, ack: !!p.ack, cached: !!p.cached, sid: p.sid != null ? String(p.sessionId || '') + ':' + p.sid : null, line: p.line }); });
+  nus.on('guide:say', (p) => { if (p && p.text) say(p.text, { restart: !!p.first, ack: !!p.ack, cached: !!p.cached, system: !!p.system, sid: p.sid != null ? String(p.sessionId || '') + ':' + p.sid : null, line: p.line }); });
   nus.on('assignment:voice', p => {
     companionVoiceEnabled = !!(p && p.enabled);
     if (!companionVoiceEnabled) stopSpeaking();

@@ -68,6 +68,13 @@ body.home-view #update-card { margin: 12px 22px 0; }
 
 /* The introduction: the first thing on the page until it is started or skipped, one line while it runs, then gone. */
 #tour-card { display: flex; align-items: center; justify-content: space-between; gap: 20px; max-width: none; margin: 0 0 18px; padding: 18px 22px; border: 2px solid var(--jc-text); border-radius: 18px; }
+#voice-offer { display: flex; align-items: center; justify-content: space-between; gap: 20px; max-width: none; margin: 0 0 18px; padding: 14px 18px; border-radius: 13px; }
+#voice-offer[hidden] { display: none; }
+#voice-offer > div:first-child { flex: 1; min-width: 0; }
+#voice-offer h3 { margin: 0 0 4px; font-size: 15px; font-weight: 600; line-height: 20px; color: var(--jc-text); }
+#voice-offer .muted { margin: 0; font-size: 14px; line-height: 20px; }
+#voice-offer .start-actions { flex: none; margin: 0; gap: 8px; }
+#voice-offer .start-actions button { min-height: 36px; padding: 0 14px; border-radius: 18px; }
 #tour-card > div:not(.start-actions) { flex: 1; min-width: 0; }
 #tour-card img { flex: none; width: 104px; height: 120px; }
 #tour-card.running { gap: 12px; padding: 10px 12px; border: 1px solid var(--jc-border); border-radius: 13px; }

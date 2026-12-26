@@ -60,6 +60,13 @@
           </div>
           <div class="start-actions"><button id="tour-start" class="primary">Start the introduction</button><button id="tour-skip" class="quiet">Skip for now</button></div>
         </article>
+        <article class="glass card" id="voice-offer" hidden>
+          <div>
+            <h3 id="voice-offer-title">Give Pip his own voice?</h3>
+            <p class="muted" id="voice-offer-text" role="status"></p>
+          </div>
+          <div class="start-actions"><button type="button" id="voice-offer-get" class="primary">Download</button><button type="button" id="voice-offer-no" class="quiet">Keep the computer's voice</button></div>
+        </article>
         <div class="d-grid">
           <div>
             <section class="d-sec" aria-label="Now">
@@ -138,7 +145,7 @@
           <label for="mic-select">Microphone</label><div class="mic-row"><select id="mic-select" aria-label="Microphone"></select><button type="button" id="mic-test" class="quiet">Test</button></div><div id="mic-meter" class="mic-meter" hidden><i></i></div><small id="mic-note" class="muted" role="status">Pip listens with this one. Plug in a new one and it shows up here.</small>
           <label class="check"><input id="open-mic" type="checkbox">Open mic <small>Press once to listen, again to stop.</small></label>
           <label class="check"><input id="speak-replies-home" type="checkbox">Speak replies <small>Answers are read aloud.</small></label>
-          <label class="check"><input id="own-voice" type="checkbox">Pip's own voice <small id="own-voice-note">Comes with Just Click and runs on this computer. What it says never leaves your machine. Off, the Windows voice speaks.</small></label>
+          <label class="check"><input id="own-voice" type="checkbox">Pip's own voice <small id="own-voice-note">It runs on this computer. Off, the Windows voice speaks.</small></label>
           <p id="own-voice-progress" class="muted" role="status" hidden></p>
           <label class="check"><input id="speech-model" type="checkbox">Larger speech model (optional) <small id="speech-model-note">Pip already hears you with the small Whisper model that came with the app. This larger one, Parakeet by NVIDIA (CC-BY-4.0), usually gets more words right. It is one download of about 465 MB, takes about 640 MB on disk, and uses about 800 MB of memory while loaded; it lets go after 5 quiet minutes. Both run on this computer, so your voice never leaves it.</small></label>
           <p id="speech-model-progress" class="muted" role="status" hidden></p>

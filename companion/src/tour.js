@@ -1,5 +1,6 @@
 'use strict';
 const { PLANS } = require('../../src/plans/catalog');
+const { SAMPLE_LINE } = require('./voice/catalog');
 // Said once, here, on the card and never out loud. Not beside answers (2026-12-25).
 const SETUP_NOTICE = 'AI can be wrong, so check anything that matters.';
 // The first-run tour: eleven cards on the Knot's own sheet over the person's
@@ -19,17 +20,16 @@ const SETUP_NOTICE = 'AI can be wrong, so check anything that matters.';
 // in a later release (its card 5 could not be passed with Claude Code signed out).
 // hello (0) comes before the counted cards, on a first run only: the Knot has just typed into
 // Notepad (companion/src/hello.js) and asks whether to show more. Show me starts card 1.
-// No voice card (Pranav, 2026-11-11: "can we automatically equip the Fable voice? my friend agrees
-// the added step of the voice creates more friction"). Fable downloads by itself right after sign-in
-// (companion/index.js, voiceAutoEquip) and the Knot speaks with it from the next sentence on.
+// The voice card is the Mac's first (2026-12-26): Pip's voice is a download there, so it is asked for,
+// with its size, before anything is fetched. A Windows build has the voice inside and no such card.
 const STEP = { hello: 0, mic: 1, key: 2, questions: 3, home: 4, sharing: 5, ai: 6, guide: 7, hands: 8, dashboard: 9, done: 10,
   // Stopping Pip (2026-12-25). Only on the Mac's way through, so the numbers above stay put.
-  stop: 11 };
+  stop: 11, voice: 12 };
 const OF = 10;
-// The Mac's way through the cards, after the hello and the permissions: the plan first, because
-// asking needs one; then the keys, a first question, how to stop him, and where he sits
+// The Mac's way through the cards, after the hello and the permissions: how Pip sounds, so the
+// download has the rest of the cards to finish in; the plan, because asking needs one; then the keys, a first question, how to stop him, and where he sits
 // (2026-12-25). Screen sharing is in Settings, and the three questions are left out, so it stays short.
-const MAC_ORDER = [STEP.ai, STEP.key, STEP.guide, STEP.stop, STEP.home, STEP.dashboard, STEP.done];
+const MAC_ORDER = [STEP.voice, STEP.ai, STEP.key, STEP.guide, STEP.stop, STEP.home, STEP.dashboard, STEP.done];
 const FULL_ORDER = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 function order(caps) { return caps && caps.mac ? MAC_ORDER : FULL_ORDER; }
 function firstStep(caps) { return order(caps)[0]; }
@@ -87,10 +87,33 @@ const HANDS_DONE_LINE = 'That was me on your mouse. Ask me to do something in an
 // The action could not see the words land: the card says so, never "that was me".
 const HANDS_UNSURE_LINE = 'I typed that, but I could not see it land. Have a look at the document.';
 const NOT_ENGLISH_LINE = 'Just Click speaks English for now.';
-// The voice download: the model is about 350 MB (companion/src/voice/index.js).
-const VOICE_MB = 350;
-const VOICE_LANDED_LINE = 'That is me now.';
-const VOICE_FAILED_LINE = 'My voice did not download. The Windows voice stays for now. You can try again on the dashboard, under Settings, Voice.';
+// The voice card. What the button says is what it does: only "Download" fetches anything.
+const VOICE_SPOKEN = 'How should I sound? Pick my own voice, or the one already on your Mac.';
+const VOICE_SAMPLE_MAC = 'This is how your Mac sounds when I use its voice.';
+const VOICE_FAILED_LINE = 'My voice did not download, so your Mac\'s voice speaks for now. Try again on Home, any time.';
+const VOICE_NO_ROOM_LINE = 'There is not enough free space for my voice. You can get it later in Settings.';
+// Room to spare once it is in, or the Mac's own voice is the one picked.
+const VOICE_SPARE_BYTES = 2e9;
+const voiceMb = (bytes) => Math.round(bytes / 1048576) + ' MB';
+const voiceFree = (bytes) => (bytes >= 1e9 ? (bytes / 1e9).toFixed(bytes >= 1e10 ? 0 : 1) + ' GB' : Math.floor(bytes / 1e6) + ' MB');
+function voiceFits(own, spare = 0) { return !own || own.installed || own.free == null || own.free >= own.need + spare; }
+// The choice the card opens with: what they chose before, else Pip's voice when there is room for it.
+function voicePick(voice) {
+  const v = voice || {};
+  return v.optedOut || (!v.downloading && !voiceFits(v.own, VOICE_SPARE_BYTES)) ? 'mac' : 'own';
+}
+function voiceView(voice, pick) {
+  const v = voice || {}, own = v.own || { installed: true }, going = !!v.downloading, mine = pick === 'own';
+  const free = own.free == null ? '' : voiceFree(own.free), size = own.installed ? '' : voiceMb(own.bytes);
+  const body = own.installed ? 'Tap one to hear it. Both are on this Mac, so there is nothing to download.'
+    : going ? 'Tap one to hear it. My own voice is downloading now.'
+    : !voiceFits(own, VOICE_SPARE_BYTES) ? 'Your Mac has only ' + free + ' free, so I picked the voice it already has. My own voice is one download of ' + size + '.'
+    : 'Tap one to hear it. My own voice is one download of ' + size + ' and works offline.' + (free ? ' Your Mac has ' + free + ' free.' : '');
+  return { body, note: 'You can change this later in Settings.',
+    choices: [{ id: 'tour-voice-own', label: 'Pip\'s voice', text: own.installed ? 'Ready to use' : going ? 'Downloading' : size + ' download', pic: 'voice-own', on: mine },
+      { id: 'tour-voice-mac', label: 'Your Mac\'s voice', text: 'Nothing to download', pic: 'voice-mac', on: !mine }],
+    actions: mine && !own.installed && !going ? [{ id: 'tour-voice-get', label: 'Download ' + size, primary: true }] : continueActions(false) };
+}
 // Card 10: the Knot's loose end walks the dashboard's rail, one line a stop.
 const DASHBOARD_STOPS = [
   { view: 'start', line: 'Home: what I am doing now, and how your week is going.' },
@@ -206,8 +229,9 @@ function progressOf(voice) {
 // captureForcedOff, voice: { installed, downloading }, desktopApp }, qa }.
 function card(step, info = {}) {
   const caps = info.caps || {}, name = String(info.name || '').trim();
-  // No progress line for the voice download on the cards: it is not the person's business on a first run.
-  const base = { step, of: OF, place: place(step, caps), skip: step !== STEP.done, note: '', progress: null };
+  // The download's line shows only to someone who asked for it on the voice card.
+  const base = { step, of: OF, place: place(step, caps), skip: step !== STEP.done, note: '', progress: caps.voiceAsked ? progressOf(caps.voice) : null };
+  if (step === STEP.voice) return Object.assign(base, { kind: 'voice', title: 'How should I sound?', spoken: VOICE_SPOKEN, status: '' }, voiceView(caps.voice, caps.voicePick || voicePick(caps.voice)));
   if (step === STEP.hello) {
     // "That was me" only once something was really typed: the card can be drawn while the hello is still
     // running (a second start of the tour), and a hello that typed nothing must not claim it (a tester, 2026-11-15).
@@ -403,6 +427,6 @@ function cachedLines(mac = process.platform === 'darwin') {
   return [...lines].filter(Boolean);
 }
 
-module.exports = { aiFirst, HELLO_LINE, HELLO_UNTYPED_LINE, HELLO_ACTIONS, STEP, OF, QUESTIONS, HANDS_LINES, TRY_CHIPS, FIRST_WINS, firstWins, GUIDE_DEMO_LINE, guideChip, HANDS_CARD, HANDS_DONE_LINE, HANDS_UNSURE_LINE, NOT_ENGLISH_LINE, VOICE_MB, VOICE_LANDED_LINE, VOICE_FAILED_LINE, DASHBOARD_STOPS, DASHBOARD_DONE_LINE, DASHBOARD_TUCK, DASHBOARD_FAILED_LINE, HOME_CHANGED_LINE, AI_OK_LINE, readMs, lineCapMs,
+module.exports = { aiFirst, HELLO_LINE, HELLO_UNTYPED_LINE, HELLO_ACTIONS, STEP, OF, QUESTIONS, HANDS_LINES, TRY_CHIPS, FIRST_WINS, firstWins, GUIDE_DEMO_LINE, guideChip, HANDS_CARD, HANDS_DONE_LINE, HANDS_UNSURE_LINE, NOT_ENGLISH_LINE, VOICE_SPOKEN, VOICE_SAMPLE_LINE: SAMPLE_LINE, VOICE_SAMPLE_MAC, VOICE_FAILED_LINE, VOICE_NO_ROOM_LINE, voiceMb, voiceFree, voiceFits, voicePick, voiceView, DASHBOARD_STOPS, DASHBOARD_DONE_LINE, DASHBOARD_TUCK, DASHBOARD_FAILED_LINE, HOME_CHANGED_LINE, AI_OK_LINE, readMs, lineCapMs,
   shouldShow, onFirstWindow, englishLocale, nameFrom, typedName, hearFor, UNSTICK_MS, stuck, unstuck, keycaps, skipStep, order, firstStep, nextStep, place, stepWords, keyActions, keyRecordCard, STOP_SPOKEN, STOP_DONE_LINE, STOP_WAYS, continueActions, qaRows, homeChoices, sharingToggle, progressOf, card, tuckLine, spokenLines, cachedLines,
   DICTATE_PRACTICE, DICTATE_DONE_LINE, DICTATE_MISSED_LINE, dictateCard, PERMS, PERMS_SPOKEN, PERMS_UPDATED_SPOKEN, PERMS_SCREEN_AGAIN, PERMS_BOX_SOON, PERMS_BOX_NOW, PERMS_BOX_SPOKEN, PERMS_BY_HAND, PERMS_RESTARTING, permsCard };

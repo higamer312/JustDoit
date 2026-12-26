@@ -252,7 +252,7 @@ test('the voice serves ready-made lines from the files and makes them at install
   const say = main.slice(main.indexOf("companionIpc.handle('companion:voice:say'"), main.indexOf("companionIpc.on('companion:voice:stop'"));
   assert.ok(say.indexOf('getLines().get(line)') < say.indexOf('getVoice().synth(line)'), 'the file before the model');
   assert.match(say, /getLines\(\)\.put\(line, a\)/);
-  assert.match(main, /voiceInstall: \(name\) => getVoice\(\)\.install\(name\)\.then\(\(st\) => \{ if \(st && st\.installed\) prerenderLines\('install'\);/);
+  assert.match(main, /function voiceGet\(name\) \{ return getVoice\(\)\.install\(name\)\.then\(\(st\) => \{ if \(st && st\.own\.installed\) prerenderLines\('install'\);/);
   assert.match(main, /setTimeout\(\(\) => prerenderLines\('start'\), 30000\)/);
   assert.match(main, /dir: path\.join\(app\.getPath\('userData'\), 'voice', 'lines'\)/);
   // The hello in the Knot's voice is kept too.
@@ -276,9 +276,9 @@ test('the reply after an ack queues behind it; without an ack a new reply still 
   vm.runInNewContext('say("Next thing.", { restart: true });', ctx);
   assert.ok(cancels > c0);
   // A ready-made line plays in the Knot's voice even while the model loads.
-  assert.match(ui, /ownVoice\.ready \|\| \(opts && opts\.cached && ownVoice\.installed\)/);
+  assert.match(ui, /ownVoice\.ready\) \|\| \(opts && opts\.cached\)/);
   // (0.1.38: the line also carries its sentence number, for marks drawn as it is spoken.)
-  assert.match(ui, /say\(p\.text, \{ restart: !!p\.first, ack: !!p\.ack, cached: !!p\.cached, sid: [^}]+\}\)/);
+  assert.match(ui, /say\(p\.text, \{ restart: !!p\.first, ack: !!p\.ack, cached: !!p\.cached, system: !!p\.system, sid: [^}]+\}\)/);
 });
 
 test('small talk and hello are answered by code, before Hands, the reflex layer or a model', () => {

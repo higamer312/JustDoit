@@ -32,7 +32,7 @@ test('ten cards in the planned order, one or two spoken sentences each, no em da
   const cards = all(full, 'Maya');
   assert.equal(T.OF, 10);
   assert.deepEqual(cards.map((c) => c.kind), ['mic', 'key', 'questions', 'home', 'sharing', 'ai', 'guide', 'hands', 'dashboard', 'done']);
-  assert.deepEqual(Object.keys(T.STEP), ['hello'].concat(cards.map((c) => c.kind), 'stop'), 'STEP names every card in order, the uncounted hello first and the Mac\'s stop card last');
+  assert.deepEqual(Object.keys(T.STEP), ['hello'].concat(cards.map((c) => c.kind), 'stop', 'voice'), 'STEP names every card in order, the uncounted hello first and the Mac\'s own cards last');
   assert.deepEqual(cards.map((c) => c.title), ['Now, can I hear you?', 'This is how you talk to me', 'Three quick questions', 'Where should I live?', 'On a call or a recording', 'Pick what I run on', 'I see what you see', 'I can use the mouse too', 'The dashboard', "That's it, Maya."]);
   assert.deepEqual(cards.map((c) => c.skip), [true, true, true, true, true, true, true, true, true, false]);
   for (const c of cards) {
@@ -61,15 +61,14 @@ test('ten cards in the planned order, one or two spoken sentences each, no em da
   for (const line of T.spokenLines(full).concat(T.DASHBOARD_STOPS.map((s) => s.line), [T.DASHBOARD_DONE_LINE, T.HOME_CHANGED_LINE])) assert.doesNotMatch(line.replace(/^Home: /, ''), /—|\bHome\b/, line);
 });
 
-test('no voice card: the voice is not a step, and no card shows a download line', () => {
-  assert.equal(T.STEP.voice, undefined, 'Pranav, 2026-11-11: no voice step');
+test('Windows has no voice card, and no card shows a download nobody asked for', () => {
+  assert.ok(!T.order(full).includes(T.STEP.voice), 'the voice comes with a Windows build');
   const going = Object.assign({}, full, { voice: { installed: false, downloading: { got: 35, total: 100 } } });
   for (let s = 0; s <= T.OF; s++) {
     const c = T.card(s, { caps: going });
     assert.notEqual(c.kind, 'voice'); assert.equal(c.progress, null, 'card ' + s + ' shows no download line');
     assert.doesNotMatch(c.title + c.body + (c.note || ''), /download|Fable/i, 'card ' + s + ' says nothing about the voice');
   }
-  assert.ok(!T.spokenLines(full).includes(T.VOICE_LANDED_LINE), 'nothing announces the switch');
 });
 
 test('the settings cards: where Pip lives, screen sharing, your own plan', () => {
@@ -166,8 +165,7 @@ test('main runs the steps: the heard words go to the tour first, the demos have 
   assert.match(block, /Tour\.englishLocale\(app\.getLocale\(\)\)/, 'the locale is read, never guessed');
   assert.doesNotMatch(block, /tour\.step === \d/, 'steps are named through Tour.STEP, never numbered');
   // The new cards.
-  // The voice is equipped by itself, outside the tour, with nothing shown (voiceAutoEquip).
-  assert.doesNotMatch(block, /getVoice\(\)\.install|tourVoiceGet|progressOf/, 'the tour neither starts nor shows the download');
+  assert.doesNotMatch(block, /getVoice\(\)\.install/, 'the download goes through voiceGet, from the Download button');
   assert.match(main, /keep: \(line\) => LINES\.includes\(line\) \|\| TOUR_LINES\.has\(line\)/, 'the line cache keeps the tour\'s lines, or making them ahead does nothing');
   assert.match(main, /const onState = \(s\) => \{ send\('voice:state', s\); if \(tour\) tourVoiceState\(s\);/, 'the voice module reports to the tour');
   assert.match(block, /applySettingsPatch\(\{ knotIsland: island \}\)/, 'card 5 is the real island setting');

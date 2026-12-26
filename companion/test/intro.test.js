@@ -10,21 +10,21 @@ const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 const mac = { mac: true, macTyped: false, whisper: true, source: true, cli: true, aiKnown: true, ptt: 'Control+Shift+Space' };
 const S = T.STEP;
 
-test('a Mac goes plan, keys, first question, stopping, where he sits, dashboard, done; Windows keeps its ten', () => {
+test('a Mac goes voice, plan, keys, first question, stopping, where he sits, dashboard, done; Windows keeps its ten', () => {
   const walk = (caps) => { const out = []; let s = S.hello; do { s = T.nextStep(s, caps); out.push(s); } while (s !== S.done); return out; };
-  assert.deepEqual(walk(mac), [S.ai, S.key, S.guide, S.stop, S.home, S.dashboard, S.done]);
+  assert.deepEqual(walk(mac), [S.voice, S.ai, S.key, S.guide, S.stop, S.home, S.dashboard, S.done]);
   assert.deepEqual(walk({}), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
   assert.equal(T.nextStep(S.done, mac), S.done, 'nothing after the last');
-  assert.equal(T.nextStep(S.sharing, mac), S.ai, 'a card that is not on the way leads back to the start of it');
-  assert.equal(T.firstStep(mac), S.ai);
+  assert.equal(T.nextStep(S.sharing, mac), S.voice, 'a card that is not on the way leads back to the start of it');
+  assert.equal(T.firstStep(mac), S.voice);
 });
 
 test('the count is of the cards this computer shows', () => {
-  assert.deepEqual(T.card(S.key, { caps: mac }).place, { n: 2, of: 7 });
-  assert.deepEqual(T.card(S.done, { caps: mac }).place, { n: 7, of: 7 });
+  assert.deepEqual(T.card(S.key, { caps: mac }).place, { n: 3, of: 8 });
+  assert.deepEqual(T.card(S.done, { caps: mac }).place, { n: 8, of: 8 });
   assert.deepEqual(T.card(S.key, { caps: {} }).place, { n: 2, of: 10 });
   assert.equal(T.card(S.hello, { caps: mac }).place, null);
-  assert.equal(T.tuckLine(S.guide, 'Here.', mac), 'Step 3 of 7. Here.');
+  assert.equal(T.tuckLine(S.guide, 'Here.', mac), 'Step 4 of 8. Here.');
 });
 
 test('the stop card: practised on the spot, with the ways that last longer', () => {
