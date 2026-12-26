@@ -11,7 +11,9 @@
 // Pure JS with injected dependencies, so it can be tested without Electron:
 //   settings()          -> the raw tutor settings (rules.js normalize)
 //   front()             -> { title } of the window in front, or null
-//   capture()           -> { dataUrl, cursor } | null
+//   capture({ kind, question, previous, front }) -> { dataUrl, cursor, closeUp, reading } | null
+//                          (closeUp: the problem they are on, large; reading: the lines about it, guide/closer.js)
+//   circleKeys          -> the keys for circling something, for "I can't read that part"
 //   complete({ system, text, image, signal, onDelta }) -> the reply text
 //   send(channel, payload), stopVoice(), mark(line, cap), record(rec), log(msg), now()
 'use strict';
@@ -104,11 +106,11 @@ class Tutor {
     let early = false;
     const rec = { kind, ms: 0, outcome: 'error', rule: rule.id };
     try {
-      const cap = await this.d.capture();
+      const cap = await this.d.capture({ kind, question, previous: before ? before.label : '', front });
       if (gen !== this.gen) return false;
       if (!cap || !cap.dataUrl) { rec.outcome = 'no picture'; if (kind !== 'auto') this.fail('I could not read the screen.', process.platform === 'darwin' ? 'In the menu bar, click my icon, choose Mac permissions, and press Allow beside Screen Recording.' : 'Allow screen capture for Just Click, then try again.'); return false; }
       const wrong = before && before.lines.find((l) => l.ok === 'no');
-      const req = buildLessonRequest({ kind, question, window: front, cursor: cap.cursor, level: s.level, ruleId: rule.id, otherThan: ask.otherThan,
+      const req = buildLessonRequest({ kind, question, window: front, cursor: cap.cursor, reading: cap.reading, level: s.level, ruleId: rule.id, otherThan: ask.otherThan,
         previous: before ? { label: before.label, problem: before.problem, wrong: wrong ? wrong.text : '' } : null });
       // The nudge is written before the steps are: it goes on the card while the rest arrives.
       let raw = '', lookedAt = 0;
@@ -118,14 +120,14 @@ class Tutor {
         if (early || this.d.now() - lookedAt < EARLY_MS) return;
         lookedAt = this.d.now();
         const so = parseSoFar(raw);
-        if (!so || so.found !== true || so.same || !so.answer || !Array.isArray(so.steps)) return;
+        if (!so || so.found !== true || so.same || so.unread || !so.answer || !Array.isArray(so.steps)) return;
         const lesson = readLesson(so);
         if (!lesson || !lesson.nudge.say || lesson.verdict === 'done') return;
         early = true;
         this.put(lesson, 'lesson', true);
         this.speak();
       };
-      const text = await this.d.complete({ ...req, image: cap.dataUrl, signal, onDelta });
+      const text = await this.d.complete({ ...req, image: cap.dataUrl, closeUp: cap.closeUp, signal, onDelta });
       if (gen !== this.gen) return false;
       const r = parseLesson(text);
       rec.outcome = r.ok ? 'ok' : r.reason;
@@ -149,6 +151,13 @@ class Tutor {
     const { kind } = ask;
     if (!lesson.found) {
       if (kind !== 'auto') this.fail('I do not see a problem on the screen.', 'Open it so the whole question shows, then try again.');
+      return false;
+    }
+    // Better no hint than one for a problem that was read wrong.
+    if (lesson.unread) {
+      if (kind === 'auto') return false;
+      this.fail('I can\'t read ' + lesson.unread.replace(/[.\s]+$/, '').replace(/^(?:I (?:can't|cannot|can not) (?:read|see|make out) )/i, '').replace(/^The /, 'the ') + ', and I would rather ask than guess.',
+        'Zoom in or scroll so it shows clearly' + (this.d.circleKeys ? ', or circle it with ' + this.d.circleKeys : '') + ', then try again.');
       return false;
     }
     if (lesson.same && before && kind !== 'check') {

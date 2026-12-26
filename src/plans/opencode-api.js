@@ -36,9 +36,10 @@ async function models(call, provider) {
     id: m.id, free: Boolean(m.cost && m.cost.length) && m.cost.every((c) => c.input === 0 && c.output === 0), sees: ((m.capabilities && m.capabilities.input) || []).includes('image') }));
 }
 const create = async (call, { provider, model }) => (await call('POST', '/api/session', { title: 'question', model: { providerID: provider, id: model }, permissions: ASK })).data.id;
-async function send(call, id, { prompt, system, image }) {
+async function send(call, id, { prompt, system, image, closeUp }) {
   await call('PUT', '/api/experimental/session/' + id + '/instructions/entries/just-click', { value: RULES + (system ? '\n\n' + system : '') });
-  return call('POST', '/api/session/' + id + '/prompt', { text: prompt, ...(PICTURE.test(image || '') ? { files: [{ uri: image, name: 'screen' }] } : {}) });
+  const files = [[image, 'screen'], [closeUp, 'close-up']].filter(([uri]) => PICTURE.test(uri || '')).map(([uri, name]) => ({ uri, name }));
+  return call('POST', '/api/session/' + id + '/prompt', { text: prompt, ...(files.length ? { files } : {}) });
 }
 // The only answer this app ever gives a tool.
 const refuse = (call, id, request) => call('POST', '/api/session/' + id + '/permission/' + request + '/reply', { decision: 'reject', message: 'No tools here. Answer in words, from the message and its picture.' });

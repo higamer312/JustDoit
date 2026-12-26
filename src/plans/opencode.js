@@ -228,7 +228,7 @@ function createOpenCodePlan({ finder, baseDir, env, log = () => {}, spawn = node
         const id = await api.create(s.call, { provider, model });
         if (done) { clear(s, id); return; }
         a.id = id;
-        await api.send(s.call, id, { prompt: String(prompt), system: o.system, image: o.image, provider, model });
+        await api.send(s.call, id, { prompt: String(prompt), system: o.system, image: o.image, closeUp: o.closeUp, provider, model });
         // Stopped while it was being sent: it may have started after the first stop.
         if (done) clear(s, id);
       })().catch((e) => end({ error: e.code || 'cli_failed', detail: e.detail || e.message }));
