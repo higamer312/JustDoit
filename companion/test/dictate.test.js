@@ -141,6 +141,22 @@ test('the Settings switch wins either way; unset follows the install half', () =
   assert.equal(Dictate.why({ dictation: false }, onId), 'setting');
 });
 
+test('dictation leaves out ums and doubled small words, and nothing else', () => {
+  const same = ['Uh-huh, that is right. Uh-oh.', 'She had had enough, and I know that that works very very well.', 'I went to UM and the ER.',
+    'Umbrella and uhlan and album.', 'Vitamin A a day.', 'Plan A. A dog.', 'The theory of the thesis.'];
+  for (const t of same) assert.equal(Dictate.tidy(t), t);
+  const cut = {
+    'Um, I think the the answer is, uh, four.': 'I think the answer is four.',
+    'Uh, um, so we start. Uh what next?': 'So we start. What next?',
+    'It is 5, uh, 6.': 'It is 5, 6.',
+    'I know, uh I do.': 'I know, I do.',
+    'I I want to to go to a a shop.': 'I want to go to a shop.',
+    'The erm cell': 'The cell',
+    'Um.': ''
+  };
+  for (const [said, typed] of Object.entries(cut)) assert.equal(Dictate.tidy(said), typed);
+});
+
 test('the words: tidied, nothing when there are none, a space when they follow the last dictation into the same window', () => {
   assert.equal(Dictate.tidy('  Hello   there. '), 'Hello there.');
   assert.equal(Dictate.tidy(' ... '), '');

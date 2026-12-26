@@ -157,10 +157,34 @@ function gateOpens(verdict, tourDictating) {
   return t === 'yes' || t === 'unknown' || (t === 'ours' && Boolean(tourDictating));
 }
 
-// Parakeet writes sentences with their own capitals and full stops; this only
-// tidies the edges. '' when there is nothing worth putting in.
+// The sounds people make while thinking, and a small word said twice in a row,
+// left out by rule: no AI, no download, no wait. Only what is never meant is
+// touched. "uh-huh" and "uh-oh" are words, "UM" and "ER" are names, and doubles
+// such as "had had", "that that" and "very very" can be right, so all of those stay.
+const FILLER = '(?:[Uu]+[mh]+m*|[Ee]rm+)';
+const FILLER_START = new RegExp('(^|[.!?]\\s+)' + FILLER + '(?![\\p{L}\\p{N}\'’-])(?:\\s*(?:,|\\.{2,}|…))*\\s*(\\p{L})?', 'gu');
+const FILLER_MID = new RegExp('(\\s*,)?\\s+' + FILLER + '(?![\\p{L}\\p{N}\'’-])(?:\\s*(?:,|\\.{2,}|…))?', 'gu');
+const DOUBLED = /(?<![\p{L}\p{N}'’-])(i|an|the|and|of|to|we|my|it's|i'm)(?:,?\s+\1)+(?![\p{L}\p{N}'’-])/giu;
+function dropFillers(text) {
+  let t = String(text || '');
+  // "Um, uh, so" takes more than one pass: each filler can uncover the next.
+  for (let was = null; was !== t;) {
+    was = t;
+    t = t.replace(FILLER_START, (_, before, next) => before + (next ? next.toUpperCase() : ''));
+  }
+  // "is, uh, four" loses both commas; "5, uh, 6" is a list and keeps one.
+  t = t.replace(FILLER_MID, (m, comma, at, all) => {
+    const both = comma && /[,.…]$/.test(m);
+    const digits = /\d$/.test(all.slice(0, at)) || /^\s*\d/.test(all.slice(at + m.length));
+    return comma && (!both || digits) ? ',' : '';
+  });
+  return t.replace(DOUBLED, '$1').replace(/(?<![\p{L}\p{N}'’-])a(?:,?\s+a)+(?![\p{L}\p{N}'’-])/gu, 'a');
+}
+
+// The speech models write sentences with their own capitals and full stops; this
+// drops the fillers and tidies the edges. '' when there is nothing worth putting in.
 function tidy(text) {
-  const t = String(text || '').replace(/\s+/g, ' ').trim();
+  const t = dropFillers(text).replace(/\s+/g, ' ').trim();
   if (!t || !/[\p{L}\p{N}]/u.test(t)) return '';
   return t;
 }
@@ -202,4 +226,4 @@ function checkLine(d) {
   });
 }
 
-module.exports = { VK, WIN_VKS, DICTATE_KEYS, DICTATE_KEYCAPS, MAC_DICTATE_KEYS, ARM_SALT, TAP_MS, MAX_MS, JOIN_MS, armOf, enabled, why, createDictateChord, focusTakesText, macFocusTakesText, pasteWhenLetGo, gateOpens, tidy, textToPaste, pickTarget, outcomeOf, checkLine };
+module.exports = { VK, WIN_VKS, DICTATE_KEYS, DICTATE_KEYCAPS, MAC_DICTATE_KEYS, ARM_SALT, TAP_MS, MAX_MS, JOIN_MS, armOf, enabled, why, createDictateChord, focusTakesText, macFocusTakesText, pasteWhenLetGo, gateOpens, dropFillers, tidy, textToPaste, pickTarget, outcomeOf, checkLine };
