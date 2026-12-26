@@ -5812,7 +5812,7 @@ function tourAskAi() {
   const T = tour;
   Promise.resolve().then(() => hooks.tourAi()).then((r) => {
     if (!r || tour !== T || T.settingUp || T.freeReady) return;
-    T.caps.cli = !!r.cli; T.caps.plan = r.plan || ''; T.caps.source = !!r.cli; T.caps.aiKnown = true;
+    T.caps.cli = !!r.cli; T.caps.plan = r.plan || ''; T.caps.source = !!r.cli; T.caps.aiKnown = true; T.caps.freeCopy = r.freeCopy || '';
   }).catch((e) => routeLog('tour: ai status: ' + e.message));
 }
 function tourPublicState() {
@@ -6353,14 +6353,17 @@ async function tourFreeSetup() {
   send('tour:update', { status: 'Checking for OpenCode…', actions: [{ id: 'tour-free-cancel', label: 'Cancel' }] });
   let result;
   try {
-    result = await hooks.setupOpenCode(status => { if (visible()) send('tour:update', { status }); });
+    // The card said there was nothing to download, or it said the size.
+    result = await hooks.setupOpenCode(status => { if (visible()) send('tour:update', { status }); }, { download: !['own', 'private'].includes(T.caps.freeCopy) });
   } catch {
     result = { message: 'Setup didn’t finish. Try again.' };
   } finally { T.settingUp = false; if (tour === T) releaseEsc(); }
   if (!visible()) return;
   if (!result.ok) {
+    // Nothing usable here after all: the message has the size, and the next press downloads.
+    if (result.needsDownload) T.caps.freeCopy = '';
     send('tour:update', { status: result.message, actions: [
-      { id: 'tour-free', label: 'Try again', primary: true },
+      { id: 'tour-free', label: result.needsDownload ? 'Download OpenCode' : 'Try again', primary: true },
       { id: 'tour-pick-plan', label: 'Other plans' }, { id: 'tour-next', label: 'Later' }
     ] });
     return;

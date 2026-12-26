@@ -12,7 +12,7 @@ const { promisify } = require('node:util');
 const supported = process.platform === 'darwin' && process.arch === 'arm64';
 const release = {
   version: '2.6.7',
-  bytes: 113797936,
+  bytes: 113797936, unpacked: 234697600,
   archive: 'd9e33dc8611784f98bfdf290a43fa3cd08c6c3da81e241bea583fe09c728ce51',
   binary: 'c9590fb67689521185e5f7d640c34ac40a7bde4a4cd5bc11aefb5c73d78e2edc',
 };
@@ -23,7 +23,10 @@ async function digest(file, signal) {
   return hash.digest('hex');
 }
 
-function installer(base, pin = release, request = globalThis.fetch) {
+// Room to leave free on top of the download and the program, both there at once for a moment.
+const SPARE = 200e6;
+
+function installer(base, pin = release, request = globalThis.fetch, statfs = fsp.statfs) {
   const root = path.join(base, 'tools', 'opencode', pin.version);
   const file = path.join(root, 'opencode');
   let verified;
@@ -48,6 +51,9 @@ function installer(base, pin = release, request = globalThis.fetch) {
     if (await installed(signal)) return file;
     signal.throwIfAborted();
     await fsp.mkdir(root, { recursive: true, mode: 0o700 });
+    const disk = await statfs(root).catch(() => null), free = disk ? disk.bavail * disk.bsize : Infinity;
+    const need = pin.bytes + (pin.unpacked || 0) + SPARE;
+    if (pin.unpacked && free < need) throw Object.assign(new Error('space'), { code: 'ENOSPC', free, need });
     const stage = await fsp.mkdtemp(path.join(root, '.setup-'));
     try {
       const zip = path.join(stage, 'release.zip');
@@ -84,4 +90,4 @@ function installer(base, pin = release, request = globalThis.fetch) {
   }
   return { installed, install };
 }
-module.exports = { installer, supported };
+module.exports = { installer, supported, release };
