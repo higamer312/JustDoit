@@ -82,3 +82,17 @@ test("the app's pieces go back into lines, and pictures keep their words", () =>
   assert.equal(C.findText(lines, 'next  line').y, 0.24);
   assert.equal(C.findText(lines, 'x'), null, 'too short to place');
 });
+
+test('a numbered question starting with a minus or plus is still a question; normal lists and working stay as they are', () => {
+  const lines = [line('1. Solve 2x + 5 = 9', 0.1, 0.2), line('2. −5 + 8 = 3', 0.1, 0.4), line('3. Solve x + 1 = 5', 0.1, 0.6)];
+  assert.deepEqual(C.questionsIn(lines, FRONT).map((q) => q.n), [1, 2, 3]);
+  const r = look({ app: { lines }, ask: 'help me with number 2', cursor: { x: 0.2, y: 0.61 } });
+  assert.equal(r.focus.question && r.focus.question.n, 2);
+  assert.equal(r.focus.by, 'named');
+  assert.ok(r.closeUp);
+  assert.match(r.reading, /number 2 .*−5 \+ 8 = 3/s);
+  const plus = [line('1. +2x = 6', 0.1, 0.2), line('(2) Solve x/2 = 3', 0.1, 0.4)];
+  assert.deepEqual(C.questionsIn(plus, FRONT).map((q) => q.n), [1, 2]);
+  const work = [line('1. Solve 3x = 12', 0.1, 0.2), line('2. / 5 = 0.4', 0.1, 0.24), line('3. = 12 / 3', 0.1, 0.26), line('4. Factor x^2 - 9', 0.1, 0.6)];
+  assert.deepEqual(C.questionsIn(work, FRONT).map((q) => q.n), [1, 4]);
+});
