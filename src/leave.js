@@ -18,14 +18,17 @@ function relaunchOptions({ execPath, argv, platform, packaged }) {
  * @param {object} o.app         Electron's app
  * @param {() => boolean} o.packaged
  * @param {() => void} o.beforeRestart   remember where the person was
+ * @param {{get: () => any, set: (v: any) => void}} o.place   where that is kept, so a restart that is called off leaves nothing behind
  * @param {(o: {asked: boolean}) => boolean} o.install   put a waiting update in place once this app has closed
  *        (src/update). True: it also opens the app again when asked to.
  * @param {() => void} o.hide    take Pip off the screen
  * @param {() => void} o.endHelpers
  */
-function createLeave({ app, argv = process.argv, execPath = process.execPath, platform = process.platform, beforeRestart = () => {}, install = () => false, hide = () => {}, endHelpers = () => {}, log = () => {}, limitMs = LIMIT_MS, setTimer = setTimeout }) {
-  let restart = null, update = false, leaving = false, finished = false;
+function createLeave({ app, argv = process.argv, execPath = process.execPath, platform = process.platform, beforeRestart = () => {}, place = { get: () => null, set: () => {} }, install = () => false, hide = () => {}, endHelpers = () => {}, log = () => {}, limitMs = LIMIT_MS, setTimer = setTimeout }) {
+  let restart = null, update = false, leaving = false, finished = false, before = null;
   const quietly = (what, fn) => { try { fn(); } catch (e) { log('[quit] ' + what + ': ' + ((e && e.message) || e)); } };
+  // Remember where the person was, and what was remembered before that.
+  const remember = () => quietly('before restart', () => { if (!before) before = { value: place.get() }; beforeRestart(); });
   function finish() {
     if (finished) return;
     finished = true;
@@ -44,13 +47,18 @@ function createLeave({ app, argv = process.argv, execPath = process.execPath, pl
       setTimer(() => { log('[quit] still open after ' + limitMs + ' ms, closing now'); finish(); app.exit(0); }, limitMs);
     },
     // The person chose to keep the app open (a failed save): no restart waits for a later quit.
-    stayed() { restart = null; update = false; },
+    // The remembered place goes too, unless it was already there or is used up by now.
+    stayed() {
+      restart = null; update = false;
+      const was = before; before = null;
+      if (was && !was.value) quietly('forget the place', () => { if (place.get()) place.set(false); });
+    },
     finish,
     // other: start this copy of the app instead (the one the person just opened).
     restart(other) {
       if (leaving) return;
       restart = other ? { execPath: other, argv: [other] } : { execPath, argv };
-      quietly('before restart', beforeRestart);
+      remember();
       app.quit();
     },
     // Close, put the waiting update in place, and open again.
@@ -58,6 +66,7 @@ function createLeave({ app, argv = process.argv, execPath = process.execPath, pl
       if (leaving) return;
       update = true;
       restart = { execPath, argv };
+      remember();
       app.quit();
     },
   };
