@@ -152,8 +152,8 @@ const RESERVED_SHORTCUTS = new Set([
   'commandorcontrol+h',
   'commandorcontrol+shift+x',
   'commandorcontrol+shift+space',
-  // The same three on a Mac, where they are Control (registerShortcuts).
-  'control+shift+x', 'control+shift+space', 'control+shift+t',
+  // The same three on a Mac, where they are Control (registerShortcuts), and show or hide ends in P.
+  'control+shift+x', 'control+shift+p', 'control+shift+t',
   'commandorcontrol+shift+t',
   'commandorcontrol+alt+space'
 ]);
@@ -2257,6 +2257,7 @@ function stopEverything(why) {
   quietly('tutor', () => { if (tutor) tutor.stop(escBusy && ['button', 'esc', 'voice', 'menu', 'dashboard'].includes(why)); });
   quietly('assignment', () => { if (assignment && (assignment.isOn() || assignment.showing())) assignmentOff(true); });
   quietly('guide', () => { if (guide && guide.active()) guide.dismiss(why); guideDismiss(why); });
+  quietly('lookup note', () => { if (lookupLine) send('guide:hint', { clear: lookupLine }); lookupLine = ''; });
   quietly('capture', () => setCapturing(false));
   if (tour && tour.perms) send('tour:update', { stopHearing: true });   // the microphone test
   if (!tour) restoreKnotState();
@@ -2476,7 +2477,7 @@ function updateTrayMenu() {
     { label: 'Restart Just Click', click: () => hooks.restartApp() },
     { label: 'Quit Just Click', click: () => app.quit() },
   ]));
-  tray.setToolTip(`Just Click, ${visible ? 'on screen' : 'hidden'}${trayStreakWords(', ', '')}, ${captureHidden() ? 'hidden from' : 'visible in'} screen shares (${HOTKEY_MOD}+Shift+Space)`);
+  tray.setToolTip(`Just Click, ${visible ? 'on screen' : 'hidden'}${trayStreakWords(', ', '')}, ${captureHidden() ? 'hidden from' : 'visible in'} screen shares (${IS_MAC ? MAC_TOGGLE_SHORTCUT : 'Ctrl+Shift+Space'})`);
 }
 // The workday streak for the tray, quietly: shown from 2 days, never a warning.
 function trayStreakWords(before, after) {
@@ -2513,7 +2514,7 @@ function registerShortcuts() {
   const chord = (accel, fn) => { let ok = false; try { ok = globalShortcut.register(accel, () => { if (keyRecording()) { tourKeyProblem('Pip already uses those for something else. Try others.'); return; } fn(); }); } catch (_) { ok = false; } if (!ok) console.log('[companion] shortcut unavailable: ' + accel); return ok; };
   // On a Mac these three are Control, not Command: Command+Shift+T reopens a closed tab in every
   // browser, and a global shortcut would take it from them. The Ctrl+Shift labels then say the truth.
-  if (IS_MAC) { chord('Control+Shift+X', panicHide); chord('Control+Shift+Space', toggleOverlay); }
+  if (IS_MAC) { chord('Control+Shift+X', panicHide); if (store.getSettings().shortcuts.ptt !== MAC_TOGGLE_SHORTCUT) chord(MAC_TOGGLE_SHORTCUT, toggleOverlay); }   // talk keys somebody chose before this stay theirs
   else {
   chord('CommandOrControl+Shift+X', panicHide);
   chord('CommandOrControl+Shift+Space', toggleOverlay);
@@ -2607,15 +2608,16 @@ function setPttShortcut(accelerator) {
   const checked = TalkKey.check(next, IS_MAC);
   if (!checked.ok) return checked;
   const mods = Boolean(modifierChord(next));
-  if (!mods && (!/^(?:(?:CommandOrControl|Control|Alt|Shift)\+)+(?:Space|[A-Z0-9]|F(?:[1-9]|1[0-9]|2[0-4]))$/i.test(next) || next.length > 80)) return { ok: false, error: IS_MAC ? 'Use modifiers with a letter, number, Space, or function key, like Option+Shift+Space.' : 'Use two modifiers on their own (Ctrl+Alt), or modifiers with a letter, number, Space, or function key.' };
-  if (mods && !probeReady()) return { ok: false, error: IS_MAC ? 'On a Mac the talk key needs a letter or Space with the modifiers, like Option+Shift+Space.' : 'Holding modifiers on their own needs the Windows probe, which is not running. Pick a key with a letter or Space.' };
+  if (!mods && (!/^(?:(?:CommandOrControl|Control|Alt|Shift)\+)+(?:Space|[A-Z0-9]|F(?:[1-9]|1[0-9]|2[0-4]))$/i.test(next) || next.length > 80)) return { ok: false, error: IS_MAC ? 'Use modifiers with a letter, number, Space, or function key, like Control+Shift+Space.' : 'Use two modifiers on their own (Ctrl+Alt), or modifiers with a letter, number, Space, or function key.' };
+  if (mods && !probeReady()) return { ok: false, error: IS_MAC ? 'On a Mac the talk key needs a letter or Space with the modifiers, like Control+Shift+Space.' : 'Holding modifiers on their own needs the Windows probe, which is not running. Pick a key with a letter or Space.' };
   if (RESERVED_SHORTCUTS.has(next.toLowerCase()) && next.toLowerCase() !== LEGACY_PTT_SHORTCUT.toLowerCase() || next.toLowerCase() === String(registeredAssistShortcut).toLowerCase()) return { ok: false, error: 'That shortcut is reserved.' };
   if (dict.accelerator && next.toLowerCase() === dict.accelerator.toLowerCase()) return { ok: false, error: 'Those are the Dictation keys. Try others.' };
   if (ptt.held) pttStop('rebind');
   const previous = ptt.chord ? null : ptt.accelerator;
   if (previous) globalShortcut.unregister(previous);
   ptt.accelerator = null;
-  store.setSettings({ shortcuts: { ptt: next, pttChosen: true } });
+  // The usual keys are not a choice: they move if the usual keys ever do.
+  store.setSettings({ shortcuts: { ptt: next, pttChosen: !(IS_MAC && next === MAC_PTT_SHORTCUT) } });
   registerPttShortcut();
   if (STANDALONE) send('settings:changed', { ...store.getSettings(), _standalone: true, _founderTools: FOUNDER, _ptt: ptt.accelerator });
   notifyDesktopState();
@@ -2828,6 +2830,10 @@ function registerIpc() {
       if (p.about && fileContext) { answerFile(p.text); return; }
       if (refusedByGuard(p.text, p.source || 'typed', Date.now())) return;
       if (!(agent && agent.active()) && routeProjectAsk(p.text, p.source || 'typed', Date.now())) return;
+      // Typed while a walkthrough is up, the same as said: "I can't find it" looks for another way, and a whole
+      // new question takes over. Both were ignored when typed (Mac test 2026-12-26).
+      if (guidePointing() && stuckWords(p.text) && guide.stuck(p.text)) { routeLog('-> guide, another way: "' + p.text.slice(0, 60) + '"'); return; }
+      if (guide && guide.active() && (howTo(p.text) || p.text.trim().split(/\s+/).length >= 4)) { routeLog('a new question takes over from the walkthrough'); guide.dismiss('new ask'); }
       // Say "working" before the first await: the assignment router is a Jev
       // round trip, and until it returns the Knot used to sit silent.
       const wasActive = !!(guide && guide.active());
@@ -4108,12 +4114,14 @@ function companionGuideContext(llm) {
     const notes = notesFor(said || (guide && guide.session && guide.session.task) || '');
     if (notes && turns.length) turns[turns.length - 1] = { ...turns[turns.length - 1], text: notes + '\n\n' + turns[turns.length - 1].text };
     const { lookup, ...asked } = { ...params, turns, system: guideSystemPrompt(params.system) };
-    if (!lookup || !(await lookupsOn())) return llm.complete(asked);
+    // With the person's own files or notes in the prompt nothing is searched: their words could end up in the search.
+    if (!lookup || reference || !(await lookupsOn())) return llm.complete(asked);
     return completeWithLookup({ complete: llm.complete, params: asked, lookup: (q, signal) => hooks.desktopLookup(q, { signal }), stopped: llm.stopped, privateWords: lookupPrivateWords(),
       // The words that leave this computer are on the screen while they do.
-      onLookup: (q) => flash('Looking up: ' + q, 20000), log: (m) => console.log('[lookup] ' + m) });
+      onLookup: (q) => { lookupLine = 'Looking up: ' + q; flash(lookupLine, 20000); }, log: (m) => console.log('[lookup] ' + m) });
   } };
 }
+let lookupLine = '';   // the note on the screen while a search is out, so Stop can take it away
 // Looking things up online (src/lookup.js): only for a question the person asked, never for Hands,
 // which can act, and only on a plan that has a search-only mode.
 async function lookupsOn() {
@@ -5008,13 +5016,18 @@ function stopProactive() {
 const SMOKE_RUN = process.argv.includes('--smoke');
 // macOS (the Mac beta): holding two modifiers on their own needs a key watcher, which on
 // Windows is the probe and on a Mac would be a native module plus the Input Monitoring
-// permission. So the Mac talk key is a normal hotkey, Option+Shift+Space: hold it, talk,
+// permission. So the Mac talk key is a normal hotkey, Control+Shift+Space: hold it, talk,
 // and let go to send; the release is read from the modifier state (src/voice/mac-release.js,
 // no permission). A quick tap toggles instead: the next press sends (the no-probe path in pttStart).
 const DEFAULT_PTT_SHORTCUT = 'Control+Alt';
 // Not Control+Option+Space, the key until 2026-12-25: that is macOS's own "next input source"
 // (support.apple.com/102650), which anyone typing in two languages uses, and VoiceOver's click.
-const MAC_PTT_SHORTCUT = 'Alt+Shift+Space';
+// Nor Option+Shift+Space, the key until 2026-12-26: Gemini's Mac app opens its full chat with it, and
+// Option+Space opens Gemini's mini chat (gemini.google/us/mac) and ChatGPT's pet (learn.chatgpt.com/docs/pets).
+const MAC_PTT_SHORTCUT = 'Control+Shift+Space';
+const MAC_OLD_PTT_SHORTCUT = 'Alt+Shift+Space';
+// Show or hide Pip. It was Control+Shift+Space until the talk key needed that.
+const MAC_TOGGLE_SHORTCUT = 'Control+Shift+P';
 const LEGACY_PTT_SHORTCUT = 'CommandOrControl+Alt+Space';
 // A hold shorter than this with nothing heard is an app shortcut on the same
 // modifiers (Ctrl+Alt+T), not an ask: it ends without a word.
@@ -5918,10 +5931,13 @@ function macPermsAfterUpdate() {
 }
 // macOS tells a running app the screen answer it had at launch, so a switch turned on after that looks
 // off until a restart, and the card kept saying Open Settings (first run on a Mac, 2026-12-25). A
-// fresh helper process gets today's answer. Asked only while the card is up, after an Allow or as part
-// of one (`now`).
+// fresh helper process gets today's answer (it only reads, macOS shows nothing). Asked only while the card
+// is up: each second after an Allow or as part of one (`now`), and every few seconds before that, for a
+// person who went to System Settings first.
 async function macScreenLook(T, now = false) {
-  if (T.screenLooking || T.screenOn || !(now || T.permsAsked.screen || T.permsBefore.screen) || macPermStatus().screen === 'granted') return;
+  if (T.screenLooking || T.screenOn || macPermStatus().screen === 'granted') return;
+  if (!(now || T.permsAsked.screen || T.permsBefore.screen) && Date.now() - (T.screenLookedAt || 0) < 5000) return;
+  T.screenLookedAt = Date.now();
   const bin = Eyes.eyesPath({ resourcesPath: process.resourcesPath, appRoot: path.join(__dirname, '..') });
   if (!bin) return;
   T.screenLooking = true;
@@ -5931,9 +5947,10 @@ async function macScreenLook(T, now = false) {
   T.screenOn = word === 'on';
 }
 function tourPermStatus(T) { const st = macPermStatus(); if (T.screenOn) st.screen = 'granted'; return st; }
+const PERMS_IDLE_MS = 20000;   // the card left alone this long: it says why a switch turned on by hand may not count
 function tourPermsView(T) {
   const st = tourPermStatus(T), at = T.permsAtStart || {};
-  return Tour.permsCard({ status: st, asked: T.permsAsked, last: T.permsLast, askedBefore: T.permsBefore || {}, grantedNow: { screen: at.screen !== 'granted' && st.screen === 'granted' }, works: T.permsWork || {}, updated: !!T.permsUpdated, alone: !!T.permsOnly });
+  return Tour.permsCard({ status: st, asked: T.permsAsked, last: T.permsLast, askedBefore: T.permsBefore || {}, grantedNow: { screen: at.screen !== 'granted' && st.screen === 'granted' }, works: T.permsWork || {}, idle: Date.now() - (T.permsUpAt || Date.now()) > PERMS_IDLE_MS, updated: !!T.permsUpdated, alone: !!T.permsOnly });
 }
 // A switch that is on is not yet proof (an older build's looks the same), so each one is tried: one small
 // picture of the screen, thrown away, and one question to the helper that clicks and types. The microphone is
@@ -5976,6 +5993,7 @@ function tourPermsCard(same) {
   T.permsShown = true; T.perms = true; T.permsSame = !!same; T.hear = null;
   T.permsAsked = T.permsAsked || {};
   T.permsAtStart = T.permsAtStart || macPermStatus();
+  T.permsUpAt = T.permsUpAt || Date.now();
   // An Allow pressed before a restart (Quit & Reopen, or a quit by hand) is remembered: the screen row says
   // it is still off instead of starting over at Allow. Once the screen is on, that is forgotten.
   if (!T.permsBefore) {
@@ -6085,7 +6103,7 @@ function tourPermsClose() {
   tourNotifyHome();
 }
 // The permissions are given: the dashboard opens on Home, and with the introduction still to do it is
-// the one thing asked there (Aarish, 2026-12-25). An introduction somebody has started just carries on.
+// the one thing asked there (2026-12-25). An introduction somebody has started just carries on.
 function tourInviteDue() { const p = (hooks.tourPrefs && hooks.tourPrefs.get()) || {}; return IS_MAC && Tour.shouldShow(p) && p.tour_begun !== true; }
 function tourAfterPerms() {
   const invite = tourInviteDue();
@@ -6387,6 +6405,9 @@ function tourAction(action, text) {
   if (action === 'tour-start') { tourStart('knot'); return; }
   if (!tour) return;
   const S = Tour.STEP;
+  // Each button pressed on the permissions card is in the log, by its name only: a card nobody pressed and a
+  // button that did nothing looked the same there (2026-12-26).
+  if (tour.perms && /^tour-(perm-(screen|microphone|accessibility|hear|restart)|next|skip|finish)$/.test(action)) routeLog('tour: permissions card: pressed ' + action.slice(5));
   // The permissions card (Mac): Allow, Restart, and its close button when it was opened from the tray.
   if (action === 'tour-perm-screen' && tour.perms) { tourPermAsk('screen').catch((e) => routeLog('tour: ' + e.message)); return; }
   if (action === 'tour-perm-microphone' && tour.perms) { tourPermAsk('microphone').catch((e) => routeLog('tour: ' + e.message)); return; }
@@ -7167,7 +7188,8 @@ function registerPttShortcut() {
   // A Mac cannot watch two modifiers held alone (no probe), and the stored default is the
   // Windows one ('Control+Alt'): the Mac key takes its place (the Mac lag walk saw the
   // fallback land on Command+Option+Space, which is Finder search).
-  if (IS_MAC && modifierChord(wanted)) wanted = MAC_PTT_SHORTCUT;
+  // An older Mac default nobody chose moves too; a chosen key stays.
+  if (IS_MAC && (modifierChord(wanted) || (wanted === MAC_OLD_PTT_SHORTCUT && !settings.shortcuts.pttChosen))) wanted = MAC_PTT_SHORTCUT;
   const stt = createSTT(settings);
   const sttNote = ', transcription: ' + (stt.available ? stt.providers.join(' > ') : 'none');
   if (modifierChord(wanted)) {
@@ -7191,7 +7213,7 @@ function registerPttShortcut() {
   } else applyProbeBase();
   const candidates = [wanted, ...PTT_FALLBACKS.filter((c) => c !== wanted)];
   for (const accel of candidates) {
-    if (RESERVED_SHORTCUTS.has(accel.toLowerCase()) && accel.toLowerCase() !== LEGACY_PTT_SHORTCUT.toLowerCase()) continue;
+    if (accel !== wanted && RESERVED_SHORTCUTS.has(accel.toLowerCase()) && accel.toLowerCase() !== LEGACY_PTT_SHORTCUT.toLowerCase()) continue;
     let ok = false;
     try { ok = globalShortcut.register(accel, IS_MAC ? pttPressMac : pttStart); } catch (_) { ok = false; }
     if (!ok) continue;

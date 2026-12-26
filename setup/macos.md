@@ -52,7 +52,7 @@ Pip asks for this next. You can also open **Settings**, **What Pip runs on**, at
 
 ## 5. Try it
 
-Hold **Option+Shift+Space**, ask something about what is on your screen, and let go. Or click Pip and type.
+Hold **Control+Shift+Space**, ask something about what is on your screen, and let go. Or click Pip and type.
 To use other keys, open **Settings**, **Talking with Pip**, press **Change**, and press the new keys.
 
 To ask about one thing, press **Control+Shift+T** and draw a circle around it, or just click it. Then type your question,

@@ -44,7 +44,7 @@
     'CommandOrControl+Shift+T': 'reopening a closed tab', 'CommandOrControl+Shift+Z': 'Redo', 'CommandOrControl+Alt+Shift+V': 'pasting plain text', 'CommandOrControl+Shift+V': 'pasting plain text',
   };
   // Allowed, with a word about who it gets in the way of.
-  const MAC_WARN = { 'Control+Alt+Space': 'Macs also use these keys to switch keyboard language, and VoiceOver uses them to click.' };
+  const MAC_WARN = { 'Alt+Shift+Space': 'Gemini uses these keys too, to open its chat.', 'Control+Alt+Space': 'Macs also use these keys to switch keyboard language, and VoiceOver uses them to click.' };
 
   // { ok, error?, warn? }. Windows has its own rules in companion/index.js, so only a Mac is checked here.
   function check(accelerator, mac) {

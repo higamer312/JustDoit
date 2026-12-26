@@ -151,6 +151,12 @@ test('stopped before or during the lookup: nothing more is asked or said', async
   }
 });
 
+test('an AI told that it has no tools still knows it may ask for a lookup (Codex on a Mac, 2026-12-26)', () => {
+  const codex = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'plans', 'codex.js'), 'utf8');
+  assert.match(codex, /FORMAT_RULE = '[^\n]*\[LOOKUP: \.\.\.\] reply, that is one of the formats/);
+  assert.match(require('../src/lookup').RULE, /Never say that you cannot check, verify or look something up: ask for the lookup instead\./);
+});
+
 test('small parts', () => {
   assert.equal(siteOf('https://www.duke.edu/x'), 'duke.edu'); assert.equal(siteOf('javascript:alert(1)'), '');
   assert.deepEqual(readReport('A.\n**SOURCES:** https://a.test/x, https://b.test/y)'), { notes: 'A.', cited: ['https://a.test/x', 'https://b.test/y'] });
@@ -164,7 +170,12 @@ test('wired: on by default with a switch, for questions only, never for Hands', 
   assert.match(read('home/index.html'), /id="web-lookups"/); assert.match(read('home/home.js'), /'web-lookups':\['webLookups',e=>e\.checked\]/);
   assert.match(main, /store\.getSettings\(\)\.webLookups === false/);
   assert.equal((main.match(/lookup: !opts\.prompt/g) || []).length, 1, 'a page or notes in the prompt: no lookup');
-  assert.equal((read('src/guide/session.js').match(/ lookup: /g) || []).length, 2);
+  const guide = read('src/guide/session.js');
+  assert.equal((guide.match(/ lookup: /g) || []).length, 2);
+  // Never with the person's files, notes, page words or cells in the prompt (AGENTS.md).
+  assert.match(main, /if \(!lookup \|\| reference \|\| !\(await lookupsOn\(\)\)\) return llm\.complete\(asked\);/);
+  assert.match(guide, /lookup: !s\.steps\.length && !s\.appState,/);
+  assert.match(guide, /lookup: \(s\.answer \|\| 'ask'\) === 'ask' && !pageText && !appSays,/);
   for (const f of fs.readdirSync(path.join(__dirname, '..', 'src', 'hands')).filter((n) => n.endsWith('.js'))) assert.doesNotMatch(read('src/hands/' + f), /lookup:/, f);
   assert.match(fs.readFileSync(path.join(__dirname, '..', '..', 'electron-builder.companion.config.js'), 'utf8'), /'src\/plans\/lookup\.js'/, 'it ships');
 });

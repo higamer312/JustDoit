@@ -1510,6 +1510,7 @@
         if (r.word) { const state = document.createElement('span'); state.className = 'tr-perm-state'; state.textContent = r.word; words.appendChild(state); }
         row.appendChild(words);
         if (r.action) row.appendChild(tourButton(r.action));
+        if (r.hint) { const hint = document.createElement('p'); hint.className = 'tr-perm-hint'; hint.textContent = r.hint; row.appendChild(hint); }
         if (r.box) { const box = document.createElement('p'); box.className = 'tr-perm-box'; box.textContent = r.box; row.appendChild(box); }
         if (r.steps && r.steps.length) { const ol = document.createElement('ol'); ol.className = 'tr-perm-steps'; for (const t of r.steps) { const li = document.createElement('li'); li.textContent = t; ol.appendChild(li); } row.appendChild(ol); }
         list.appendChild(row);
@@ -2908,6 +2909,8 @@
   const knotHint = $('#knot-hint');
   let hintTimer = null;
   function showHint(p) {
+    // A note that is over ("Looking up: ..." once stopped) goes, and only that one.
+    if (p && p.clear) { if (isShown(knotHint) && knotHint.textContent === p.clear) hideHint(); if (islandOn && islLine.textContent === p.clear) islandLine('', 1); return; }
     if (!p || !p.text) return;
     // A tour card is up: the live "You: ..." words and any hint go on the
     // card's status line, never in a box under the sheet (live 2026-11-03).
@@ -3476,7 +3479,7 @@
   document.body.appendChild(notchPanelEl);
   const npAsk = notchPanelEl.querySelector('.np-ask'), npRows = notchPanelEl.querySelector('.np-rows');
   const npTasks = notchPanelEl.querySelector('.np-tasks'), npFoot = notchPanelEl.querySelector('.np-foot');
-  let notchPanelOpen = false, notchList = null, notchKey = 'Alt+Shift+Space';
+  let notchPanelOpen = false, notchList = null, notchKey = 'Control+Shift+Space';
   if (nus.settingsGet) nus.settingsGet().then((s) => { if (s && s._ptt) notchKey = s._ptt; }).catch(() => {});
   nus.on('settings:changed', (s) => { if (s && s._ptt) notchKey = s._ptt; });
   function npLine(cls, text) { const n = document.createElement('div'); n.className = cls; n.textContent = text; return n; }
