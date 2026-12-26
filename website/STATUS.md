@@ -1,10 +1,36 @@
 AGENT: Codex
-TASK: Prepare the Mac 0.1.1 website for release day
+TASK: Mac 0.1.1 website, second pass
 STATUS: Done
-BRANCH AND LAST COMMIT: codex/website-0.1.1 — Prepare the Mac 0.1.1 download, setup and privacy pages
-FILES ADDED: None. Updated website/index.html, setup.html, privacy.html, style.css and STATUS.md.
-WHAT I CHECKED: Chrome at 320, 390, 768 and 1280 px on each page. No horizontal overflow with troubleshooting expanded. All local links, anchors, images and fonts resolved. No scripts or outside requests on load. Tab reached all 21 controls per width with a solid pale focus ring. Both buttons have the exact requested release address. No matches for the three stale strings.
-PROBLEMS OR QUESTIONS: The release asset is intentionally untested until publication. No app install or network audit was performed.
+BRANCH AND LAST COMMIT: codex/website-0.1.1 — Explain voice choices, talk keys, screen context and worked examples
+APP SOURCE: just-click/make-it-ours at a805106be112ff831222a254f2b89cec20fa0667, fetched and verified as a descendant of 10ede44. Read only.
+FILES ADDED: None. Updated website/index.html, website/setup.html, website/privacy.html and website/STATUS.md.
+WHAT I CHECKED: Chrome at 320, 390, 768 and 1280 px on all three pages. No horizontal overflow with troubleshooting expanded. Steps ran from 1 through 27 at each width. Local files, page anchors, images, keyboard focus and both exact release URLs passed. No external requests or scripts on load. The unpublished DMG was not requested.
+PROBLEMS OR QUESTIONS: The app distinguishes notes retrieved from folders from saved memories. See below. No live app or provider traffic was tested.
+
+## Second pass evidence at a805106
+
+| Claim | File and lines |
+| --- | --- |
+| Choose a voice after permissions, before choosing a plan. Mac voice needs no download. | setup/macos.md:38–42, companion/src/tour.js:23–32,107–116 |
+| Pip’s voice is a separate one-time download of about 123 MB. The Mac app includes the small Whisper model. | electron-builder.companion.config.js:91–102, companion/src/tour.js:23–24,98,108–116, companion/src/voice/catalog.js:19–24,38–45, build/dmg/release-notes.md:24–26 |
+| Press Download or turn on Pip’s voice in Settings → Talking with Pip. | companion/src/tour.js:90–95,114–116, companion/index.js:3568,3588–3590,6363–6377,8091–8093, companion/home/home.js:102–113, companion/home/index.html:141–150 |
+| Optional Parakeet (about 465 MB) downloads only from the Larger speech model switch. | companion/src/voice/parakeet.js:2–6,18–22,86–95, companion/home/home.js:131–141, companion/home/index.html:151, companion/index.js:8095–8098 |
+| Talk keys, microphone, default shortcut, most combinations including Option + Left Arrow, function key alone, press once to start and again to send | setup/macos.md:28,57–59, companion/index.js:247,5127,5286, companion/home/index.html:141–145, build/dmg/release-notes.md:21,34 |
+| Accessibility allows reading visible app text and selections as well as requested clicks and typing. | setup/macos.md:29, companion/index.js:4704–4712, companion/src/mac/nus-hands/main.swift:113,666–670,676–685,702–733,744–748 |
+| The text reader skips password and one-line fields. Screen images are captured separately, so this is not a promise of redaction. | companion/src/mac/nus-hands/main.swift:35,702–733, companion/index.js:4705–4713 |
+| A screenshot and a sharp crop from that display can go to the AI. The crop can cover the entire front window. | companion/index.js:4212–4213,4522–4533,4695–4724, companion/src/guide/closer-look.js:25–36, companion/src/guide/session.js:672–676,733 |
+| Visible words, selected text and the inferred current question can accompany the image. | companion/src/guide/closer.js:61–73,200–209, companion/src/guide/closer-look.js:19–22,40–41, companion/src/guide/screen-answer.js:57–72, companion/src/guide/session.js:676,733 |
+| Claude or ChatGPT plan runs the separate search using a short displayed phrase. | companion/index.js:4160–4163, companion/src/lookup.js:4–10,76–88, src/main-companion.js:456, src/ai.js:257–267, src/plans/claude.js:85, src/plans/codex.js:252 |
+| Files and notes retrieved from linked folders block search. Saved memories alone do not. | companion/index.js:3541–3548,4136–4163. The check tests reference, not the separately added notes from memory. |
+| Screen answers with page text, a close reading or Excel cell context skip lookup. | companion/src/guide/session.js:662–676,733, companion/index.js:3057–3062,4949, companion/src/apps/excel.js:156–167 |
+| Worked examples drawn step by step, with a graph prompt | setup/macos.md:64–65, build/dmg/release-notes.md:33, companion/src/draw/example.js:1,58–62,241 |
+| Drawings render locally. The AI receives the request and can receive a screenshot. | companion/renderer/drawing.js:1–14, companion/src/draw/example.js:58–77,91, companion/index.js:4522–4533 |
+
+The setup guide’s Accessibility row describes actions only. The Mac helper also reads text. The website follows the implementation. The unrelated local redesign was left untouched.
+
+## Earlier evidence for unchanged content
+
+The following references use their original snapshots. The second pass above supersedes older wording.
 
 ## Release evidence at 5cc9896
 
@@ -54,9 +80,6 @@ Paths and line numbers refer to the read-only app snapshot on just-click/make-it
 | Save transcripts defaults on. Save session audio defaults off. Both are in Settings under Privacy. | companion/src/store.js 39–42, companion/home/index.html 168–174, companion/home/home.js 516–517, src/main-companion.js 383–389, 437–439, companion/index.js 636 |
 | Downloads is watched by default for supported export ZIPs, including Claude and ChatGPT. Users can disable automatic imports. | companion/src/store.js 118–120, companion/index.js 2385, 3355–3365, 7687, companion/src/recall/watcher.js 39–57, 69–75, companion/src/recall/ingest.js 6–10, companion/home/index.html 183–187, companion/home/home.js 645 |
 | Screen recording lets Pip see the screen. Microphone enables speaking. Holding and tapping behave differently. Typing is available. | companion/src/tour.js 295–301, companion/index.js 2025, 5056–5058, 5083–5105, 5860–5879 |
-| Optional Accessibility enables clicking and typing. Automation lets the first greeting use a new TextEdit document. | companion/home/index.html 143–145, companion/index.js 3547, 5879, 6002–6012, companion/src/mac-hello.js 30–46, electron-builder.companion.config.js 91–92 |
-| The small Whisper model and default voice are bundled. Missing voice files can be downloaded when enabled. | electron-builder.companion.config.js 33–37, 75–87, companion/home/home.js 80–86, companion/src/voice/index.js 175–190 |
-| Optional Parakeet download is about 465 MB as displayed by the app. Missing files can be fetched at startup if enabled. | companion/home/home.js 99–114, companion/src/voice/parakeet.js 17–23, 97–125, companion/index.js 7618–7620 |
 | Terminal shows the selected tool's installer and waits for Return. | src/plans/catalog.js 14–17, src/plans/terminal.js 18–26, src/main-companion.js 169–175 |
 | Menu bar offers Turn off Just Click and Pause for an hour. Disabling stops work and leaves saved stores in place. | companion/index.js 2304–2328, 2340–2348, 2420–2423 |
 | Saved → List → Diary → Delete all clears diary entries after confirmation. | companion/home/index.html 78–96, companion/home/home.js 193–206, 551, companion/index.js 7713, companion/src/diary.js 240–248, 322 |

@@ -37,9 +37,13 @@
       <div>
         <p>Claude Code sends requests to <strong>Anthropic</strong>. ChatGPT Codex sends them to <strong>OpenAI</strong>. Check your choice in <strong>Settings → What Pip runs on</strong>. If you haven’t chosen a plan, Pip can use an installed tool, checking for Claude Code first, then Codex.</p>
         <h3>Questions and screenshots</h3>
-        <p>Pip can answer a general question with text alone. When you ask about your screen or use Hands to work in an app, Pip can include a screenshot. Follow-up questions can include earlier messages.</p>
+        <p>Pip can answer a general question with text alone. Follow-up questions can include earlier messages.</p>
+        <p>When you ask about your screen or use Hands, Pip can send your AI a screenshot. For screen questions, Pip can also send a sharp close-up of the same screen. Sometimes that includes the whole front window.</p>
+        <p>With <strong>Accessibility</strong> on, Pip can also send your AI words visible in the front app, your selected text and which question you’re working on. The text reader skips password fields and one-line fields. Anything visible can still appear in the screenshot.</p>
         <p>In <strong>homework mode</strong>, Pip can send another screenshot when it looks like you’ve moved to a new problem, even if you haven’t asked another question.</p>
         <aside><strong>Before you circle something</strong><br>The image sent with your question includes the whole screen and a close-up of the area you circled. Hide anything private before you start.</aside>
+        <h3>Drawings</h3>
+        <p>Pip draws the picture on your Mac. Your request still goes to your AI and can include a screenshot.</p>
         <h3>Excel spreadsheets</h3>
         <p>When you ask about a spreadsheet with Excel in front, Pip can read the formulas and displayed values of visible cells. Pip can send those details to your AI along with a screenshot, sheet names, the active cell, your selection, the visible and used ranges, and the chart count.</p>
         <h3>Notes, files and chats</h3>
@@ -53,7 +57,8 @@
     <section>
       <h2>Online lookups</h2>
       <div>
-        <p>When Pip needs to check a fact, you’ll see the few words Pip sends for the search. The search doesn’t include your screenshot, files or notes. Pip blocks obvious private details like email addresses and phone numbers, but can miss some.</p>
+        <p>Your Claude or ChatGPT plan runs the search. You’ll see the few words Pip sends. The search gets just those words. Pip doesn’t attach your screenshot, files or notes. Pip blocks obvious private details like email addresses and phone numbers, but can miss some.</p>
+        <p>Pip skips the search when a question includes files or notes from linked folders, text read from the page or cells read from Excel. Saved memories alone don’t block a search.</p>
         <p>With <strong>Claude Code</strong>, your Mac can open up to three pages from the results. Each site sees a normal visit from your Mac. <strong>ChatGPT Codex</strong> searches copies saved by OpenAI instead.</p>
         <p>Lookups are on by default. To turn them off, go to <strong>Settings → What Pip can do → Look things up online</strong>.</p>
       </div>
@@ -77,7 +82,7 @@
         <dt>Microphone</dt>
         <dd>Lets you speak to Pip. Hold the talk keys and release to send. A quick tap keeps Pip listening until the next press. You can type instead.</dd>
         <dt>Accessibility <span>(optional)</span></dt>
-        <dd>Lets Pip click and type in other apps when you ask for help with an action.</dd>
+        <dd>Lets Pip read visible text and your selection in the front app. Pip can also click and type when you ask.</dd>
         <dt>Automation (Microsoft Excel)</dt>
         <dd>Lets Pip read cells directly from Excel. Find it in <strong>System Settings → Privacy &amp; Security → Automation → Just Click → Microsoft Excel</strong>.</dd>
         <dt>Automation (TextEdit)</dt>
@@ -96,8 +101,8 @@
     <section>
       <h2>What gets downloaded</h2>
       <div>
-        <p>The Mac app includes the small Whisper speech model and Pip’s default voice. If the voice files are missing, turning on Pip’s voice can download them again.</p>
-        <p>Choosing <strong>Larger speech model</strong> in Settings downloads Parakeet, an optional speech recognition model of about 465 MB. If you leave it enabled and its files go missing, Pip can download it again at startup.</p>
+        <p>Setup asks which voice you want. Your Mac’s voice needs no download. <strong>Pip’s voice</strong> is a one-time download of about 123 MB. It starts only when you press <strong>Download</strong> or turn on Pip’s voice in <strong>Settings → Talking with Pip</strong>.</p>
+        <p>The Mac app includes Whisper, a small speech recognition model. Parakeet (about 465 MB) downloads only when you turn on <strong>Larger speech model</strong> in Settings.</p>
         <p>If you install Claude Code or ChatGPT Codex through Just Click, Terminal shows the installer command for your choice. Pressing <kbd>Return</kbd> runs it.</p>
       </div>
     </section>
