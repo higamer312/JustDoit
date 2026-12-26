@@ -84,6 +84,20 @@ function searchUrls(message) {
   return r.results.flatMap((x) => (x && Array.isArray(x.content) ? x.content.map((c) => c && c.url) : [])).filter(Boolean);
 }
 
+// The addresses in one Codex web_search item's results.
+function codexResultUrls(results) {
+  const out = [];
+  const walk = (v) => {
+    if (typeof v === 'string') { out.push(v); return; }
+    if (Array.isArray(v)) { for (const x of v) walk(x); return; }
+    if (!v || typeof v !== 'object') return;
+    if (typeof v.url === 'string') out.push(v.url);
+    for (const [k, x] of Object.entries(v)) if (k !== 'url') walk(x);
+  };
+  walk(results);
+  return out;
+}
+
 // Runs one process that writes JSON lines. onEvent(event, finish, child) reads them.
 function converse({ command, args, options, spawn, input, keepOpen, signal, timeoutMs, onEvent }) {
   if (signal && signal.aborted) return Promise.resolve({ error: 'aborted' });
@@ -192,7 +206,8 @@ async function codexLookup({ cliPath, cwd, env, query, signal, spawn = nodeSpawn
   return last;
 }
 async function codexSearch({ command, before, cwd, env, model, query, signal, spawn, timeoutMs }) {
-  let words = '', searched = false, catalog;
+  let words = '', searched = false, sawResults = false, catalog;
+  const found = new Set();
   try { catalog = writeCatalog(model); } catch (e) { return { error: 'lookup_failed', detail: e.message }; }
   try {
     return await converse({
@@ -200,11 +215,25 @@ async function codexSearch({ command, before, cwd, env, model, query, signal, sp
       onEvent(ev, finish) {
         const item = ev.item;
         if (item && !CODEX_ITEMS.test(item.type)) { finish({ error: 'lookup_unsafe', detail: 'Codex tried ' + String(item.tool || item.type).slice(0, 60) }); return; }
-        if (item && item.type === 'web_search') searched = true;
+        if (item && item.type === 'web_search') {
+          searched = true;
+          if (item.results != null) {
+            sawResults = true;
+            for (const url of codexResultUrls(item.results)) { const u = pageUrl(url); if (u) found.add(u.href); }
+          }
+        }
         if (item && item.type === 'agent_message' && ev.type === 'item.completed') words = item.text || words;
         if (ev.type === 'turn.failed' || ev.type === 'error') finish({ error: 'lookup_failed', detail: String((ev.error && ev.error.message) || ev.message || '').slice(0, 300) });
         // Words with no search behind them are only what the model already believed.
-        if (ev.type === 'turn.completed') finish(searched ? report(words, sites) : { error: 'lookup_failed', detail: 'Codex did not search' });
+        if (ev.type === 'turn.completed') {
+          if (!searched) { finish({ error: 'lookup_failed', detail: 'Codex did not search' }); return; }
+          const sourcesFor = (cited) => {
+            // Older events without result addresses keep the old behaviour; with results, only those count.
+            if (!sawResults) return sites(cited);
+            return sites(cited.filter((c) => { const u = pageUrl(c); return u && found.has(u.href); }));
+          };
+          finish(report(words, sourcesFor));
+        }
       },
     });
   } finally { catalog.remove(); }

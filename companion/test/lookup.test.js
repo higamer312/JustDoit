@@ -72,6 +72,18 @@ test('codex: a search answers; a try at anything else, an unchecked version, or 
   assert.equal(codexVersionOk('codex-cli 0.180.7'), true); assert.equal(codexVersionOk('codex-cli 0.18.0'), false); assert.equal(codexVersionOk(null), false);
 });
 
+test('codex: sources shown are only addresses its search results contained', { skip: SKIP }, async () => {
+  const results = [{ type: 'text_result', title: 'Moon', url: 'https://www.nasa.gov/a' }, { type: 'text_result', title: 'Moon science', url: 'https://science.nasa.gov/b' }];
+  const words = { type: 'agent_message', text: 'It is 42.\nSOURCES: https://www.nasa.gov/a https://made-up.test/x https://science.nasa.gov/b' };
+  const search = { type: 'web_search', id: 'ws1', query: 'moon', action: { type: 'search', query: 'moon' }, results };
+  const r = rig(createCodexPlan, { steps: [{ type: 'web_search', id: 'ws0', query: '', action: { type: 'other' } }, search, words] });
+  assert.deepEqual(await r.plan.lookup('moon distance'), { notes: 'It is 42.', sites: ['nasa.gov', 'science.nasa.gov'] });
+  const empty = rig(createCodexPlan, { steps: [{ type: 'web_search', query: 'moon', results: [] }, words] });
+  assert.deepEqual((await empty.plan.lookup('moon')).sites, []);
+  const unknown = rig(createCodexPlan, { steps: [search, { type: 'agent_message', text: 'It is 42.\nSOURCES: https://made-up.test/x' }] });
+  assert.deepEqual((await unknown.plan.lookup('moon')).sites, []);
+});
+
 test('codex: a model the plan refuses gives way to the next, each described without tools, and no file stays', { skip: SKIP }, async () => {
   const steps = [{ type: 'web_search', query: 'moon' }, { type: 'agent_message', text: 'It is 42.' }];
   const model = (l) => l.args[l.args.indexOf('-m') + 1], ran = (r) => r.log().filter((l) => l.args && l.args[0] === 'exec');
