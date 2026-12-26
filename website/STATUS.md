@@ -1,12 +1,40 @@
 AGENT: Codex
-TASK: Privacy page, Circle tool and public plan wording
+TASK: Prepare the Mac 0.1.1 website for release day
 STATUS: Done
-BRANCH AND LAST COMMIT: codex/download-page — Document Mac privacy and Circle, and clarify public plan requirements
-FILES ADDED: website/privacy.html. Updated website/index.html, website/setup.html, website/style.css and website/STATUS.md.
-WHAT I CHECKED: All three pages in Chrome at 320, 390, 768 and 1280 px. Checked footer navigation, deletion link, images, font, horizontal overflow, steps 1–26, no skip instructions, no outside requests or scripts, and no download or release links.
-PROBLEMS OR QUESTIONS: See Unsure below.
+BRANCH AND LAST COMMIT: codex/website-0.1.1 — Prepare the Mac 0.1.1 download, setup and privacy pages
+FILES ADDED: None. Updated website/index.html, setup.html, privacy.html, style.css and STATUS.md.
+WHAT I CHECKED: Chrome at 320, 390, 768 and 1280 px on each page. No horizontal overflow with troubleshooting expanded. All local links, anchors, images and fonts resolved. No scripts or outside requests on load. Tab reached all 21 controls per width with a solid pale focus ring. Both buttons have the exact requested release address. No matches for the three stale strings.
+PROBLEMS OR QUESTIONS: The release asset is intentionally untested until publication. No app install or network audit was performed.
 
-## Privacy claim evidence
+## Release evidence at 5cc9896
+
+Read only from just-click/make-it-ours. The website base is 5a0054d. The pre-existing local redesign is outside this worktree.
+
+| Website claim | App file and lines |
+| --- | --- |
+| Early test build, version, Apple M chip, macOS 13+, DMG name | package.json:3, companion/home/updates.js:7, setup/macos.md:7–14, scripts/make-update-file.js:31–35. The release owner supplied the exact tag and download URL. |
+| Paid Claude or ChatGPT plan | setup/macos.md:42–51. The future free option is release-owner copy. |
+| Hold Control + Shift + Space and release to send | setup/macos.md:55–56, companion/index.js:5018–5026 |
+| Open Anyway lasts about an hour. Retry opening if missing | setup/macos.md:13–19 |
+| Permission card, Works and microphone Test it | setup/macos.md:23–32 |
+| Quit & Reopen returns to the card. Restart if deferred | setup/macos.md:36 |
+| New app after updating this unsigned build, repeat Allow despite old switches, menu bar fix and damaged app retry | setup/macos.md:34,80–81, src/update/mac.js:50–55, companion/home/updates.js:7–8 |
+| Settings → Updates, Check now, Download, Restart and update or install on quit when eligible | companion/home/index.html:118–121, companion/home/updates.js:12–18, src/update/index.js:110–121,158–170 |
+| Default daily checks while enabled, earlier retry on failure, Look for new versions switch | companion/src/store.js:86, src/main-companion.js:373, companion/home/index.html:121, src/update/index.js:13–14,65–81,153–155 |
+| GitHub sees the network address. Checks fetch release information and signed metadata. The app download waits for the button | src/update/find.js:6–7,18–24,29–38, src/update/index.js:85–121, companion/home/updates.js:13–16. The visible address can be shared. |
+| Online lookups default on, Settings → What Pip can do → Look things up online | companion/src/store.js:82–84, companion/home/index.html:149–159, companion/index.js:4127 |
+| Fact searches show and send a short phrase separately from the screenshot, files and notes | companion/index.js:4120, companion/src/lookup.js:84–88, src/plans/lookup.js:5–7,129–136,163–165 |
+| Common private details filtered, limited pattern checks | companion/src/lookup.js:25–37,84–88 |
+| Claude Code can visit up to three returned pages from this Mac. Codex uses OpenAI’s saved copies | src/plans/lookup.js:10–17,28,59–72,139–144,153–165 |
+| Excel in front, Automation permission and settings path | companion/index.js:3043–3051,3677,4873, companion/src/apps/excel.js:117 |
+| Visible used cells, formulas, displayed values, sheet names, active cell, selection, ranges and chart count | companion/src/apps/excel.js:51–67,136–149,156–167 |
+| Excel details can go to the AI alongside the screen image | companion/index.js:3046–3051,4873, companion/src/guide/screen-answer.js:23,63–73, companion/src/guide/pointing.js:82, companion/src/hands/prompt.js:73 |
+
+## Release notes and limits
+
+The daily schedule can retry after three hours on failure. The update check itself retrieves metadata. Only the app download waits for a click. Permission advice applies to this unsigned test build. The installer can defer installation on quit. Excel descriptions are bounded, so the page describes what can be shared without promising every cell is sent.
+
+## Historical evidence from the previous website revision
 
 Paths and line numbers refer to the read-only app snapshot on just-click/make-it-ours at 8a03c05. These are code checks, not a network audit of the providers.
 

@@ -26,7 +26,14 @@
     <div class="intro">
       <div>
         <h1>Set up Just Click<br>on your Mac</h1>
-        <p class="availability">macOS download coming soon</p>
+        <p class="availability">Early test version · 0.1.1</p>
+        <a class="primary" href="https://github.com/higamer312/JustDoit/releases/download/v0.1.1/Just-Click-mac-arm64.dmg">
+          Download for Mac
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>
+          </svg>
+        </a>
+        <p class="requirements">Needs a Mac with an Apple M chip and macOS 13 or newer.</p>
         <p>Allow about ten minutes. Follow the steps in order.</p>
       </div>
       <div class="hello"><img src="greeting.png" width="288" height="288" alt="Pip waving"></div>
@@ -57,7 +64,7 @@
           <li>Open <strong>System Settings</strong>.</li>
           <li>Select <strong>Privacy &amp; Security</strong>.</li>
           <li>Scroll down to <strong>Security</strong>.</li>
-          <li>Click <strong>Open Anyway</strong> next to Just Click.</li>
+          <li>Click <strong>Open Anyway</strong> next to Just Click.<p>This button stays here for about an hour after you try to open the app. If it’s gone, open Just Click again.</p></li>
           <li>Confirm with your password or Touch ID.</li>
         </ol>
       </div>
@@ -80,8 +87,9 @@
         <ol class="steps" start="13">
           <li>Press <strong>Allow</strong> on the card for the permission you want to grant.</li>
           <li>Turn on <strong>Just Click</strong> in the list that opens.<p>The card moves to the next permission.</p></li>
-          <li>For screen recording, choose <strong>Quit &amp; Reopen</strong> when macOS offers it.<p>If you chose Later, press <strong>Restart Just Click</strong> on the setup card.</p></li>
+          <li>For screen recording, choose <strong>Quit &amp; Reopen</strong> when macOS offers it.<p>Just Click returns to this card. If you chose Later, press <strong>Restart Just Click</strong> on the setup card.</p></li>
         </ol>
+        <p>The card shows <strong>Works</strong> for each permission that passes its check. For the microphone, press <strong>Test it</strong> and say something.</p>
         <p>To see the card again, click Pip in the menu bar and select <strong>Mac permissions</strong>. You can change your mind later in <strong>System Settings → Privacy &amp; Security</strong>.</p>
       </div>
     </section>
@@ -89,7 +97,7 @@
     <section>
       <h2>Pick what Pip runs on</h2>
       <div>
-        <p>For now, you need a paid Claude plan or a ChatGPT plan.</p>
+        <p>You need a paid Claude plan or a ChatGPT plan.</p>
         <dl class="reference">
           <dt>Claude Code</dt>
           <dd>Choose this for your Claude plan.</dd>
@@ -114,7 +122,7 @@
       <h2>Try it out</h2>
       <div>
         <ol class="steps" start="24">
-          <li>Hold down <strong>Option <span>+</span> Shift <span>+</span> Space</strong>.</li>
+          <li>Hold down <strong>Control <span>+</span> Shift <span>+</span> Space</strong>.</li>
           <li>Ask a question about what’s on your screen.</li>
           <li>Let go of the keys.</li>
         </ol>
@@ -148,6 +156,15 @@
       </div>
     </section>
 
+    <section>
+      <h2>Update Just Click</h2>
+      <div>
+        <p>Open <strong>Settings → Updates</strong>. Press <strong>Check now</strong> to look for a new version.</p>
+        <p>If there’s an update, press <strong>Download</strong>. When it’s ready, press <strong>Restart and update</strong> to install it now. Otherwise, it can install the next time you quit Just Click.</p>
+        <aside>After an update, macOS treats this test build as a new app. When the permission card opens, press <strong>Allow</strong> for each permission again, even if the switch looks on.</aside>
+      </div>
+    </section>
+
     <section id="help">
       <h2>Something not working?</h2>
       <div>
@@ -161,20 +178,14 @@
         </details>
         <details>
           <summary>A permission is on, but Just Click says it’s off</summary>
-          <p>This happens after an update.</p>
-          <ol>
-            <li>Select <strong>Just Click</strong> in that permission’s list.</li>
-            <li>Click <strong>−</strong>.</li>
-            <li>Reopen Just Click.</li>
-            <li>Allow the permission again.</li>
-          </ol>
+          <p>The switch may belong to an older version. Click Pip in the menu bar, choose <strong>Mac permissions</strong> and press <strong>Allow</strong> for that permission.</p>
         </details>
         <details>
           <summary>“Just Click is damaged and can't be opened”</summary>
           <ol>
             <li>Click <strong>Cancel</strong>.</li>
             <li>Delete Just Click.</li>
-            <li>Download a fresh copy from the Just Click page once it’s available.</li>
+            <li>Download a fresh copy using the button at the top of this page.</li>
           </ol>
         </details>
         <details>

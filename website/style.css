@@ -76,7 +76,7 @@ p, dd, dt span, footer { color: var(--muted); }
 }
 .primary:hover { background: #FFE5A0; }
 .primary:active { background: #D96516; }
-.hero .requirements { max-width: 27em; font-size: .95rem; margin: 14px 0 0; }
+.hero .requirements, .intro .requirements { max-width: 27em; font-size: .95rem; margin: 14px 0 0; }
 .hello {
   display: grid;
   justify-items: center;
@@ -152,7 +152,7 @@ footer a:hover { color: var(--accent); }
   .hello span { font-size: .88rem; left: calc(50% - 135px); padding: 6px 12px; }
   h1 { font-size: clamp(3.4rem, 15vw, 4.8rem); }
   .hero p { margin: 12px auto 24px; }
-  .primary, .hero .requirements { margin-inline: auto; }
+  .primary, .hero .requirements, .intro .requirements { margin-inline: auto; }
   .features { margin: 20px 0 40px; }
   article { padding: 8px 22px 24px; }
   article img { width: 86px; height: auto; }
