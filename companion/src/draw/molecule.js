@@ -299,4 +299,4 @@ function reaction(spec, layout) {
   return s;
 }
 
-module.exports = { molecule, reaction, end };
+module.exports = { molecule, reaction, row, end };

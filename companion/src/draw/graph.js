@@ -126,7 +126,7 @@ function sample(f, X, Y) {
       if (run.length > 1) runs.push(run); run = []; last = null; continue;
     }
     if (!last && k) { const e = edge(f, x, X[0] + (X[1] - X[0]) * (k - 1) / n); if (e) run.push(e); }
-    if (last && Math.abs(y - last[1]) > span * 0.25 && broken(f, last, [x, y], span)) { if (run.length > 1) runs.push(run); run = []; }
+    if (last && Math.abs(y - last[1]) > span * 0.04 && broken(f, last, [x, y], span)) { if (run.length > 1) runs.push(run); run = []; }
     run.push([x, y]); last = [x, y];
   }
   if (run.length > 1) runs.push(run);
@@ -136,7 +136,7 @@ function edge(f, good, bad) { for (let i = 0; i < 40; i++) { const m = (good + b
 // Still far apart however close the two sides come: not joined.
 function broken(f, a, b, span) {
   for (let i = 0; i < 40; i++) { const m = (a[0] + b[0]) / 2, y = f(m); if (!Number.isFinite(y)) return true; if (Math.abs(y - a[1]) > Math.abs(b[1] - y)) b = [m, y]; else a = [m, y]; }
-  return Math.abs(b[1] - a[1]) > span * 0.05;
+  return Math.abs(b[1] - a[1]) > span * 0.02;
 }
 // A line cut to the frame (Liang-Barsky).
 function clip([a, b], w, h) {

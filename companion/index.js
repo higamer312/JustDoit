@@ -36,7 +36,10 @@ const { parsePointReply } = require('./src/guide/pointing');
 const { captureDisplay, screenAllowed } = require('./src/screen');
 const MacPerms = require('./src/mac-perms');
 const { Assignment, classifyAsk } = require('./src/guide/assignment');
-const { Tutor } = require('./src/tutor/session');
+const { Examples } = require('./src/draw/example');
+const { drawIt } = require('./src/draw');
+const { drawnViews } = require('./src/draw/on-card');
+const { drawWords } = require('./src/draw/words');
 const { tutorWords, wantsAnswer } = require('./src/tutor/words');
 const Excel = require('./src/apps/excel');
 const { howTo, stuckWords } = require('./src/guide/how-to');
@@ -242,7 +245,7 @@ function appGuide() {
       : 'Hold ' + chord + ' to talk, or press it to toggle when open mic is on. Ctrl+Shift+T selects what is under the cursor to ask about. ') +
     'Ctrl+Shift+Space shows or hides Pip, and Ctrl+Shift+X hides it at once. ' +
     'The dashboard has Home, Saved, Files, and Settings. Home shows what Pip is doing and opens My week. Saved holds kept walkthroughs, routines, and notes, as a list or a map. Files holds the folders Pip reads. ' +
-    'For schoolwork: "help me with this problem" opens the lesson card beside their work, with one hint at a time; "next step", "show me the full working" and "check my work" go on from there; "homework mode" also notices the next problem by itself. The school level and the rule for each class are in Settings, Schoolwork. ' +
+    'For schoolwork: "help me with this problem" opens the lesson card beside their work, with one hint at a time; "next step", "show me the full working" and "check my work" go on from there; "homework mode" also notices the next problem by itself. "Draw the SN2 mechanism", "graph y = x^2 - 4" or "show me an example of integration by parts" draws it on the same card, one step at a time. The school level and the rule for each class are in Settings, Schoolwork. ' +
     PLAN_GUIDE + ' ' +
     (store.getSettings().webLookups === false ? '' : 'With Claude Code or ChatGPT Codex, Pip can look a fact up online for a question; only a few search words are sent, and "Look things up online" in Settings turns it off. ') +
     'The tray opens the dashboard and has Quit. Closing the dashboard leaves Pip and hotkeys running. There is no plan source yet.' +
@@ -4460,7 +4463,10 @@ async function assignmentRoute(text, source) {
 let tutor = null;
 function getTutor() {
   if (tutor) return tutor;
-  tutor = new Tutor({
+  const showCard = drawnViews({ draw: drawIt, send: (view) => { send('tutor:view', view); tutorShown(view); }, log: (m) => console.log('[draw] ' + m) });
+  // The tutor, plus worked examples drawn step by step on the same card (src/draw/example.js).
+  tutor = new Examples({
+    draw: drawIt,
     settings: () => store.getSettings().tutor,
     front: () => getGuide().foreground(),
     capture: async () => {
@@ -4471,11 +4477,12 @@ function getTutor() {
       if (!cap || !cap.dataUrl) cap = await guideCapture();
       return cap && cap.dataUrl ? { dataUrl: cap.dataUrl, cursor } : null;
     },
-    complete: ({ system, text, image, signal, onDelta }) => {
+    // careful: chemistry and maths worked out in full, for a drawing that has to be right.
+    complete: ({ system, text, image, careful, signal, onDelta }) => {
       const llm = drawFakeBrain() || planLlm();
-      return llm.complete({ system, turns: [{ role: 'user', text }], imageDataUrl: image, effort: image ? 'medium' : 'low', ...(image ? { model: solveModelFor('checker') } : {}), signal, onDelta });
+      return llm.complete({ system, turns: [{ role: 'user', text }], imageDataUrl: image, effort: image || careful ? 'medium' : 'low', ...(image || careful ? { model: solveModelFor('checker') } : {}), signal, onDelta });
     },
-    send: (channel, payload) => { send(channel, payload); if (channel === 'tutor:view') tutorShown(payload); },
+    send: (channel, payload) => { if (channel === 'tutor:view') showCard(payload); else send(channel, payload); },
     stopVoice: () => hushSpeech('tutor'),
     mark: tutorMark,
     record: (rec) => { getLedger().record({ feature: 'solve', provider: planLlm().provider, outcome: rec.outcome, ms: rec.ms, note: 'tutor ' + rec.kind + ', ' + rec.rule }); if (rec.outcome === 'ok') noteWin('solve'); },
@@ -4524,6 +4531,16 @@ function tutorFromWords(text, source, heardAt) {
   if ((agent && agent.active()) || tour || selection) return false;
   const t = getTutor();
   if (t.hearClass(text)) return true;
+  // "Draw the SN2 mechanism", "show me an example of integration by parts".
+  const d = drawWords(text, { showing: t.exampleUp, lesson: t.showing() && !t.exampleUp });
+  if (d) {
+    routeLog('-> draw ' + d.act + ': "' + String(text).slice(0, 80) + '"');
+    noteAsk();
+    if (d.act === 'another') t.action('another');
+    else { releaseAssignmentSelection(); sayAck(d.screen ? 'reading' : 'sure', source, heardAt); t.example(d.text, { screen: d.screen }); }
+    restoreKnotStateAfterAssignment();
+    return true;
+  }
   const w = tutorWords(text, { showing: t.showing(), kept: t.kept() });
   if (!w) return false;
   if (guidePointing() && ['next', 'back', 'close'].includes(w.act)) return false;
@@ -5048,7 +5065,7 @@ function getListener() {
         routeUtterance(text, 'voice', meta.heardAt, meta.seg);
         return true;
       },
-      onPartial: (text, meta) => { showHeard(text); if (ptt.heldText || heardBack(text) || selection || assignment?.isOn() || classifyAsk(text, false)) return; if (tutorWords(text, { showing: Boolean(tutor && tutor.showing()) })) return; if (morningAskPending() || layerWords(text)) return; if (parseRecallAsk(text)) { warmRecallBrain(); return; } earlyGuideRead(text, 'voice'); if (!state.busy && !ownPath(text) && !handsClaims(text) && !handsFollowUp(text) && !(agent && agent.active())) getReflex().handle(text, { final: false, uttId: meta && meta.seg, keyed: !OPEN_MIC }).catch(() => {}); },
+      onPartial: (text, meta) => { showHeard(text); if (ptt.heldText || heardBack(text) || selection || assignment?.isOn() || classifyAsk(text, false)) return; if (drawWords(text) || tutorWords(text, { showing: Boolean(tutor && tutor.showing()) })) return; if (morningAskPending() || layerWords(text)) return; if (parseRecallAsk(text)) { warmRecallBrain(); return; } earlyGuideRead(text, 'voice'); if (!state.busy && !ownPath(text) && !handsClaims(text) && !handsFollowUp(text) && !(agent && agent.active())) getReflex().handle(text, { final: false, uttId: meta && meta.seg, keyed: !OPEN_MIC }).catch(() => {}); },
       // Names whisper should know: the product, and the people and courses in memory.
       vocabulary: () => whisperVocabulary(),
       // The optional engine for finished sentences; nothing changes until it is on and loaded.

@@ -20,6 +20,7 @@
   ];
   // Prose keeps its hyphens ("u-substitution") and its words; only what is plainly maths changes.
   const PROSE = [[/<=/g, '≤'], [/>=/g, '≥'], [/!=/g, '≠'], [/->/g, '→'], [/\bsqrt\s*(?=\()/gi, '√'], [/(^|[\s(=^{])-(?=\d|[a-z]\b)/g, '$1−'], [/ - /g, ' − ']];
+  const root = () => (typeof self !== 'undefined' ? self : globalThis).JcDrawing;
   const swap = (text, table) => table.reduce((t, [re, to]) => t.replace(re, to), String(text));
 
   // "x^(2n+1)" -> [{ t: 'x' }, { t: '2n+1', k: 'sup' }]. Anything it cannot read stays as written.
@@ -72,13 +73,15 @@
     yes: '<circle cx="12" cy="12" r="9"/><path d="M8 12.3l2.7 2.7L16 9.6"/>',
     no: '<path d="M12 4L2.8 20h18.4zM12 10v4.5M12 17.2v.1"/>',
     unsure: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.8v.1"/>',
+    bigger: '<path d="M14 5h5v5M19 5l-6 6M10 19H5v-5M5 19l6-6"/>',
+    smaller: '<path d="M19 10h-5V5M14 10l6-6M5 14h5v5M10 14l-6 6"/>',
     waiting: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5V12l3 2"/>',
   };
   const POSE_WORDS = { celebrating: 'Pip celebrating', confused: 'Pip, unsure' };
-  const EDGE = 12, WIDTH = 404;
+  const EDGE = 12, WIDTH = 404, WIDE = 700;
 
   function create({ el, nus, stop, changed = () => {} }) {
-    let view = null, drag = null, placed = null, spoken = '', rectKey = '';
+    let view = null, drag = null, placed = null, spoken = '', rectKey = '', wide = false, drawn = 0;
     const make = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
     // The paths above are this file's own; nothing from a view comes near innerHTML.
     const icon = (name) => { const s = make('span', 'lc-icon'); s.setAttribute('aria-hidden', 'true'); s.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + ICONS[name] + '</svg>'; return s; };
@@ -114,7 +117,7 @@
     const zoom = () => Math.pow(1.2, (nus.getZoomLevel && nus.getZoomLevel()) || 0);
     function place() {
       if (el.hidden) return;
-      const W = window.innerWidth, H = window.innerHeight, w = Math.min(WIDTH, W - EDGE * 2);
+      const W = window.innerWidth, H = window.innerHeight, w = Math.min(wide ? WIDE : WIDTH, W - EDGE * 2);
       el.style.width = w + 'px';
       const pip = document.querySelector('#orb'), p = pip && pip.getBoundingClientRect();
       const top = placed ? placed.y : Math.min(84, H * 0.1);
@@ -150,12 +153,32 @@
     // ---- drawing a view
     const sentence = (text) => { const s = fill(make('span', 'lc-line'), proseParts(text)); s.dataset.say = text; return s; };
     const mathBox = (lines) => { const box = make('div', 'lc-math'); for (const l of lines) { const m = mathParts(l); box.appendChild(fill(make('div', m.prose ? 'lc-prose' : ''), m.parts)); } return box; };
+    // A drawing (drawing.js), with a button that makes the card and the picture bigger.
+    function drawing(b) {
+      const box = make('div', 'lc-drawing');
+      if (!b.scene) { box.classList.add('waiting'); box.appendChild(make('p', 'lc-quiet', 'Drawing')); return box; }
+      const fresh = b.id > drawn; if (fresh) drawn = b.id;
+      box.appendChild(root().draw(b.scene, { fresh }));
+      if (b.scene.caption) box.appendChild(make('p', 'lc-quiet', b.scene.caption));
+      const size = iconButton('lc-size', wide ? 'smaller' : 'bigger', wide ? 'Make the drawing smaller' : 'Make the drawing bigger', () => { wide = !wide; el.classList.toggle('wide', wide); draw(view); });
+      size.dataset.id = 'size';
+      box.appendChild(size);
+      return box;
+    }
     const BLOCKS = {
+      drawing,
       say(b) { const p = make('p', b.role === 'quiet' ? 'lc-quiet' : 'lc-say'); b.text.forEach((t, i) => { if (i) p.append(' '); p.appendChild(sentence(t)); }); return p; },
       math: (b) => mathBox(b.lines),
       note(b) { const p = make('p', 'lc-note', b.text + ' '); if (b.settings) p.appendChild(button('lc-link', 'Change in Settings', () => act('settings'))); return p; },
       answer(b) { const d = make('div', 'lc-answer'); d.append(make('p', 'lc-label', 'Answer'), mathBox([b.text])); if (b.check) d.appendChild(fill(make('p', 'lc-quiet'), proseParts('Check: ' + b.check))); return d; },
     };
+    // "Step 2 of 4" for a worked example; how many there are is not known until all are written.
+    function steps(s) {
+      const d = make('div', 'lc-levels');
+      d.appendChild(make('span', 'lc-label', 'Step ' + s.at + (s.of ? ' of ' + s.of : '')));
+      if (s.of) { const bar = make('span', 'lc-bar'); bar.setAttribute('aria-hidden', 'true'); for (let i = 1; i <= s.of; i++) bar.appendChild(make('span', i <= s.at ? 'on' : '')); d.appendChild(bar); }
+      return d;
+    }
     function levels(list) {
       const now = list.find((l) => l.now) || list[0], d = make('div', 'lc-levels');
       const n = (view.body.find((b) => b.n) || {}).n;
@@ -187,7 +210,7 @@
       const again = view && v && view.phase === v.phase && view.label === v.label;
       const top = body.scrollTop;
       view = v;
-      if (!v) { el.hidden = true; input.value = ''; body.replaceChildren(); live.textContent = ''; spoken = ''; if (el.contains(document.activeElement)) { document.activeElement.blur(); if (nus.releaseKeys) nus.releaseKeys(); } report(); return; }
+      if (!v) { wide = false; el.classList.remove('wide'); el.hidden = true; input.value = ''; body.replaceChildren(); live.textContent = ''; spoken = ''; if (el.contains(document.activeElement)) { document.activeElement.blur(); if (nus.releaseKeys) nus.releaseKeys(); } report(); return; }
       el.style.setProperty('--lc-size', v.textSize + 'px');
       title.textContent = v.title; sub.textContent = v.sub; sub.hidden = !v.sub;
       voice.setAttribute('aria-pressed', String(v.voice)); voice.replaceChildren(icon(v.voice ? 'voice' : 'mute'));
@@ -200,6 +223,7 @@
       if (v.phase === 'note' && v.pose) kids.push(pose(v.pose));
       if (v.question) kids.push(make('p', 'lc-question', v.question));
       if (v.won) { const w = make('div', 'lc-won'); w.append(pose(v.pose), make('p', 'lc-won-head', v.won.head), make('p', 'lc-quiet', v.won.sub)); kids.push(w); }
+      if (v.steps && !v.question) kids.push(steps(v.steps));
       if (v.levels && !v.question) kids.push(levels(v.levels));
       if (v.lines) kids.push(checked(v.lines));
       for (const b of v.body) kids.push(BLOCKS[b.type](b));
