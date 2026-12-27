@@ -31,7 +31,15 @@ function graph(spec) {
   });
   const free = params.concat(fns.map((g) => g.list || null)).filter(Boolean).flat().filter((p) => p.every(Number.isFinite));
   // A point may name the curve it is on; its height is then worked out, not taken on trust.
-  const points = spec.points.map((p) => { const f = p.on ? compile(p.on, ['x']) : null; return { ...p, y: f ? f(p.x) : p.y }; }).filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
+  // An "on" formula that does not compile or gives no finite height fails the drawing.
+  const points = [];
+  for (const p of spec.points) {
+    if (p.on) {
+      const f = compile(p.on, ['x']), y = f ? f(p.x) : NaN;
+      if (!Number.isFinite(p.x) || !Number.isFinite(y)) return null;
+      points.push({ ...p, y });
+    } else if (Number.isFinite(p.x) && Number.isFinite(p.y)) points.push(p);
+  }
 
   let X = isRange(spec.x) ? spec.x : null, Y = isRange(spec.y) ? spec.y : null;
   if (!X) { const xs = free.map((p) => p[0]).concat(points.map((p) => p.x)); X = xs.length && !fns.some((g) => g.f) ? pad(Math.min(...xs), Math.max(...xs)) : [-5, 5]; }

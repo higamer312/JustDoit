@@ -203,3 +203,21 @@ test('concurrent clicks, Stop and Off never start another installation or change
   assert.equal(await ai.currentPlan(), 'codex');
   assert.equal(fs.existsSync(log), false);
 });
+test('a leftover setup folder from a stopped setup is removed, but a running one is kept', async t => {
+  const base = tmp(t), pin = { version: 'cleanup-test', bytes: 1, archive: 'a'.repeat(64), binary: 'b'.repeat(64) };
+  const root = path.join(base, 'tools', 'opencode', pin.version);
+  const old = path.join(root, '.setup-old'), live = path.join(root, '.setup-live');
+  fs.mkdirSync(old, { recursive: true }); fs.writeFileSync(path.join(old, 'release.zip'), 'part');
+  fs.mkdirSync(live, { recursive: true }); fs.writeFileSync(path.join(live, '.owner'), String(process.pid));
+  const request = async () => {
+    const stages = fs.readdirSync(root).filter((n) => n.startsWith('.setup-'));
+    assert.ok(!stages.includes('.setup-old'), 'the stopped setup folder is removed');
+    assert.ok(stages.includes('.setup-live'), 'the running setup folder is kept');
+    const mine = stages.find((n) => n !== '.setup-live');
+    assert.equal(fs.readFileSync(path.join(root, mine, '.owner'), 'utf8'), String(process.pid));
+    return new Response('', { status: 503 });
+  };
+  const tools = installer(base, pin, request);
+  await assert.rejects(tools.install(new AbortController().signal, () => {}), /download/);
+  assert.deepEqual(fs.readdirSync(root).sort(), ['.setup-live']);
+});

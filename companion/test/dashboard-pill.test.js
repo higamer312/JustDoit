@@ -349,6 +349,31 @@ test('the home view shows the panel\'s words and sends the card\'s very actions'
   assert.doesNotMatch(read('companion/home/now.js'), /innerHTML|insertAdjacentHTML|outerHTML/, 'a task\'s words never go in as markup');
 });
 
+test('press-once talk keys say Press, not Hold, on the strip and in the dictation note', async () => {
+  const r = homeRig();
+  await r.h.refresh();
+  assert.equal(r.$('#d-key').textContent, 'HoldCtrl+Altto talk');
+  r.h.onStatus({ ptt: { accelerator: 'Control+Alt', once: true } });
+  assert.equal(r.$('#d-key').textContent, 'PressCtrl+Altto talk, press again to send');
+  r.h.onStatus({ ptt: { accelerator: 'Control+Alt', once: false } });
+  assert.equal(r.$('#d-key').textContent, 'HoldCtrl+Altto talk');
+  const home = read('companion/home/home.js');
+  const at = home.indexOf('function paintDictation(');
+  let i = home.indexOf('{', at), depth = 0;
+  for (; i < home.length; i++) { if (home[i] === '{') depth++; else if (home[i] === '}' && --depth === 0) break; }
+  const row = { hidden: false, style: {} }, box = { checked: false, closest: () => row }, problem = { textContent: '', hidden: false }, note = { textContent: '' };
+  const paint = new Function('$', 'window', 'MAC_KEYS', home.slice(at, i + 1) + '; return paintDictation;')(
+    (sel) => ({ '#dictation': box, '#dictation-problem': problem, '#dictation-note': note })[sel], { NusTalkKey: { words: (k) => k } }, []);
+  const d = { available: true, on: false, keys: 'Ctrl+Win', problem: '' };
+  paint(d, 'Control+Alt', false);
+  assert.match(note.textContent, /To ask Pip a question instead, hold Control\+Alt\./);
+  paint(d, 'Control+Alt', true);
+  assert.match(note.textContent, /To ask Pip a question instead, press Control\+Alt, then press again to send\./);
+  assert.doesNotMatch(note.textContent, /hold Control\+Alt/);
+  assert.match(home, /paintDictation\(s\._dictation,status\.ptt\.accelerator,status\.ptt\.once\)/);
+  assert.match(home, /paintDictation\(s\._dictation,currentStatus&&currentStatus\.ptt&&currentStatus\.ptt\.accelerator,currentStatus&&currentStatus\.ptt&&currentStatus\.ptt\.once\)/);
+});
+
 test('the home view follows the task events and the pill\'s word as they come', async () => {
   const r = homeRig();
   await r.h.refresh();

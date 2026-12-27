@@ -82,3 +82,50 @@ test("the app's pieces go back into lines, and pictures keep their words", () =>
   assert.equal(C.findText(lines, 'next  line').y, 0.24);
   assert.equal(C.findText(lines, 'x'), null, 'too short to place');
 });
+
+test('a numbered question starting with a minus or plus is still a question; normal lists and working stay as they are', () => {
+  const lines = [line('1. Solve 2x + 5 = 9', 0.1, 0.2), line('2. −5 + 8 = 3', 0.1, 0.4), line('3. Solve x + 1 = 5', 0.1, 0.6)];
+  assert.deepEqual(C.questionsIn(lines, FRONT).map((q) => q.n), [1, 2, 3]);
+  const r = look({ app: { lines }, ask: 'help me with number 2', cursor: { x: 0.2, y: 0.61 } });
+  assert.equal(r.focus.question && r.focus.question.n, 2);
+  assert.equal(r.focus.by, 'named');
+  assert.ok(r.closeUp);
+  assert.match(r.reading, /number 2 .*−5 \+ 8 = 3/s);
+  const plus = [line('1. +2x = 6', 0.1, 0.2), line('(2) Solve x/2 = 3', 0.1, 0.4)];
+  assert.deepEqual(C.questionsIn(plus, FRONT).map((q) => q.n), [1, 2]);
+  const work = [line('1. Solve 3x = 12', 0.1, 0.2), line('2. / 5 = 0.4', 0.1, 0.24), line('3. = 12 / 3', 0.1, 0.26), line('4. Factor x^2 - 9', 0.1, 0.6)];
+  assert.deepEqual(C.questionsIn(work, FRONT).map((q) => q.n), [1, 4]);
+});
+
+test('a wrapped line that starts with "(2)" is not a second question 2; normal lists still work', () => {
+  const lines = [line('1. Explain how concentration changes the rate:', 0.1, 0.2), line('(2) on the yield of the reaction.', 0.1, 0.23), line('2. Name the product.', 0.1, 0.4), line('3. Draw the mechanism.', 0.1, 0.6)];
+  const qs = C.questionsIn(lines, FRONT);
+  assert.deepEqual(qs.map((q) => q.n), [1, 2, 3]);
+  assert.equal(qs[1].text, '2. Name the product.');
+  const r = look({ app: { lines }, ask: 'help me with number 2', cursor: { x: 0.2, y: 0.41 } });
+  assert.equal(r.focus.question && r.focus.question.n, 2);
+  assert.equal(r.focus.by, 'named');
+  assert.ok(r.closeUp);
+  assert.doesNotMatch(r.reading, /more than one number 2/i);
+  const cur = look({ app: { lines }, cursor: { x: 0.2, y: 0.23 } });
+  assert.equal(cur.focus.question && cur.focus.question.n, 1);
+  const list = [line('(1) Solve 2x = 8', 0.1, 0.2), line('(2) Solve 3x = 9', 0.1, 0.4)];
+  assert.deepEqual(C.questionsIn(list, FRONT).map((q) => q.n), [1, 2]);
+  const marks = [line('1. Solve 2x = 8 (2 marks)', 0.1, 0.2), line('(2 marks) Show your work.', 0.1, 0.23), line('2. Solve 3x = 9', 0.1, 0.4)];
+  assert.deepEqual(C.questionsIn(marks, FRONT).map((q) => q.n), [1, 2]);
+});
+
+test('a finished question number is ignored, and an unclear number falls back to the pointer, typing or selection', () => {
+  const lines = [line('1. Solve 2x + 5 = 9', 0.1, 0.2), line('2. Solve 3x = 12', 0.1, 0.4)];
+  const qs = C.questionsIn(lines, FRONT);
+  assert.equal(C.namedNumber('I did number 1, now help with number 2'), 2);
+  assert.equal(C.namedNumber('I finished question 1. Help with problem 2'), 2);
+  assert.equal(C.namedNumber('number 1 is done, now number 2'), 2);
+  const r = C.focusOf({ questions: qs, ask: 'I did number 1, now help with number 2', cursor: { x: 0.2, y: 0.41 } });
+  assert.equal(r.question && r.question.n, 2);
+  assert.equal(r.by, 'named');
+  assert.equal(C.focusOf({ questions: qs, ask: 'help with number 1 or number 2', cursor: { x: 0.2, y: 0.41 } }).by, 'cursor');
+  const sel = { box: { x: 0.1, y: 0.2, w: 0.2, h: 0.02 }, text: '1. Solve 2x + 5 = 9' };
+  assert.equal(C.focusOf({ questions: qs, ask: 'number 1 or number 2', selection: sel, cursor: { x: 0.2, y: 0.41 } }).by, 'selection');
+  assert.equal(C.focusOf({ questions: qs, ask: 'number 2 or number 1', typing: { box: sel.box }, cursor: { x: 0.2, y: 0.41 } }).by, 'typing');
+});

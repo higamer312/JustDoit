@@ -26,6 +26,25 @@ async function digest(file, signal) {
 // Room to leave free on top of the download and the program, both there at once for a moment.
 const SPARE = 200e6;
 
+// A setup stopped by a quit or crash leaves its staging folder behind. Remove those whose owner
+// is gone, and never remove the folder of a setup that is still running.
+async function cleanStages(root) {
+  let names = [];
+  try { names = await fsp.readdir(root); } catch (_) { return; }
+  for (const name of names) {
+    if (!name.startsWith('.setup-')) continue;
+    const dir = path.join(root, name);
+    let live = false;
+    try {
+      const pid = Number((await fsp.readFile(path.join(dir, '.owner'), 'utf8')).trim());
+      if (Number.isInteger(pid) && pid > 0) {
+        try { process.kill(pid, 0); live = true; } catch (e) { live = e.code === 'EPERM'; }
+      }
+    } catch (_) { /* no owner written: the setup stopped before that */ }
+    if (!live) await fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
 function installer(base, pin = release, request = globalThis.fetch, statfs = fsp.statfs) {
   const root = path.join(base, 'tools', 'opencode', pin.version);
   const file = path.join(root, 'opencode');
@@ -51,11 +70,13 @@ function installer(base, pin = release, request = globalThis.fetch, statfs = fsp
     if (await installed(signal)) return file;
     signal.throwIfAborted();
     await fsp.mkdir(root, { recursive: true, mode: 0o700 });
+    await cleanStages(root);
     const disk = await statfs(root).catch(() => null), free = disk ? disk.bavail * disk.bsize : Infinity;
     const need = pin.bytes + (pin.unpacked || 0) + SPARE;
     if (pin.unpacked && free < need) throw Object.assign(new Error('space'), { code: 'ENOSPC', free, need });
     const stage = await fsp.mkdtemp(path.join(root, '.setup-'));
     try {
+      await fsp.writeFile(path.join(stage, '.owner'), String(process.pid));
       const zip = path.join(stage, 'release.zip');
       const cli = path.join(stage, 'opencode');
       const timeout = AbortSignal.any([signal, AbortSignal.timeout(600000)]);

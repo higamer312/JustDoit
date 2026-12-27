@@ -204,7 +204,28 @@ test('installer: waits for the app and its helpers, swaps, keeps the old copy, o
 test('installer: an app that never closes is left alone', unix, (t) => {
   const r = swapRig(t);
   assert.equal(spawnSync('/bin/sh', r.args({ pid: process.pid, limit: 2 })).status, 1);
-  assert.equal(r.result(), 'busy'); assert.equal(r.version(), '0.1.1'); assert.ok(fs.existsSync(r.place.ready)); assert.equal(r.opened(), null);
+  assert.equal(r.result(), 'busy'); assert.equal(r.version(), '0.1.1'); assert.ok(fs.existsSync(r.place.ready));   assert.equal(r.opened(), null);
+});
+test('installer: busy timeout opens the app only when no old copy or other installer is working', unix, (t) => {
+  const stale = swapRig(t), lock = path.join(stale.hold, 'lock');
+  fs.mkdirSync(lock);
+  const old = (Date.now() - 2 * 60000) / 1000; fs.utimesSync(lock, old, old);
+  const a = spawnSync('/bin/sh', stale.args({ pid: 2 ** 30, limit: 2, args: ['--data-dir=/a b'] }));
+  assert.equal(a.status, 1); assert.equal(stale.result(), 'busy'); assert.equal(stale.version(), '0.1.1');
+  assert.deepEqual(stale.opened(), ['-n', stale.place.bundle, '--args', '--data-dir=/a b']);
+  assert.ok(!fs.existsSync(lock), 'the stale lock is gone');
+  const fresh = swapRig(t), freshLock = path.join(fresh.hold, 'lock'); fs.mkdirSync(freshLock);
+  spawnSync('/bin/sh', fresh.args({ pid: 2 ** 30, limit: 2 }));
+  assert.equal(fresh.result(), 'busy'); assert.equal(fresh.opened(), null); assert.ok(fs.existsSync(freshLock));
+  const busy = swapRig(t), busyLock = path.join(busy.hold, 'lock'); fs.mkdirSync(busyLock);
+  const busyTime = (Date.now() - 2 * 60000) / 1000; fs.utimesSync(busyLock, busyTime, busyTime);
+  fs.writeFileSync(path.join(busy.root, 'ps'), '7000 /bin/sh -c just-click-update 1 2 3\n');
+  spawnSync('/bin/sh', busy.args({ pid: 2 ** 30, limit: 2 }));
+  assert.equal(busy.result(), 'busy'); assert.equal(busy.opened(), null); assert.ok(fs.existsSync(busyLock));
+  const helper = swapRig(t);
+  fs.writeFileSync(path.join(helper.root, 'ps'), helper.place.bundle + '/Contents/Frameworks/Helper\n');
+  spawnSync('/bin/sh', helper.args({ pid: 2 ** 30, limit: 2 }));
+  assert.equal(helper.result(), 'busy'); assert.equal(helper.opened(), null);
 });
 test('installer: a change macOS refuses puts the old version back and opens it', unix, (t) => {
   const first = swapRig(t); first.tool('mv', 'exit 1');
@@ -275,4 +296,87 @@ test('the app ships the updater, no private key, and words for every state', () 
   for (const phase of ['off', 'idle', 'checking', 'current', 'available', 'downloading', 'unpacking', 'ready', 'failed']) { const v = view({ phase, version: '0.2.0', message: 'm', got: 1, total: 2, permissions: 'each' }); assert.ok(v.title, phase); assert.doesNotMatch(v.title + v.line, /undefined|—/); }
   assert.match(view({ phase: 'ready', version: '1.0.0', message: '', permissions: 'each' }).line, /allow its permissions once more/);
   assert.doesNotMatch(view({ phase: 'ready', version: '1.0.0', message: '', permissions: 'same' }).line, /permissions/);
+});
+
+test('Stop cancels an update check at once and leaves no late "out" state', async (t) => {
+  const r = rig(t);
+  let release;
+  const slow = (url, o) => url.startsWith('https://api.github.com/')
+    ? new Promise((resolve, reject) => {
+      o.signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })), { once: true });
+      release = () => { if (!o.signal.aborted) resolve(r.h.fetch(url, { headers: o.headers })); };
+    })
+    : r.h.fetch(url, o);
+  const u = r.make({ fetch: slow });
+  const checking = u.look();
+  await until(() => u.state().phase === 'checking');
+  u.cancel();
+  await new Promise((d) => setTimeout(d, 40));
+  if (release) release();
+  const s = await checking;
+  assert.equal(s.phase, 'idle');
+  assert.ok(!r.states.includes('available'), 'no late available state after Stop');
+  let notes = ''; try { notes = fs.readFileSync(path.join(r.dir, 'state.json'), 'utf8'); } catch (_) { /* not written */ }
+  assert.ok(!notes.includes('looked'), 'a stopped check is not saved as looked');
+});
+
+test('Stop cancels an unpack, removes the partial copy, and leaves a ready update ready', async (t) => {
+  const { EventEmitter } = require('node:events');
+  const r = rig(t);
+  let startDitto, finishDitto, killed = false;
+  const started = new Promise((d) => { startDitto = d; });
+  const slow = (file, args) => {
+    const c = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter(), pid: 1, unref() {} });
+    c.kill = () => { killed = true; setImmediate(() => c.emit('close', 1)); };
+    if (file.endsWith('ditto')) { finishDitto = () => c.emit('close', 0); startDitto(); return c; }
+    setImmediate(() => { if (args[0] === '-d') c.stdout.emit('data', '# designated => cdhash H"abc"'); c.emit('close', 0); });
+    return c;
+  };
+  const u = r.make({ spawnImpl: slow });
+  await u.look();
+  const going = u.get();
+  await started;
+  u.cancel();
+  await new Promise((d) => setTimeout(d, 40));
+  if (!killed) finishDitto();
+  const s = await going;
+  assert.equal(s.phase, 'available');
+  assert.ok(!r.states.includes('ready'));
+  assert.ok(!fs.existsSync(path.join(r.hold, 'ready')), 'the partial copy is removed');
+  const ok = rig(t), v = ok.make(); await v.look(); const ready = await v.get();
+  assert.equal(ready.phase, 'ready');
+  const after = v.cancel();
+  assert.equal(after.phase, 'ready'); assert.ok(fs.existsSync(path.join(ok.hold, 'ready')), 'a ready update stays ready');
+});
+
+test('Stop and Off call the updater cancel, and a cancelled download does not flash the notice', () => {
+  const main = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8');
+  const desk = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'main-companion.js'), 'utf8');
+  const stop = main.slice(main.indexOf('function stopEverything('), main.indexOf('function pttCancel('));
+  assert.match(stop, /hooks\.stopUpdates/);
+  assert.match(desk, /stopUpdates: \(\) => \{ updates\.cancel\(\); \}/);
+  assert.match(desk, /was\.startsWith\('downloading'\)/);
+});
+
+test('an update found before a restart is still offered, and a stale find is dropped', async (t) => {
+  const r = rig(t), u = r.make();
+  await u.look();
+  assert.equal(u.state().phase, 'available');
+  const again = r.make();
+  await again.begin();
+  assert.equal(again.state().phase, 'available');
+  assert.equal(again.state().version, '0.2.0');
+  assert.equal(again.state().page, V.REPO + '/releases/tag/v0.2.0');
+  assert.equal((await again.get()).phase, 'ready', 'it can still be downloaded after the restart');
+  const same = r.make({ version: '0.2.0' });
+  await same.begin();
+  assert.equal(same.state().phase, 'idle');
+  assert.ok(!JSON.parse(fs.readFileSync(path.join(r.dir, 'state.json'), 'utf8')).found);
+  const r2 = rig(t, { rows: [{ tag: 'v0.1.1', body: release('0.1.1') }] }), fresh = r2.make();
+  await fresh.look();
+  assert.equal(fresh.state().phase, 'current');
+  assert.ok(!JSON.parse(fs.readFileSync(path.join(r2.dir, 'state.json'), 'utf8')).found);
+  const later = r2.make();
+  await later.begin();
+  assert.equal(later.state().phase, 'idle');
 });

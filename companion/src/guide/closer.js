@@ -18,9 +18,17 @@ const PAGE_CHARS = 6000;
 const COUNT = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
 // "help me with number 4", "problem 12b", "question three" -> 4, 12, 3
 function namedNumber(ask) {
-  const m = new RegExp('\\b(?:number|problem|question|exercise|no\\.|#)\\s*(\\d{1,3}|' + COUNT.join('|') + ')(?:\\b|(?=[a-h]\\b))', 'i').exec(String(ask || ''));
-  if (!m) return null;
-  return /^\d/.test(m[1]) ? Number(m[1]) : COUNT.indexOf(m[1].toLowerCase()) + 1;
+  const text = String(ask || ''), out = new Set();
+  const re = new RegExp('\\b(?:number|problem|question|exercise|no\\.|#)\\s*(\\d{1,3}|' + COUNT.join('|') + ')(?:\\b|(?=[a-h]\\b))', 'gi');
+  let m;
+  while ((m = re.exec(text))) {
+    const before = text.slice(0, m.index), after = text.slice(m.index + m[0].length);
+    // "I did number 1, now help with number 2": only the one they still need counts.
+    if (/\b(?:did|done|finished|completed|answered|solved)\s+(?:the\s+)?$/i.test(before)) continue;
+    if (/^\s*(?:is|are|was|were)\s+(?:already\s+)?(?:done|finished|complete|completed|answered|solved)\b/i.test(after)) continue;
+    out.add(/^\d/.test(m[1]) ? Number(m[1]) : COUNT.indexOf(m[1].toLowerCase()) + 1);
+  }
+  return out.size === 1 ? [...out][0] : null;
 }
 
 // The numbered questions in the front window, each with the part of the screen that is its own: from its number
@@ -29,8 +37,10 @@ function namedNumber(ask) {
 function questionsIn(lines, front = { x: 0, y: 0, w: 1, h: 1 }) {
   const inside = lines.filter((l) => holds(front, l.box.x + l.box.w / 2, l.box.y + l.box.h / 2));
   // "(84)/9" in their working, or "2." after a gap in a line, starts nothing.
-  const sum = /^\s*\(?\d{1,3}[.)]\s*[/*+=^×÷−–-]/, follows = (l) => inside.some((o) => o !== l && Math.abs(o.box.y + o.box.h / 2 - l.box.y - l.box.h / 2) < l.box.h * 0.4 && o.box.x < l.box.x && l.box.x - o.box.x - o.box.w < 0.008);
-  const starts = inside.map((l) => ({ l, n: sum.test(l.text) || follows(l) ? null : problemNumber(l.text) })).filter((s) => s.n != null).map((s) => ({ n: Number(s.n), x: s.l.box.x, y: s.l.box.y, h: s.l.box.h, text: s.l.text }));
+  const sum = /^\s*\(?\d{1,3}[.)]\s*(?:[/*=^×÷]|[−–+-](?!\d))/, follows = (l) => inside.some((o) => o !== l && Math.abs(o.box.y + o.box.h / 2 - l.box.y - l.box.h / 2) < l.box.h * 0.4 && o.box.x < l.box.x && l.box.x - o.box.x - o.box.w < 0.008);
+  // "(2) on the yield" or "(2 marks)" at the start of a wrapped line continues the question above.
+  const wrapped = /^\s*\(\d{1,3}\)\s*\p{Ll}/u;
+  const starts = inside.map((l) => ({ l, n: sum.test(l.text) || follows(l) || wrapped.test(l.text) ? null : problemNumber(l.text) })).filter((s) => s.n != null).map((s) => ({ n: Number(s.n), x: s.l.box.x, y: s.l.box.y, h: s.l.box.h, text: s.l.text }));
   const columns = [];
   for (const s of starts.sort((a, b) => a.x - b.x)) {
     const c = columns.find((k) => Math.abs(k.x - s.x) < COLUMN);

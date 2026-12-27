@@ -375,10 +375,13 @@ const updates = createUpdates({ version: companionVersion(), dir: path.join(user
   onState: s => {
     send('home:update', s);
     if (s.phase + s.version === updatePhase) return;
+    const was = updatePhase;
     updatePhase = s.phase + s.version;
     companion?.updateChanged();
+    // Going back to "available" after Stop or Off cancelled a download is not a new find.
+    const back = was.startsWith('downloading') || was.startsWith('unpacking');
     // Pip says it once for each version, and only when nothing else is going on.
-    if (s.phase === 'available' && !home?.isFocused() && api.getPreferences().update_told !== s.version && companion?.updateWord(s.version)) api.setPreference('update_told', s.version);
+    if (!back && s.phase === 'available' && !home?.isFocused() && api.getPreferences().update_told !== s.version && companion?.updateWord(s.version)) api.setPreference('update_told', s.version);
   } });
 async function installUpdate() {
   const s = updates.state();
@@ -454,7 +457,7 @@ app.whenReady().then(async () => {
   folders = createFolders({ api, database, userData, onProgress: value => send('home:indexing', value) });
   ai.setPlan(store.getSettings().plan);
   companion = companionApp.initCompanion({ standalone: true, desktopComplete: (p,o) => ai.complete(p, require('../companion/src/computer-words').paramsWithComputer(o || {})), desktopWarm: o => ai.warm(o), canLookup: () => ai.canLookup(), desktopLookup: (q,o) => ai.lookup(q,o), stopAnswers: () => ai.stopAll(), setAnswersEnabled: on => ai.setEnabled(on),
-    audioRoot: () => path.join(userData,'companion','audio'), showDesktop: openHome, restartApp: () => leave.restart(), updateState: () => updates.state(), installUpdate,
+    audioRoot: () => path.join(userData,'companion','audio'), showDesktop: openHome, restartApp: () => leave.restart(), updateState: () => updates.state(), installUpdate, stopUpdates: () => { updates.cancel(); },
     showMyNus: () => { const w = openHome(); const go = () => send('home:view', { view: 'mynus' }); if (w.webContents.isLoading()) w.webContents.once('did-finish-load', go); else go(); },
     // Home, with the introduction as the one thing to do (companion/index.js tourAfterPerms).
     showIntro: invite => { const w = openHome(); const go = () => send('home:view', { view: 'start', invite: invite === true }); if (w.webContents.isLoading()) w.webContents.once('did-finish-load', go); else go(); },

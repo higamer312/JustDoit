@@ -42,6 +42,24 @@ test('the sheet is read into cells and described for the AI, errors included', (
   assert.equal(X.parseState(OUT.replace('D2' + G + 'D2', 'D3' + G + 'D3')).content, s.content, 'with the same content');
 });
 
+test('hidden sheet names are not sent; when visible sheets are unknown only the active sheet is named', () => {
+  const cut = OUT.replace(['Sheet1', 'Notes'].join(F), '');
+  const unknown = X.parseState(cut);
+  assert.deepEqual(unknown.sheets, ['Sheet1']);
+  const text = X.describe(unknown);
+  assert.doesNotMatch(text, / of "/);
+  assert.match(text, /A1: Item/);
+  assert.match(text, /B3: =B2\/0 shows #DIV\/0!/);
+  const visible = X.parseState(OUT.replace(['Sheet1', 'Notes'].join(F), 'Sheet1'));
+  assert.deepEqual(visible.sheets, ['Sheet1']);
+  assert.doesNotMatch(X.describe(visible), /Notes/);
+  const script = X.STATE.join('\n');
+  assert.match(script, /set visibleSheets to ""/);
+  assert.match(script, /every worksheet of active workbook whose visible is true/);
+  assert.doesNotMatch(script, /name of worksheets of active workbook/);
+  assert.match(script, /chartTotal as text, visibleSheets, my joined\(f\), my joined\(v\)/);
+});
+
 test('one read at a time, a slow Excel is given up on, and a refusal is remembered', async () => {
   const one = osascript(() => ({ out: OUT }));
   const x = X.createExcel({ spawn: one.spawn });

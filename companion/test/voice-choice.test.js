@@ -118,3 +118,72 @@ test('main: only a button that names the size fetches the voice', () => {
   assert.match(main, /if \(st\.saved \|\| own\.installed\) return;/, 'asked once after an update, never of somebody who chose');
   assert.match(read('home/index.html'), /id="voice-offer" hidden/);
 });
+
+test('Stop cancels unpacking without installing, and a complete voice is never deleted', async () => {
+  let unpacking, endUnpack;
+  const started = new Promise((d) => { unpacking = d; });
+  const wait = new Promise((d) => { endUnpack = d; });
+  const r = rig({ unpackFn: async (_a, into) => {
+    const d = path.join(into, model.folder); fs.mkdirSync(d, { recursive: true });
+    for (const f of model.files) fs.writeFileSync(path.join(d, f), 'x');
+    unpacking(); await wait;
+  } });
+  const going = r.v.install();
+  await started;
+  r.v.cancel();
+  endUnpack();
+  const st = await going;
+  assert.equal(st.own.installed, false);
+  assert.equal(st.voice, 'system');
+  assert.equal(fs.existsSync(path.join(r.root, model.folder)), false, 'the half-unpacked folder is not left as the voice');
+  assert.deepEqual(fs.readdirSync(r.root), []);
+  // A voice already installed is never deleted by a stop.
+  const ok = rig();
+  const dir = path.join(ok.root, model.folder); fs.mkdirSync(dir, { recursive: true });
+  for (const f of model.files) fs.writeFileSync(path.join(dir, f), 'x');
+  ok.v.cancel();
+  const kept = await ok.v.install();
+  assert.equal(kept.own.installed, true);
+  assert.equal(fs.existsSync(dir), true);
+  assert.deepEqual(fs.readdirSync(dir).sort(), model.files.slice().sort());
+});
+
+test('Stop and Off cancel the voice, and the tour stays quiet after a stop', () => {
+  const main = read('index.js');
+  const stop = main.slice(main.indexOf('function stopEverything('), main.indexOf('function pttCancel('));
+  assert.match(stop, /quietly\('voice', \(\) => getVoice\(\)\.cancel\(\)\)/);
+  assert.match(main, /const stopped = stopCheck\(\);\s*voiceGet\(\)\.then\(\(st\) => \{ if \(stopped\(\) \|\| !isOn\(\)\) return;/);
+});
+
+test('a cut-off empty model file is not an installed voice; complete files with data still count', () => {
+  const empty = rig();
+  const badDir = path.join(empty.root, model.folder);
+  fs.mkdirSync(badDir, { recursive: true });
+  for (const f of model.files) fs.writeFileSync(path.join(badDir, f), f === model.files[0] ? '' : 'x');
+  const bad = empty.v.status();
+  assert.equal(bad.own.installed, false);
+  assert.equal(bad.voice, 'system');
+  const complete = rig();
+  const goodDir = path.join(complete.root, model.folder);
+  fs.mkdirSync(goodDir, { recursive: true });
+  for (const f of model.files) fs.writeFileSync(path.join(goodDir, f), 'x');
+  const good = complete.v.status();
+  assert.equal(good.own.installed, true);
+  assert.equal(good.voice, DEFAULT_VOICE);
+});
+
+test('a network failure downloading the voice gives a plain message; other errors stay as they are', async () => {
+  const offline = rig({ fetchFn: async () => { const e = new Error('getaddrinfo ENOTFOUND github.com'); e.code = 'ENOTFOUND'; throw e; } });
+  await assert.rejects(offline.v.install(), (e) => {
+    assert.equal(e.message, "Could not download Pip's voice. Check your internet connection and try again.");
+    return true;
+  });
+  assert.equal(offline.v.status().downloading, null);
+  assert.deepEqual(fs.readdirSync(offline.root), []);
+  const reset = rig({ fetchFn: async () => { throw new Error('socket hang up'); } });
+  await assert.rejects(reset.v.install(), /Check your internet connection/);
+  const wrong = rig({ fetchFn: async (_u, file) => { fs.writeFileSync(file, 'x'); }, hashFn: async () => 'bad' });
+  await assert.rejects(wrong.v.install(), /did not match its expected hash/);
+  const tight = rig({ freeFn: () => 1 });
+  await assert.rejects(tight.v.install(), /not enough free space/);
+});

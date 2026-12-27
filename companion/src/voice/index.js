@@ -130,12 +130,13 @@ function tarAttempts({ platform = process.platform, env = process.env, exists = 
   if (platform === 'win32') tries.push({ file: 'tar', extra: ['--force-local'] });
   return tries;
 }
-function extract(archive, into, { run = execFile, attempts = tarAttempts() } = {}) {
+function extract(archive, into, { run = execFile, attempts = tarAttempts(), signal } = {}) {
   fs.mkdirSync(into, { recursive: true });
   const one = (t) => new Promise((resolve, reject) => {
-    run(t.file, [...t.extra, '-xjf', archive, '-C', into], { windowsHide: true, timeout: 600000 }, (e, _out, err) => (e ? reject(new Error('extract failed: ' + String(err || e.message).slice(0, 200))) : resolve()));
+    if (signal && signal.aborted) { reject(new Error('extract stopped')); return; }
+    run(t.file, [...t.extra, '-xjf', archive, '-C', into], { windowsHide: true, timeout: 600000, ...(signal ? { signal } : {}) }, (e, _out, err) => (e ? reject(new Error('extract failed: ' + String(err || e.message).slice(0, 200))) : resolve()));
   });
-  return attempts.reduce((before, t) => before.catch(() => one(t)), Promise.reject(new Error('extract failed: no tar')));
+  return attempts.reduce((before, t) => before.catch(() => { if (signal && signal.aborted) throw new Error('extract stopped'); return one(t); }), Promise.reject(new Error('extract failed: no tar')));
 }
 
 // Free bytes on the disk that holds a folder (its nearest parent that exists), or null when unknown.
@@ -163,7 +164,10 @@ function bundledRoots() {
   out.push(path.join(__dirname, '..', '..', '..', 'vendor', 'voice'));
   return out;
 }
-function hasModel(d, m) { return m.files.every((f) => fs.existsSync(path.join(d, f))); }
+// A real model file is never empty; a zero-byte file means the unpack was cut off.
+function hasModel(d, m) {
+  return m.files.every((f) => { try { return fs.statSync(path.join(d, f)).size > 0; } catch (_) { return false; } });
+}
 
 function createVoice({ userData, settings, log = () => {}, spawnFn = spawn, executable = process.execPath, now = () => Date.now(), onState = () => {}, bundled = bundledRoots(), fetchFn = download, unpackFn = extract, hashFn = sha256File, freeFn = freeBytes }) {
   const root = path.join(userData, 'voice');
@@ -213,6 +217,7 @@ function createVoice({ userData, settings, log = () => {}, spawnFn = spawn, exec
     const abort = new AbortController();
     downloading = { got: 0, total: m.bytes, voice: name || DEFAULT_VOICE, abort };
     announce();
+    let moved = false;
     try {
       if (!fs.existsSync(archive)) {
         let last = 0;
@@ -227,15 +232,27 @@ function createVoice({ userData, settings, log = () => {}, spawnFn = spawn, exec
       const half = path.join(root, 'unpacking');
       fs.rmSync(half, { recursive: true, force: true });
       try {
-        await unpackFn(archive, half);
+        await unpackFn(archive, half, { signal: abort.signal });
+        if (abort.signal.aborted) throw new Error('download stopped');
         fs.rmSync(path.join(root, m.folder), { recursive: true, force: true });
+        if (abort.signal.aborted) throw new Error('download stopped');
         fs.renameSync(path.join(half, m.folder), path.join(root, m.folder));
+        moved = true;
+        if (abort.signal.aborted) throw new Error('download stopped');
       } finally { fs.rmSync(half, { recursive: true, force: true }); }
       if (!installed(v)) throw new Error('the voice files are incomplete after extracting');
       try { fs.unlinkSync(archive); } catch (_) { /* keep going */ }
       log('voice installed: ' + v.label);
     } catch (e) {
-      if (!abort.signal.aborted) throw e;
+      if (!abort.signal.aborted) {
+        const why = String(e && e.code) + ' ' + String(e && e.message);
+        if (/ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|EPIPE|socket hang up|fetch failed|download failed|download cut off/i.test(why)) {
+          log('voice download failed: ' + e.message);
+          throw new Error("Could not download Pip's voice. Check your internet connection and try again.");
+        }
+        throw e;
+      }
+      if (moved) fs.rmSync(path.join(root, m.folder), { recursive: true, force: true });
       dropParts();
       log('voice download stopped');
     } finally { downloading = null; announce(); }

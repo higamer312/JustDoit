@@ -99,6 +99,18 @@ test('graphs: curves keep out of their own gaps, and points sit on the curve', a
   assert.equal((await drawIt({ kind: 'graph', curves: [{ f: 'alert(1)' }] })).ok, false);
 });
 
+test('a graph point whose on formula is bad fails the drawing, and a good one sits on the curve', async () => {
+  for (const on of ['x++', '1/x']) {
+    const bad = await drawIt({ kind: 'graph', x: [-2, 2], y: [-2, 2], curves: [{ f: 'x' }], points: [{ x: 0, on, label: 'A' }] });
+    assert.equal(bad.ok, false, on);
+    assert.match(bad.why, /formula/);
+  }
+  const good = await drawIt({ kind: 'graph', x: [-2, 2], y: [-2, 2], curves: [{ f: 'x^2' }], points: [{ x: 1, on: 'x^2', label: 'A' }, { x: 0, y: 1, label: 'B' }] });
+  assert.equal(good.ok, true);
+  assert.equal(good.scene.items.filter((i) => i.t === 'dot').length, 2);
+  assert.ok(words(good.scene).includes('A'));
+});
+
 test('a square corner is drawn only on a right angle', async () => {
   const corner = (C) => drawIt({ kind: 'diagram', points: { A: [10, 10], B: [80, 10], C }, shapes: [{ t: 'polygon', points: ['A', 'B', 'C'] }, { t: 'angle', at: 'A', from: 'B', to: 'C', right: true }] });
   assert.equal((await corner([10, 60])).ok, true);
