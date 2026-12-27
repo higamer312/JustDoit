@@ -129,3 +129,13 @@ test('a finished question number is ignored, and an unclear number falls back to
   assert.equal(C.focusOf({ questions: qs, ask: 'number 1 or number 2', selection: sel, cursor: { x: 0.2, y: 0.41 } }).by, 'selection');
   assert.equal(C.focusOf({ questions: qs, ask: 'number 2 or number 1', typing: { box: sel.box }, cursor: { x: 0.2, y: 0.41 } }).by, 'typing');
 });
+
+test('algebra in a "(1) (2) (3)" list is read as questions, and "(84) − 9" in their working is not', () => {
+  const ns = (...texts) => C.questionsIn(texts.map((t, i) => line(t, 0.1, 0.1 + i * 0.1)), FRONT).map((q) => q.n);
+  assert.deepEqual(ns('(1) x + 3 = 7', '(2) sin x = 1', '(3) −5 + 8'), [1, 2, 3]);
+  assert.deepEqual(ns('1. Find the mean.', '(84)−9 = 75', '(84) - 9 = 75', '2. Find the median.'), [1, 2]);
+});
+
+test('the one question they name is the one they mean, finished or not', () => {
+  for (const [ask, n] of [['I finished number 3, can you check it', 3], ['I answered question 2, is it right?', 2], ["I haven't done number 3 but number 2 is done", 3], ['I just finished doing number 1, now number 2', 2], ['help with Q2', 2], ['I did number 1 and number 2', null], ['I did number 1 and number 2, help with number 3', 3]]) assert.equal(C.namedNumber(ask), n, ask);
+});

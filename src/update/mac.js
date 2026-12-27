@@ -84,7 +84,7 @@ while open_still || ! mkdir "$lock" 2>/dev/null; do
   if [ "$n" -gt "$limit" ]; then
     say busy
     # Reopen only when the old app and its helpers are gone and no other installer is at work.
-    if [ "$reopen" = yes ] && ! kill -0 "$pid" 2>/dev/null && ! ps -axo comm= | grep -qF "$app/Contents/" && ! ps -axo pid=,args= | awk -v me="$$" 'index($0, "just-click-" "update") && $1 != me { found = 1 } END { exit !found }'; then
+    if [ "$reopen" = yes ] && ! kill -0 "$pid" 2>/dev/null && ! ps -axo comm= | grep -qF "$app/Contents/" && ! ps -axwwo pid=,ppid=,args= | awk -v me="$$" 'index($0, "just-click-" "update") && $1 != me && $2 != me { found = 1 } END { exit !found }'; then
       if [ -d "$lock" ] && [ -n "$(find "$lock" -prune -mmin +1 2>/dev/null)" ]; then rmdir "$lock" 2>/dev/null; fi
       [ -d "$lock" ] || start "$@"
     fi

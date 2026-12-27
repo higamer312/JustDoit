@@ -323,9 +323,10 @@ test('Stop cancels an update check at once and leaves no late "out" state', asyn
 test('Stop cancels an unpack, removes the partial copy, and leaves a ready update ready', async (t) => {
   const { EventEmitter } = require('node:events');
   const r = rig(t);
-  let startDitto, finishDitto, killed = false;
+  let startDitto, finishDitto, killed = false; const calls = [];
   const started = new Promise((d) => { startDitto = d; });
   const slow = (file, args) => {
+    calls.push(path.basename(file) + ' ' + args[0]);
     const c = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter(), pid: 1, unref() {} });
     c.kill = () => { killed = true; setImmediate(() => c.emit('close', 1)); };
     if (file.endsWith('ditto')) { finishDitto = () => c.emit('close', 0); startDitto(); return c; }
@@ -342,6 +343,7 @@ test('Stop cancels an unpack, removes the partial copy, and leaves a ready updat
   const s = await going;
   assert.equal(s.phase, 'available');
   assert.ok(!r.states.includes('ready'));
+  assert.equal(calls[calls.length - 1], 'hdiutil detach', 'the disk image is closed after Stop');
   assert.ok(!fs.existsSync(path.join(r.hold, 'ready')), 'the partial copy is removed');
   const ok = rig(t), v = ok.make(); await v.look(); const ready = await v.get();
   assert.equal(ready.phase, 'ready');
@@ -367,7 +369,12 @@ test('an update found before a restart is still offered, and a stale find is dro
   assert.equal(again.state().phase, 'available');
   assert.equal(again.state().version, '0.2.0');
   assert.equal(again.state().page, V.REPO + '/releases/tag/v0.2.0');
-  assert.equal((await again.get()).phase, 'ready', 'it can still be downloaded after the restart');
+  // The notes are only a file: what to download comes from the signed update file, never from them.
+  const file = path.join(r.dir, 'state.json'), saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.deepEqual(Object.keys(saved.found).sort(), ['page', 'version']);
+  fs.writeFileSync(file, JSON.stringify({ ...saved, found: { ...saved.found, url: 'https://bad.test/x.dmg', size: 1, sha256: 'x' } }));
+  const changed = r.make(); await changed.begin();
+  assert.equal((await changed.get()).phase, 'ready', 'it can still be downloaded after the restart');
   const same = r.make({ version: '0.2.0' });
   await same.begin();
   assert.equal(same.state().phase, 'idle');

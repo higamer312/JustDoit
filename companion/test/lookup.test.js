@@ -78,6 +78,8 @@ test('codex: sources shown are only addresses its search results contained', { s
   const search = { type: 'web_search', id: 'ws1', query: 'moon', action: { type: 'search', query: 'moon' }, results };
   const r = rig(createCodexPlan, { steps: [{ type: 'web_search', id: 'ws0', query: '', action: { type: 'other' } }, search, words] });
   assert.deepEqual(await r.plan.lookup('moon distance'), { notes: 'It is 42.', sites: ['nasa.gov', 'science.nasa.gov'] });
+  const near = rig(createCodexPlan, { steps: [search, { type: 'agent_message', text: 'It is 42.\nSOURCES: https://www.nasa.gov/a/?utm_source=openai' }] });
+  assert.deepEqual((await near.plan.lookup('moon')).sites, ['nasa.gov'], 'the same site with a longer address still counts');
   const empty = rig(createCodexPlan, { steps: [{ type: 'web_search', query: 'moon', results: [] }, words] });
   assert.deepEqual((await empty.plan.lookup('moon')).sites, []);
   const unknown = rig(createCodexPlan, { steps: [search, { type: 'agent_message', text: 'It is 42.\nSOURCES: https://made-up.test/x' }] });

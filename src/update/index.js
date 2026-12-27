@@ -90,7 +90,7 @@ function createUpdates({ version, dir, keys, fetch, track = (c) => c, auto = () 
       found = u && newer(u.version, version) ? u : null;
       if (!found) { keep({ looked: now(), found: null }); return set({ phase: 'current', version: '', message: 'You have the newest version.', page: PAGE }); }
       if (!osAtLeast(osVersion, found.minSystem)) { const need = found; found = null; keep({ looked: now(), found: null }); return set({ phase: 'current', version: '', page: need.page, message: 'Version ' + need.version + ' is out, but it needs macOS ' + need.minSystem + ' or newer.' }); }
-      keep({ looked: now(), found: { version: found.version, page: found.page, url: found.url, size: found.size, sha256: found.sha256, minSystem: found.minSystem } });
+      keep({ looked: now(), found: { version: found.version, page: found.page } });
       log('version ' + found.version + ' is out');
       return set({ phase: 'available', version: found.version, page: found.page, message: '' });
     } catch (e) {
@@ -129,14 +129,23 @@ function createUpdates({ version, dir, keys, fetch, track = (c) => c, auto = () 
   }
   async function get() {
     if (place.why || job || !found || state.phase === 'ready') return state;
-    const u = found, mine = job = new AbortController(), file = path.join(dir, 'download.dmg');
-    set({ phase: 'downloading', got: 0, total: u.size, message: '' });
+    const mine = job = new AbortController(), file = path.join(dir, 'download.dmg');
+    let u = found;
+    set({ phase: 'downloading', got: 0, total: u.size || 0, message: '' });
     try {
+      if (!u.url) {
+        try { u = await findLatest({ fetch, keys, platform, arch, signal: mine.signal }); } catch (e) { throw new Said('offline', e.message); }
+        if (mine.signal.aborted) throw new Said('download', 'canceled');
+        if (!u || !newer(u.version, version) || !osAtLeast(osVersion, u.minSystem)) { found = null; keep({ found: null }); return set({ phase: 'current', version: '', message: 'You have the newest version.', page: PAGE }); }
+        found = u; keep({ found: { version: u.version, page: u.page } });
+        set({ version: u.version, page: u.page, total: u.size });
+      }
       fs.mkdirSync(dir, { recursive: true });
       await download(u, file, mine.signal);
       if (mine.signal.aborted) throw new Said('download', 'canceled');
       set({ phase: 'unpacking', got: u.size });
-      try { await mac.unpack(file, place, u.version, (f, a, ms) => run(f, a, ms, mine.signal), mount, mounted); } catch (e) { throw new Said('unpack', e.message); }
+      // Stop ends the copying, never hdiutil: the disk image must still be closed.
+      try { await mac.unpack(file, place, u.version, (f, a, ms) => run(f, a, ms, /hdiutil$/.test(f) ? undefined : mine.signal), mount, mounted); } catch (e) { throw new Said('unpack', e.message); }
       if (mine.signal.aborted) throw new Said('download', 'canceled');
       keep({ ready: u.version, page: u.page, tried: 0 });
       return set({ phase: 'ready', message: '', permissions: await mac.signer(place, run) });
@@ -154,7 +163,8 @@ function createUpdates({ version, dir, keys, fetch, track = (c) => c, auto = () 
     started = true;
     try { notes = JSON.parse(fs.readFileSync(notesFile, 'utf8')) || {}; } catch (_) { notes = {}; }
     // A version found before the last quit is still offered without a new check.
-    if (notes.found && notes.found.url && notes.found.sha256 && newer(notes.found.version, version)) found = { version: notes.found.version, page: notes.found.page || PAGE, url: notes.found.url, size: notes.found.size, sha256: notes.found.sha256, minSystem: notes.found.minSystem };
+    // Only its number is remembered: what to download is read from the signed update file again (get).
+    if (notes.found && newer(notes.found.version, version)) found = { version: notes.found.version, page: notes.found.page || PAGE };
     else if (notes.found) keep({ found: null });
     let result = '';
     try { result = fs.readFileSync(resultFile, 'utf8').trim(); } catch (_) { /* no update was tried */ }

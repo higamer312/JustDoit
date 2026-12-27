@@ -55,8 +55,9 @@ test('hidden sheet names are not sent; when visible sheets are unknown only the 
   assert.doesNotMatch(X.describe(visible), /Notes/);
   const script = X.STATE.join('\n');
   assert.match(script, /set visibleSheets to ""/);
-  assert.match(script, /every worksheet of active workbook whose visible is true/);
-  assert.doesNotMatch(script, /name of worksheets of active workbook/);
+  assert.match(script, /visible of worksheets of active workbook/);
+  assert.match(script, /is in \{"sheet visible", "true"\}/, 'a look Excel does not name plainly is not sent');
+  assert.match(script, /my joined\(\{seen\}\)/, 'one row, so the names come apart again');
   assert.match(script, /chartTotal as text, visibleSheets, my joined\(f\), my joined\(v\)/);
 });
 

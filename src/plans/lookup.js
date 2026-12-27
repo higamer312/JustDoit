@@ -219,7 +219,7 @@ async function codexSearch({ command, before, cwd, env, model, query, signal, sp
           searched = true;
           if (item.results != null) {
             sawResults = true;
-            for (const url of codexResultUrls(item.results)) { const u = pageUrl(url); if (u) found.add(u.href); }
+            for (const url of codexResultUrls(item.results)) { const s = siteOf(url); if (s) found.add(s); }
           }
         }
         if (item && item.type === 'agent_message' && ev.type === 'item.completed') words = item.text || words;
@@ -230,7 +230,8 @@ async function codexSearch({ command, before, cwd, env, model, query, signal, sp
           const sourcesFor = (cited) => {
             // Older events without result addresses keep the old behaviour; with results, only those count.
             if (!sawResults) return sites(cited);
-            return sites(cited.filter((c) => { const u = pageUrl(c); return u && found.has(u.href); }));
+            // The person sees only the site's name, so the site must be one the search returned.
+            return sites(cited).filter((s) => found.has(s));
           };
           finish(report(words, sourcesFor));
         }

@@ -18,17 +18,21 @@ const PAGE_CHARS = 6000;
 const COUNT = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
 // "help me with number 4", "problem 12b", "question three" -> 4, 12, 3
 function namedNumber(ask) {
-  const text = String(ask || ''), out = new Set();
-  const re = new RegExp('\\b(?:number|problem|question|exercise|no\\.|#)\\s*(\\d{1,3}|' + COUNT.join('|') + ')(?:\\b|(?=[a-h]\\b))', 'gi');
-  let m;
+  const text = String(ask || ''), out = new Set(), finished = new Set();
+  const re = new RegExp('\\b(?:number|problem|question|exercise|no\\.|#|q)\\s*(\\d{1,3}|' + COUNT.join('|') + ')(?:\\b|(?=[a-h]\\b))', 'gi');
+  let m, doneTo = -1;
   while ((m = re.exec(text))) {
     const before = text.slice(0, m.index), after = text.slice(m.index + m[0].length);
     // "I did number 1, now help with number 2": only the one they still need counts.
-    if (/\b(?:did|done|finished|completed|answered|solved)\s+(?:the\s+)?$/i.test(before)) continue;
-    if (/^\s*(?:is|are|was|were)\s+(?:already\s+)?(?:done|finished|complete|completed|answered|solved)\b/i.test(after)) continue;
-    out.add(/^\d/.test(m[1]) ? Number(m[1]) : COUNT.indexOf(m[1].toLowerCase()) + 1);
+    const done = /(?<!n't\s|n’t\s|\bnot\s)\b(?:did|done|finished|completed|answered|solved)\s+(?:doing\s+|with\s+)?(?:the\s+)?$/i.test(before)
+      || /^\s*(?:is|are|was|were)\s+(?:already\s+)?(?:done|finished|complete|completed|answered|solved)\b/i.test(after)
+      || (doneTo >= 0 && /^\s*(?:,?\s*and|&)\s*$/i.test(text.slice(doneTo, m.index)));   // "I did number 1 and number 2"
+    doneTo = done ? m.index + m[0].length : -1;
+    (done ? finished : out).add(/^\d/.test(m[1]) ? Number(m[1]) : COUNT.indexOf(m[1].toLowerCase()) + 1);
   }
-  return out.size === 1 ? [...out][0] : null;
+  // "I finished number 3, can you check it": the only one they name is the one they mean.
+  const named = out.size ? out : finished;
+  return named.size === 1 ? [...named][0] : null;
 }
 
 // The numbered questions in the front window, each with the part of the screen that is its own: from its number
@@ -38,9 +42,12 @@ function questionsIn(lines, front = { x: 0, y: 0, w: 1, h: 1 }) {
   const inside = lines.filter((l) => holds(front, l.box.x + l.box.w / 2, l.box.y + l.box.h / 2));
   // "(84)/9" in their working, or "2." after a gap in a line, starts nothing.
   const sum = /^\s*\(?\d{1,3}[.)]\s*(?:[/*=^×÷]|[−–+-](?!\d))/, follows = (l) => inside.some((o) => o !== l && Math.abs(o.box.y + o.box.h / 2 - l.box.y - l.box.h / 2) < l.box.h * 0.4 && o.box.x < l.box.x && l.box.x - o.box.x - o.box.w < 0.008);
-  // "(2) on the yield" or "(2 marks)" at the start of a wrapped line continues the question above.
-  const wrapped = /^\s*\(\d{1,3}\)\s*\p{Ll}/u;
-  const starts = inside.map((l) => ({ l, n: sum.test(l.text) || follows(l) || wrapped.test(l.text) ? null : problemNumber(l.text) })).filter((s) => s.n != null).map((s) => ({ n: Number(s.n), x: s.l.box.x, y: s.l.box.y, h: s.l.box.h, text: s.l.text }));
+  // "(2) on the yield" can be a wrapped line and "(84) − 9" their working. Either starts a question only in a
+  // list written that way: "(1) x + 3 = 7" with "(2) …" or "(0) …" below or above it.
+  const paren = (l) => { const m = /^\s*\((\d{1,3})\)/.exec(l.text); return m ? Number(m[1]) : null; };
+  const doubtful = /^\s*\(\d{1,3}\)\s*(?:\p{Ll}|[−–+-])/u;
+  const alone = (l) => doubtful.test(l.text) && !inside.some((o) => paren(o) != null && Math.abs(paren(o) - paren(l)) === 1 && Math.abs(o.box.x - l.box.x) < COLUMN);
+  const starts = inside.map((l) => ({ l, n: sum.test(l.text) || follows(l) || alone(l) ? null : problemNumber(l.text) })).filter((s) => s.n != null).map((s) => ({ n: Number(s.n), x: s.l.box.x, y: s.l.box.y, h: s.l.box.h, text: s.l.text }));
   const columns = [];
   for (const s of starts.sort((a, b) => a.x - b.x)) {
     const c = columns.find((k) => Math.abs(k.x - s.x) < COLUMN);
