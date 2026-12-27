@@ -3593,6 +3593,7 @@ async function voiceOffer() {
     // The setup asks it itself. Busy, off, or a card up (the permissions, after an update): a little later.
     if (prefs.tour_done !== true || !isOn() || st.downloading || !nothingGoingOn() || !(await slotFree()) || tour) { voiceOfferSoon(60000); return; }
     hooks.tourPrefs.set('voice_offered', true);
+    console.log('[voice] asked about the download');
     send('guide:bubble', { text: 'My own voice is now a separate download, so I ask first. It is ' + Tour.voiceMb(own.bytes) + (own.free == null ? '.' : ', and you have ' + Tour.voiceFree(own.free) + ' free.') + ' Until then I use your computer\'s voice.',
       anchor: 'knot', task: 'ask', kicker: 'my voice', sessionId: null,
       actions: (Tour.voiceFits(own) ? [{ id: 'voice-get', label: 'Download ' + Tour.voiceMb(own.bytes), primary: true }] : []).concat([{ id: 'voice-system', label: 'Keep this voice' }]) });
